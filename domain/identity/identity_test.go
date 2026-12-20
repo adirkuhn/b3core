@@ -36,7 +36,7 @@ func TestSessionToken(t *testing.T) {
 	if len(a) != 43 || a == b { // 256 bits in unpadded base64
 		t.Errorf("tokens = %q, %q", a, b)
 	}
-	if identity.HashSessionToken(a) == identity.HashSessionToken(b) || identity.HashSessionToken(a) != identity.HashSessionToken(a) {
+	if identity.HashToken(a) == identity.HashToken(b) || identity.HashToken(a) != identity.HashToken(a) {
 		t.Error("hash is not a function of the token")
 	}
 }

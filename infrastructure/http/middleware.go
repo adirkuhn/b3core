@@ -50,13 +50,17 @@ func logRequests(log *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
-		log.InfoContext(c.Request.Context(), "request",
+		fields := []any{
 			"request_id", requestID(c),
 			"method", c.Request.Method,
 			"path", c.Request.URL.Path,
 			"status", c.Writer.Status(),
 			"duration_ms", time.Since(start).Milliseconds(),
-		)
+		}
+		if grant, ok := grantOf(c); ok {
+			fields = append(fields, "api_key_id", grant.KeyID)
+		}
+		log.InfoContext(c.Request.Context(), "request", fields...)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/tenancy"
 	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
+	"github.com/adirkuhn/b3core/infrastructure/ratelimit"
 )
 
 const sessionToken = "session-token"
@@ -25,11 +26,13 @@ const sessionToken = "session-token"
 // fakes implements the use cases and keeps their inputs.
 type fakes struct {
 	err    error
+	log    *slog.Logger
 	user   identity.Identity
 	logIn  app.LogInInput
 	logOut app.LogOutInput
 	setUp  app.SetUpInput
 
+	account     fakeAccount
 	market      fakeMarket
 	desk        fakeDesk
 	useCaseErr  error
@@ -39,7 +42,7 @@ type fakes struct {
 }
 
 func newFakes() *fakes {
-	return &fakes{user: identity.Identity{UserID: uuid.New(), TenantID: uuid.New(), Email: "ana@example.com", Role: identity.RoleOwner}}
+	return &fakes{log: slog.New(slog.DiscardHandler), user: identity.Identity{UserID: uuid.New(), TenantID: uuid.New(), Email: "ana@example.com", Role: identity.RoleOwner}}
 }
 
 type (
@@ -74,7 +77,10 @@ func base() httpapi.Base {
 
 func (f *fakes) api(t *testing.T) *gin.Engine {
 	t.Helper()
-	router, err := httpapi.NewAPIRouter(httpapi.API{Base: base(), LogIn: fakeLogIn{f}, LogOut: fakeLogOut{f}, Authenticate: fakeAuthenticate{f},
+	b := base()
+	b.Log = f.log
+	router, err := httpapi.NewAPIRouter(httpapi.API{Base: b, LogIn: fakeLogIn{f}, LogOut: fakeLogOut{f}, Authenticate: fakeAuthenticate{f},
+		AuthenticateKey: fakeKey{f}, Limiter: ratelimit.NewRequests(time.Now), APIKeys: fakeAPIKeys{f}, Members: fakeMembers{f}, ChangePassword: fakeChangePassword{f},
 		Google: f, LogInWithGoogle: fakeGoogleLogIn{f}, LinkGoogle: fakeGoogleLink{f},
 		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market},
 		SuggestStrategies: fakeSuggest{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
@@ -87,7 +93,7 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 
 func (f *fakes) admin(t *testing.T) *gin.Engine {
 	t.Helper()
-	router, err := httpapi.NewAdminRouter(httpapi.Admin{Base: base(), SetUp: fakeSetUp{f}})
+	router, err := httpapi.NewAdminRouter(httpapi.Admin{Base: base(), SetUp: fakeSetUp{f}, Authenticate: fakeAuthenticate{f}, Tenants: fakeTenants{f}, OpenTenant: fakeOpenTenant{f}})
 	if err != nil {
 		t.Fatal(err)
 	}

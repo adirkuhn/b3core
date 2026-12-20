@@ -30,6 +30,9 @@ var (
 	ErrGoogleNotLinked     = errors.New("identity: no user is linked to this Google account")
 	ErrGoogleTaken         = errors.New("identity: the Google account is linked to another user")
 	ErrSetupRefused        = errors.New("identity: wrong setup token or setup already done")
+	ErrNotOwner            = errors.New("identity: only an owner can do this")
+	ErrUserNotFound        = errors.New("identity: user not found")
+	ErrWrongPassword       = errors.New("identity: the current password is wrong")
 )
 
 // SessionLifetime is how long a session lasts at most.
@@ -142,7 +145,7 @@ func NewSessionToken() string {
 	return base64.RawURLEncoding.EncodeToString(token)
 }
 
-// HashSessionToken returns what is stored instead of the token.
-func HashSessionToken(token string) [32]byte {
+// HashToken returns what is stored instead of a session or API key.
+func HashToken(token string) [32]byte {
 	return sha256.Sum256([]byte(token))
 }

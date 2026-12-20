@@ -83,6 +83,12 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		LogOut:       identity.NewLogOut(transactor, sessions, recorder, now),
 		Authenticate: identity.NewAuthenticate(directory, transactor, sessions, now),
 
+		AuthenticateKey: identity.NewAuthenticateKey(directory, transactor, postgres.APIKeyRepository{}, values, now),
+		Limiter:         ratelimit.NewRequests(time.Now),
+		APIKeys:         identity.NewAPIKeys(transactor, postgres.APIKeyRepository{}, recorder, now),
+		Members:         identity.NewMembers(transactor, postgres.MemberRepository{}, hasher, recorder, now),
+		ChangePassword:  identity.NewChangePassword(directory, hasher, limiter, transactor, postgres.MemberRepository{}, recorder, now),
+
 		Google:          google.New(google.Issuer, currentSettings),
 		LogInWithGoogle: identity.NewLogInWithGoogle(directory, transactor, sessions, recorder, now),
 		LinkGoogle:      identity.NewLinkGoogle(transactor, postgres.UserRepository{}, recorder, now),

@@ -78,11 +78,7 @@ func (l *Logins) sweep(now time.Time) {
 	if now.Before(l.nextSweep) {
 		return
 	}
-	for key, c := range l.counters {
-		if !now.Before(c.resetAt) {
-			delete(l.counters, key)
-		}
-	}
+	dropExpired(l.counters, now)
 	l.nextSweep = now.Add(time.Minute)
 }
 

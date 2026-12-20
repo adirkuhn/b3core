@@ -23,7 +23,7 @@ func (uc sessionStarter) start(ctx context.Context, login identity.Login, correl
 	now := uc.clock.Now()
 	token := identity.NewSessionToken()
 	session := identity.Session{
-		TokenHash: identity.HashSessionToken(token),
+		TokenHash: identity.HashToken(token),
 		TenantID:  login.TenantID,
 		UserID:    login.UserID,
 		CreatedAt: now,

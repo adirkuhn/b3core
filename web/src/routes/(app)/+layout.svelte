@@ -20,6 +20,7 @@
 					{ href: '/admin/dead-letters', label: 'Failures' },
 					{ href: '/admin/jobs', label: 'Jobs' },
 					{ href: '/admin/event-types', label: 'Routing' },
+					{ href: '/admin/tenants', label: 'Tenants' },
 					{ href: '/admin/settings', label: 'Settings' }
 				]
 			: []),

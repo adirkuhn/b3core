@@ -39,7 +39,7 @@ func (uc *LogOut) Execute(ctx context.Context, input LogOutInput) error {
 		return err
 	}
 	return uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
-		existed, err := uc.sessions.Delete(ctx, identity.HashSessionToken(input.Token))
+		existed, err := uc.sessions.Delete(ctx, identity.HashToken(input.Token))
 		if err != nil || !existed {
 			return err
 		}

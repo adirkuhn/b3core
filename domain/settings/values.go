@@ -54,3 +54,8 @@ func (v Values) QuotedTickers() []string {
 	}
 	return strings.Split(v.Get(QuotesTickers), ",")
 }
+
+// APIPolicy returns what API keys may do, and how often.
+func (v Values) APIPolicy() (marketData bool, requestsPerMinute int) {
+	return v.Get(APIMarketData) == "on", int(v.number(APIRequestsPerMinute))
+}

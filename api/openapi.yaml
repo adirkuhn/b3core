@@ -1,10 +1,12 @@
 openapi: 3.1.0
 info:
   title: b3core API
-  version: 0.2.0
+  version: 1.0.0
   description: >-
     Browsers authenticate with the session cookie. Requests that change data are
-    refused when they come from another origin.
+    refused when they come from another origin. Programs send an API key as a
+    bearer token. A key with read access can only use GET. Requests beyond the
+    limit get 429 with Retry-After.
 servers:
   - url: http://localhost:8080
     description: Local development
@@ -21,6 +23,8 @@ tags:
     description: Suggested positions. They are no investment advice
   - name: journal
     description: What you did with suggestions, and the results
+  - name: account
+    description: API keys, members and passwords
   - name: admin
     description: For platform admins, served by the admin process
 security: []
@@ -181,7 +185,7 @@ paths:
       tags: [market]
       operationId: listAssets
       summary: Search equities, ordered by ticker
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Search"
         - $ref: "#/components/parameters/AssetKindFilter"
@@ -201,7 +205,7 @@ paths:
       tags: [market]
       operationId: getAsset
       summary: Show an equity with its last session and delayed quote
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Ticker"
       responses:
@@ -219,7 +223,7 @@ paths:
       tags: [market]
       operationId: listBars
       summary: List daily bars, oldest first. Prices are not adjusted for corporate actions
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Ticker"
         - $ref: "#/components/parameters/ToDate"
@@ -239,7 +243,7 @@ paths:
       tags: [market]
       operationId: analyseAsset
       summary: Analyse the chart, volatility and calendar after a session
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Ticker"
         - $ref: "#/components/parameters/ToDate"
@@ -258,7 +262,7 @@ paths:
       tags: [market]
       operationId: getOptionChain
       summary: List the options of one expiry with their Greeks
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Ticker"
         - $ref: "#/components/parameters/Expiry"
@@ -277,7 +281,7 @@ paths:
       tags: [strategy]
       operationId: suggestStrategies
       summary: Suggest positions after the last session. Repeating it returns the same ones
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Ticker"
       responses:
@@ -296,7 +300,7 @@ paths:
       tags: [strategy]
       operationId: listSuggestions
       summary: List your suggestions, newest first
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/SuggestionStatusFilter"
         - $ref: "#/components/parameters/Cursor"
@@ -315,7 +319,7 @@ paths:
       tags: [strategy]
       operationId: getSuggestion
       summary: Show one of your suggestions
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/ID"
       responses:
@@ -333,7 +337,7 @@ paths:
       tags: [strategy]
       operationId: ignoreSuggestion
       summary: Record that you pass on a suggestion
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/ID"
       responses:
@@ -350,7 +354,7 @@ paths:
       tags: [journal]
       operationId: openTrade
       summary: Record that you executed a suggestion
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/ID"
       requestBody:
@@ -375,7 +379,7 @@ paths:
       tags: [journal]
       operationId: listTrades
       summary: List your trades, newest first
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/TradeStateFilter"
         - $ref: "#/components/parameters/Cursor"
@@ -394,7 +398,7 @@ paths:
       tags: [journal]
       operationId: summariseTrades
       summary: Sum up your decisions and closed trades
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       responses:
         "200":
           description: The summary
@@ -408,7 +412,7 @@ paths:
       tags: [journal]
       operationId: getTrade
       summary: Show one of your trades
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/ID"
       responses:
@@ -426,7 +430,7 @@ paths:
       tags: [journal]
       operationId: closeTrade
       summary: Record the end of a trade
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/ID"
       requestBody:
@@ -451,7 +455,7 @@ paths:
       tags: [market]
       operationId: getOption
       summary: Show the last quote of an option
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Ticker"
         - $ref: "#/components/parameters/RequiredExpiry"
@@ -470,7 +474,7 @@ paths:
       tags: [market]
       operationId: getCalendarDay
       summary: Describe a day in the trading calendar
-      security: [{ session: [] }]
+      security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Date"
       responses:
@@ -716,6 +720,181 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/api-keys:
+    get:
+      tags: [account]
+      operationId: listAPIKeys
+      summary: List API keys, newest first
+      description: An owner sees the keys of the whole tenant. The tokens are never shown again.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APIKeyPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [account]
+      operationId: createAPIKey
+      summary: Create an API key for yourself
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewAPIKey" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedAPIKey" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/api-keys/{id}:
+    delete:
+      tags: [account]
+      operationId: revokeAPIKey
+      summary: Revoke an API key
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "204":
+          description: Done
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/users:
+    get:
+      tags: [account]
+      operationId: listUsers
+      summary: List the users of your tenant, newest first
+      description: For owners
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [account]
+      operationId: createMember
+      summary: Create a member of your tenant
+      description: For owners
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewMember" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantUser" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/users/{id}:
+    delete:
+      tags: [account]
+      operationId: removeMember
+      summary: Remove a member with their keys, suggestions and trades
+      description: For owners. An owner cannot be removed.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "204":
+          description: Done
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/password:
+    put:
+      tags: [account]
+      operationId: changePassword
+      summary: Change your password and end your other sessions
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordChange" }
+      responses:
+        "204":
+          description: Done
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/tenants:
+    get:
+      tags: [admin]
+      operationId: listTenants
+      summary: List the tenants, newest first
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [admin]
+      operationId: createTenant
+      summary: Create a tenant and its owner
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewTenant" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SetUpResult" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
 components:
   parameters:
     ID:
@@ -806,6 +985,10 @@ components:
       type: apiKey
       in: cookie
       name: __Host-session
+    apiKey:
+      type: http
+      scheme: bearer
+      description: Create a key on the page for API keys
   responses:
     Redirect:
       description: Go to another page
@@ -826,6 +1009,106 @@ components:
             code: NOT_READY
             request_id: 0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90
   schemas:
+    APIKeyAccess:
+      type: string
+      enum: [read, write]
+      description: A read key can only use GET
+    NewAPIKey:
+      type: object
+      additionalProperties: false
+      required: [name, access, expires_in_days]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        access: { $ref: "#/components/schemas/APIKeyAccess" }
+        expires_in_days: { type: integer, minimum: 1, maximum: 365 }
+      example: { name: Spreadsheet, access: read, expires_in_days: 90 }
+    APIKey:
+      type: object
+      additionalProperties: false
+      required: [id, uri, user_id, email, name, hint, access, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, examples: ["urn:b3lab:api-key:0198c0de-0000-7000-8000-000000000001"] }
+        user_id: { type: string, format: uuid }
+        email: { type: string, maxLength: 254, description: The user whom the key acts for }
+        name: { type: string, maxLength: 100 }
+        hint: { type: string, maxLength: 20, description: Start of the token, examples: [b3k_Zm9vYmFy] }
+        access: { $ref: "#/components/schemas/APIKeyAccess" }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, description: Within 5 minutes. Absent for an unused key }
+    CreatedAPIKey:
+      type: object
+      additionalProperties: false
+      required: [token, key]
+      properties:
+        token: { type: string, maxLength: 100, description: Shown only now }
+        key: { $ref: "#/components/schemas/APIKey" }
+    APIKeyPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/APIKey" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    NewMember:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, minLength: 3, maxLength: 254 }
+        password: { type: string, minLength: 12, maxLength: 128, description: The member should change it }
+      example: { email: bia@example.com, password: correct horse battery }
+    TenantUser:
+      type: object
+      additionalProperties: false
+      required: [id, uri, email, role, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string }
+        email: { type: string, maxLength: 254 }
+        role: { type: string, enum: [owner, member] }
+        created_at: { type: string, format: date-time }
+    UserPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/TenantUser" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    PasswordChange:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, minLength: 1, maxLength: 512 }
+        new_password: { type: string, minLength: 12, maxLength: 128 }
+      example: { current_password: correct horse battery, new_password: another horse battery }
+    NewTenant:
+      type: object
+      additionalProperties: false
+      required: [tenant_name, email, password]
+      properties:
+        tenant_name: { type: string, minLength: 1, maxLength: 200 }
+        email: { type: string, minLength: 3, maxLength: 254, description: Address of the owner }
+        password: { type: string, minLength: 12, maxLength: 128, description: The owner should change it }
+      example: { tenant_name: Acme, email: ana@example.com, password: correct horse battery }
+    Tenant:
+      type: object
+      additionalProperties: false
+      required: [id, uri, name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string }
+        name: { type: string, maxLength: 200 }
+        created_at: { type: string, format: date-time }
+    TenantPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Tenant" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
     Ticker:
       type: string
       pattern: "^[A-Z0-9]{5,12}$"
@@ -965,7 +1248,7 @@ components:
         close: { type: number, minimum: 0 }
         sessions: { type: integer, minimum: 1, description: Number of sessions since the last corporate action }
         chart: 
-          allOf: [{ $ref: "#/components/schemas/ChartAnalysis" }]
+          $ref: "#/components/schemas/ChartAnalysis"
           description: Absent below 60 sessions
         volatility: { type: number, minimum: 0 }
         volatility_rank: { $ref: "#/components/schemas/VolatilityRank" }

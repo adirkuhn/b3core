@@ -59,6 +59,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		return err
 	}
 	var (
+		hasher       = crypto.NewPasswordHasher(1)
 		transactor   = postgres.NewTransactor(db)
 		recorder     = eventrecord.Recorder{}
 		now          = clock.System{}
@@ -68,9 +69,10 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		createTenant = tenancy.NewCreateTenant(transactor, postgres.TenantRepository{}, recorder, now)
 	)
 	router, err := httpapi.NewAdminRouter(httpapi.Admin{
-		Base: httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
-		SetUp: identity.NewSetUp(guard, crypto.NewPasswordHasher(1), transactor, createTenant,
-			postgres.UserRepository{}, recorder, now),
+		Base:              httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
+		SetUp:             identity.NewSetUp(guard, hasher, transactor, createTenant, postgres.UserRepository{}, recorder, now),
+		Tenants:           postgres.NewTenantQueries(db),
+		OpenTenant:        identity.NewOpenTenant(hasher, transactor, createTenant, postgres.UserRepository{}, recorder, now),
 		Authenticate:      identity.NewAuthenticate(postgres.NewDirectory(db), transactor, sessions, now),
 		ListSettings:      settings.NewListSettings(transactor, values),
 		ChangeSetting:     settings.NewChangeSetting(transactor, values, recorder, now),

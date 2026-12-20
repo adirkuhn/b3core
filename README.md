@@ -2,10 +2,10 @@
 
 Multi-tenant platform for analysing B3 (Brazilian Stock Exchange) equities and options, with public data ingestion, quantitative option pricing, strategy suggestions and a trading journal.
 
-**Status:** Phases 1 to 4 are built: accounts and the admin console, data import, option pricing, strategy suggestions, the trade journal and the web terminal. Phase 5, API keys and hardening, is in progress.
+**Status:** All five phases are built: accounts and the admin console, data import, option pricing, strategy suggestions, the trade journal, the web terminal, and an API for programs. See the limits below before you open it to others.
 
 - [Requirements and roadmap](requirements.md)
-- Designs: [phase 1](docs/design/phase-1.md), [phase 2](docs/design/phase-2.md), [phase 3](docs/design/phase-3.md), [phase 4](docs/design/phase-4.md)
+- Designs: [phase 1](docs/design/phase-1.md), [phase 2](docs/design/phase-2.md), [phase 3](docs/design/phase-3.md), [phase 4](docs/design/phase-4.md), [phase 5](docs/design/phase-5.md)
 - [Development rules](CLAUDE.md)
 
 ## Development
@@ -59,6 +59,20 @@ Serve `cmd/api` and `cmd/admin` from one HTTPS origin behind a reverse proxy, an
 It must also send `Content-Security-Policy: frame-ancestors 'none'` and `Strict-Transport-Security`, which a static page cannot set itself.
 
 For the login with Google, create an OAuth client with the redirect URI `<origin>/api/v1/google/callback`, then fill in the three settings on the settings page.
+
+### First data
+
+Run the jobs on the page `/admin/jobs` in this order: `rates`, then `history` with the first day you want, then `scenarios`. After that they run on schedule. The analysis needs 60 sessions, and the IV Rank improves up to 252.
+
+### API for programs
+
+Users create keys on the page `/account/keys`. The reference is on `/docs`. Keys cannot read prices until a platform admin sets `api.market_data` to `on`. Check your rights to redistribute B3 data first.
+
+### Limits
+
+- Login and request limits count in the memory of each process. With several API processes the real limit is a multiple.
+- A lost password cannot be reset in the application.
+- Results in the journal leave out costs and taxes.
 
 The API contract is in [api/openapi.yaml](api/openapi.yaml), the event catalog in [docs/events.md](docs/events.md).
 

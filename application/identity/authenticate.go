@@ -27,7 +27,7 @@ func NewAuthenticate(directory identity.Directory, transactor application.Transa
 
 // Execute returns ErrNotAuthenticated when there is no valid session.
 func (uc *Authenticate) Execute(ctx context.Context, token string) (identity.Identity, error) {
-	hash := identity.HashSessionToken(token)
+	hash := identity.HashToken(token)
 	user, found, err := uc.directory.IdentityBySession(ctx, hash)
 	if err != nil {
 		return identity.Identity{}, fmt.Errorf("find session: %w", err)

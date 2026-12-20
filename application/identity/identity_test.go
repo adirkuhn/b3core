@@ -128,7 +128,7 @@ func TestLogIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := identity.Session{TokenHash: identity.HashSessionToken(out.Token), TenantID: w.login.TenantID,
+	want := identity.Session{TokenHash: identity.HashToken(out.Token), TenantID: w.login.TenantID,
 		UserID: w.login.UserID, CreatedAt: now, ExpiresAt: now.Add(identity.SessionLifetime)}
 	if got := w.sessions[want.TokenHash]; got != want || out.Token == "" || !out.ExpiresAt.Equal(want.ExpiresAt) {
 		t.Errorf("session = %+v, want %+v", got, want)

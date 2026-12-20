@@ -46,3 +46,9 @@ func (t Tenant) URI() string {
 type Repository interface {
 	Create(ctx context.Context, tenant Tenant) error
 }
+
+// Queries reads all tenants. It needs the admin role.
+type Queries interface {
+	// List returns the customers, newest first, after the given ID.
+	List(ctx context.Context, before uuid.NullUUID, limit int) ([]Tenant, error)
+}

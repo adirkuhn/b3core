@@ -28,7 +28,7 @@ func TestLogInWithGoogle(t *testing.T) {
 	w := newWorld()
 	logIn := app.NewLogInWithGoogle(w, w, sessionStore{w}, w, w)
 	out, err := logIn.Execute(t.Context(), app.GoogleInput{Subject: "linked", CorrelationID: correlation})
-	if err != nil || w.sessions[identity.HashSessionToken(out.Token)].UserID != w.login.UserID ||
+	if err != nil || w.sessions[identity.HashToken(out.Token)].UserID != w.login.UserID ||
 		!slices.Equal(w.eventTypes(), []string{"identity.session.started"}) {
 		t.Errorf("out = %+v, %v, events = %v", out, err, w.eventTypes())
 	}

@@ -29,6 +29,9 @@ var (
 
 // The declared keys.
 const (
+	APIMarketData        = "api.market_data"
+	APIRequestsPerMinute = "api.requests_per_minute"
+
 	PublicURL          = "app.public_url"
 	GoogleClientID     = "google.client_id"
 	GoogleClientSecret = "google.client_secret"
@@ -55,6 +58,10 @@ type Definition struct {
 }
 
 var definitions = []Definition{
+	{Key: APIMarketData, Description: "Whether API keys can read prices: on or off. Check the rights to B3 data first", Default: "off",
+		valid: func(v string) bool { return v == "on" || v == "off" }},
+	{Key: APIRequestsPerMinute, Description: "Requests per minute that a user can send with API keys", Default: "120",
+		valid: isWhole(1, 6000)},
 	{Key: PublicURL, Description: "HTTPS origin under which browsers reach the platform", valid: isOrigin},
 	{Key: Overbought, Description: "RSI above which an asset counts as overbought", Default: "70", valid: isNumber(50, 100)},
 	{Key: Oversold, Description: "RSI below which an asset counts as oversold", Default: "30", valid: isNumber(0, 50)},
@@ -63,7 +70,7 @@ var definitions = []Definition{
 	{Key: GoogleClientSecret, Description: "OAuth client secret for the Google login", Secret: true, valid: isText},
 	{Key: PricesTime, Description: "Time of the daily price import, in São Paulo", Default: "21:00", valid: isTime},
 	{Key: QuotesInterval, Description: "Minutes between updates of delayed quotes, or 0 to turn them off", Default: "0",
-		valid: func(v string) bool { return v == "0" || isNumber(5, 120)(v) && !strings.Contains(v, ".") }},
+		valid: func(v string) bool { return v == "0" || isWhole(5, 120)(v) }},
 	{Key: QuotesTickers, Description: "Assets with delayed quotes, separated by commas, at most 50", valid: isTickers},
 	{Key: RatesTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30", valid: isTime},
 }
@@ -102,6 +109,13 @@ func isText(value string) bool {
 func isNumber(low, high float64) func(string) bool {
 	return func(value string) bool {
 		n, err := strconv.ParseFloat(value, 64)
+		return err == nil && n >= low && n <= high
+	}
+}
+
+func isWhole(low, high int) func(string) bool {
+	return func(value string) bool {
+		n, err := strconv.Atoi(value)
 		return err == nil && n >= low && n <= high
 	}
 }

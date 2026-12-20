@@ -24,6 +24,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/strategy"
+	"github.com/adirkuhn/b3core/domain/tenancy"
 )
 
 // Pinger checks that a dependency answers. *sql.DB implements it.
@@ -97,6 +98,34 @@ type (
 		Find(ctx context.Context, user identity.Identity, id uuid.UUID) (journal.Trade, error)
 		Summary(ctx context.Context, user identity.Identity) (journal.Summary, error)
 	}
+	// AuthenticateKey finds the user of an API key.
+	AuthenticateKey interface {
+		Execute(ctx context.Context, token string) (app.Grant, error)
+	}
+	// RequestLimiter counts the requests of a user.
+	RequestLimiter interface {
+		Take(key string, limit int) (left int, reset time.Duration, ok bool)
+	}
+	// APIKeys manages API keys.
+	APIKeys interface {
+		Create(ctx context.Context, input app.CreateAPIKeyInput) (identity.APIKey, string, error)
+		List(ctx context.Context, user identity.Identity, page identity.Page) ([]identity.APIKey, error)
+		Revoke(ctx context.Context, user identity.Identity, id uuid.UUID, origin events.Origin) error
+	}
+	// Members manages the users of a tenant.
+	Members interface {
+		Create(ctx context.Context, input app.CreateMemberInput) (identity.User, error)
+		List(ctx context.Context, user identity.Identity, page identity.Page) ([]identity.User, error)
+		Remove(ctx context.Context, user identity.Identity, id uuid.UUID, origin events.Origin) error
+	}
+	// ChangePassword replaces the password of a user.
+	ChangePassword interface {
+		Execute(ctx context.Context, input app.ChangePasswordInput) error
+	}
+	// OpenTenant creates a tenant with its owner.
+	OpenTenant interface {
+		Execute(ctx context.Context, input app.OpenTenantInput) (app.SetUpOutput, error)
+	}
 	// Jobs shows the jobs and their runs.
 	Jobs interface {
 		Jobs(ctx context.Context) ([]appjobs.JobState, error)
@@ -143,6 +172,12 @@ type API struct {
 	LogOut       LogOut
 	Authenticate Authenticate
 
+	AuthenticateKey AuthenticateKey
+	Limiter         RequestLimiter
+	APIKeys         APIKeys
+	Members         Members
+	ChangePassword  ChangePassword
+
 	Google          Google
 	LogInWithGoogle LogInWithGoogle
 	LinkGoogle      LinkGoogle
@@ -163,6 +198,9 @@ type Admin struct {
 	Base
 	SetUp        SetUp
 	Authenticate Authenticate
+
+	Tenants    tenancy.Queries
+	OpenTenant OpenTenant
 
 	ListSettings  ListSettings
 	ChangeSetting ChangeSetting
@@ -189,18 +227,30 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	v1.POST("/session", d.logIn)
 	v1.GET("/google/start", d.startGoogle)
 	v1.GET("/google/callback", d.finishGoogle)
-	private := v1.Group("", d.requireSession(d.Authenticate))
-	private.GET("/session", getSession)
-	private.DELETE("/session", d.logOut)
-	private.GET("/assets", d.listAssets)
-	private.GET("/assets/:ticker", d.getAsset)
-	private.GET("/assets/:ticker/bars", d.listBars)
-	private.GET("/assets/:ticker/analysis", d.analyseAsset)
-	private.GET("/assets/:ticker/options", d.getOptionChain)
-	private.GET("/options/:ticker", d.getOption)
-	private.POST("/assets/:ticker/suggestions", d.suggestStrategies)
-	private.GET("/suggestions", d.listSuggestions)
-	private.GET("/suggestions/:id", d.getSuggestion)
+
+	// These routes manage access, so an API key does not reach them.
+	account := v1.Group("", d.requireSession(d.Authenticate), d.limitSession)
+	account.GET("/session", getSession)
+	account.DELETE("/session", d.logOut)
+	account.PUT("/password", d.changePassword)
+	account.GET("/api-keys", d.listAPIKeys)
+	account.POST("/api-keys", d.createAPIKey)
+	account.DELETE("/api-keys/:id", d.revokeAPIKey)
+	account.GET("/users", d.listUsers)
+	account.POST("/users", d.createMember)
+	account.DELETE("/users/:id", d.removeMember)
+
+	private := v1.Group("", d.requireUser)
+	prices := private.Group("", requireMarketData)
+	prices.GET("/assets", d.listAssets)
+	prices.GET("/assets/:ticker", d.getAsset)
+	prices.GET("/assets/:ticker/bars", d.listBars)
+	prices.GET("/assets/:ticker/analysis", d.analyseAsset)
+	prices.GET("/assets/:ticker/options", d.getOptionChain)
+	prices.GET("/options/:ticker", d.getOption)
+	prices.POST("/assets/:ticker/suggestions", d.suggestStrategies)
+	prices.GET("/suggestions", d.listSuggestions)
+	prices.GET("/suggestions/:id", d.getSuggestion)
 	private.POST("/suggestions/:id/ignore", d.ignoreSuggestion)
 	private.POST("/suggestions/:id/trade", d.openTrade)
 	private.GET("/trades", d.listTrades)
@@ -220,6 +270,8 @@ func NewAdminRouter(d Admin) (*gin.Engine, error) {
 	router.POST("/api/v1/setup", d.setUp)
 
 	admin := router.Group("/api/v1/admin", d.requireSession(d.Authenticate), requirePlatformAdmin)
+	admin.GET("/tenants", d.listTenants)
+	admin.POST("/tenants", d.createTenant)
 	admin.GET("/settings", d.listSettings)
 	admin.PUT("/settings/:key", d.changeSetting)
 	admin.DELETE("/settings/:key", d.resetSetting)
