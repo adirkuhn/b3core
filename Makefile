@@ -1,4 +1,4 @@
-.PHONY: check fmt-check tidy-check vet test vuln
+.PHONY: check fmt-check tidy-check vet test vuln web-install web-check
 
 check: fmt-check tidy-check vet test
 
@@ -17,3 +17,11 @@ test:
 # Needs the network, so it is not part of check. CI runs both.
 vuln:
 	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+# No package may run scripts while it is installed.
+web-install:
+	cd web && npm ci --ignore-scripts
+
+# Client generated from the contract, formatting, types, tests and build.
+web-check:
+	cd web && npm run check

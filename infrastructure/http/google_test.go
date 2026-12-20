@@ -1,8 +1,11 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +17,7 @@ import (
 
 	app "github.com/adirkuhn/b3core/application/identity"
 	"github.com/adirkuhn/b3core/domain/identity"
+	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
 )
 
 type (
@@ -175,5 +179,24 @@ func TestGoogleResponsesMatchTheContract(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRefusedGoogleLoginIsLogged(t *testing.T) {
+	f := newFakes()
+	flow, sent := startGoogle(t, f, "login")
+	f.err = fmt.Errorf("%w: invalid_client", identity.ErrGoogleRefused)
+	var logged bytes.Buffer
+	b := base()
+	b.Log = slog.New(slog.NewJSONHandler(&logged, nil))
+	router, err := httpapi.NewAPIRouter(httpapi.API{Base: b, Google: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := jsonRequest("GET", "/api/v1/google/callback?code=the-code&state="+sent.Get("state"), "")
+	r.AddCookie(flow)
+	router.ServeHTTP(httptest.NewRecorder(), r)
+	if got := logged.String(); !strings.Contains(got, "invalid_client") || strings.Contains(got, "the-code") {
+		t.Errorf("log = %s", got)
 	}
 }

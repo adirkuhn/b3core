@@ -43,6 +43,12 @@ While no platform admin exists, `cmd/admin` logs a one-time token at startup. `P
 
 `system_configs` belongs to the system tenant. Keys are declared in code with type, default, limits and a secret flag, and unknown keys are refused. Secrets use AES-256-GCM with a random nonce and the key name as additional data, so a value cannot be moved to another key. `MASTER_KEY` is 32 bytes in base64. The API never returns a secret, only whether it is set. Events name the changed key, never its value.
 
+## Web application
+
+SvelteKit in `web/`, built to static files without server rendering, so the Go processes stay the only servers. It reaches the API only through a client generated from the contract. Route guards are a convenience, and the API checks every request.
+
+Visual language: an operations tool, quiet and dense. One typeface (Archivo) that gets narrower in tables. Petrol is the only accent, and amber means that something needs attention. The chevron of the delivery flow is the recurring shape.
+
 ## Build order
 
 1. Migrations and the admin role.

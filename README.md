@@ -13,8 +13,12 @@ Multi-tenant platform for analysing B3 (Brazilian Stock Exchange) equities and o
 Requires Go (version in `go.mod`), a C compiler for the race detector, and a running Docker daemon for the integration tests.
 
 ```sh
-make check   # formatting, module tidiness, vet and tests, same as CI
+make check        # formatting, module tidiness, vet and tests, same as CI
+make web-install  # packages of the web application, needs Node 22.17 or later
+make web-check    # generated client, formatting, types, tests and build
 ```
+
+The web application is in `web/`. `npm run dev` serves it and forwards API requests to the two processes below. Set `DEV_API_URL` and `DEV_ADMIN_URL` when they use other ports. Run `npm run generate` after changing the contract.
 
 ### Processes
 
@@ -40,9 +44,20 @@ In production, also:
 
 Create `MASTER_KEY` with `openssl rand -base64 32` and back it up apart from the database. Without it the stored secrets are lost.
 
-On the first start, `cmd/admin` logs a `setup_token`. Send it to `POST /api/v1/setup` to create the first tenant and the platform admin.
+On the first start, `cmd/admin` logs a `setup_token`. Enter it on the page `/setup` to create the first tenant and the platform admin.
 
 Serve `cmd/api` and `cmd/admin` from one HTTPS origin behind a reverse proxy, and name the proxy with `-trusted-proxies`. Otherwise all logins seem to come from one address and share its limit.
+
+`npm run build` writes the web application to `web/build`. The proxy serves these files, answers unknown paths with `index.html`, and routes:
+
+| Path | To |
+|---|---|
+| `/api/v1/admin/`, `/api/v1/setup` | `cmd/admin` |
+| `/api/` | `cmd/api` |
+
+It must also send `Content-Security-Policy: frame-ancestors 'none'` and `Strict-Transport-Security`, which a static page cannot set itself.
+
+For the login with Google, create an OAuth client with the redirect URI `<origin>/api/v1/google/callback`, then fill in the three settings on the settings page.
 
 The API contract is in [api/openapi.yaml](api/openapi.yaml), the event catalog in [docs/events.md](docs/events.md).
 

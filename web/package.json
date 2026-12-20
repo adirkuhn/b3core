@@ -1,0 +1,48 @@
+{
+	"name": "b3core-web",
+	"private": true,
+	"version": "0.0.0",
+	"type": "module",
+	"engines": {
+		"node": ">=22.17"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"generate": "openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.d.ts",
+		"check": "npm run check:client && npm run check:format && npm run check:types && npm run test && npm run build",
+		"check:client": "openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.d.ts --check",
+		"check:format": "prettier --check .",
+		"check:types": "svelte-kit sync && svelte-check --fail-on-warnings",
+		"format": "prettier --write .",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@fontsource-variable/archivo": "5.3.1",
+		"openapi-fetch": "0.17.0",
+		"svelte": "5.62.0"
+	},
+	"overrides": {
+		"openapi-typescript": {
+			"typescript": "$typescript"
+		}
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-static": "4.0.1",
+		"@sveltejs/kit": "3.5.3",
+		"@sveltejs/vite-plugin-svelte": "7.3.3",
+		"@testing-library/svelte": "5.4.2",
+		"@types/node": "24.19.5",
+		"jsdom": "31.3.0",
+		"openapi-typescript": "7.13.0",
+		"prettier": "3.10.3",
+		"prettier-plugin-svelte": "4.2.0",
+		"svelte-check": "4.8.1",
+		"typescript": "6.0.3",
+		"vite": "8.4.4",
+		"vitest": "5.1.2"
+	},
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	}
+}

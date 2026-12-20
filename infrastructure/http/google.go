@@ -128,6 +128,9 @@ func (d API) currentUser(c *gin.Context) (identity.Identity, error) {
 }
 
 func (d Base) redirectWithError(c *gin.Context, page string, err error) {
-	_, code, _ := d.describe(c, err)
+	status, code, _ := d.describe(c, err)
+	if status < http.StatusInternalServerError { // describe has logged the others
+		d.Log.WarnContext(c.Request.Context(), "google login refused", "request_id", requestID(c), "error", err)
+	}
 	c.Redirect(http.StatusFound, page+"?error="+url.QueryEscape(code))
 }
