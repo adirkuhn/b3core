@@ -1,44 +1,16 @@
 package relay
 
 import (
-	"time"
-
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/adirkuhn/b3core/domain/urn"
-	"github.com/adirkuhn/b3core/internal/eventwire"
+	"github.com/adirkuhn/b3core/infrastructure/postgres"
 )
 
 // entry is an outbox row joined with its event.
 type entry struct {
-	EventID       uuid.UUID
-	TenantID      uuid.UUID
-	Type          string
-	SchemaVersion int
-	EntityURI     string
-	ActorURI      string
-	CorrelationID uuid.UUID
-	CausationID   uuid.NullUUID
-	OccurredAt    time.Time
-	Payload       []byte
-	Attempts      int
-}
-
-func (e entry) envelope() eventwire.Envelope {
-	return eventwire.Envelope{
-		EventID:       e.EventID,
-		Type:          e.Type,
-		URI:           urn.New("event", e.EventID),
-		SchemaVersion: e.SchemaVersion,
-		TenantID:      e.TenantID,
-		EntityURI:     e.EntityURI,
-		ActorURI:      e.ActorURI,
-		CorrelationID: e.CorrelationID,
-		CausationID:   e.CausationID,
-		OccurredAt:    e.OccurredAt,
-		Payload:       e.Payload,
-	}
+	postgres.EventRow
+	Attempts int
 }
 
 // claim locks the next due entries until the transaction ends.

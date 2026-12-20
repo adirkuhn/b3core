@@ -83,7 +83,7 @@ func (r *Relay) RunOnce(ctx context.Context) (int, error) {
 			return err
 		}
 		for _, entry := range batch {
-			err := r.publisher.Publish(ctx, entry.envelope())
+			err := r.publisher.Publish(ctx, entry.Envelope())
 			switch {
 			case err == nil:
 				err = markPublished(tx, entry)

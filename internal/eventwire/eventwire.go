@@ -3,6 +3,8 @@ package eventwire
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,4 +31,16 @@ type Envelope struct {
 // Subject returns the NATS subject of the event.
 func (e Envelope) Subject() string {
 	return SubjectPrefix + e.Type
+}
+
+// Decode parses an envelope and rejects one without its identifiers.
+func Decode(data []byte) (Envelope, error) {
+	var e Envelope
+	if err := json.Unmarshal(data, &e); err != nil {
+		return Envelope{}, fmt.Errorf("decode event: %w", err)
+	}
+	if e.EventID == uuid.Nil || e.TenantID == uuid.Nil || e.Type == "" {
+		return Envelope{}, errors.New("decode event: missing event ID, tenant ID or type")
+	}
+	return e, nil
 }

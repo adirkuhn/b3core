@@ -38,7 +38,7 @@ func connect(t *testing.T) jetstream.JetStream {
 func newStream(t *testing.T, js jetstream.JetStream) jetstream.Stream {
 	t.Helper()
 	_ = js.DeleteStream(t.Context(), messaging.EventStream)
-	if err := messaging.EnsureStream(t.Context(), js); err != nil {
+	if err := messaging.EnsureStreams(t.Context(), js); err != nil {
 		t.Fatal(err)
 	}
 	stream, err := js.Stream(t.Context(), messaging.EventStream)

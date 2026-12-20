@@ -48,8 +48,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if err := messaging.EnsureStream(ctx, js); err != nil {
-		return fmt.Errorf("prepare event stream: %w", err)
+	if err := messaging.EnsureStreams(ctx, js); err != nil {
+		return fmt.Errorf("prepare streams: %w", err)
 	}
 	log.Info("relay started")
 	relay.New(db, messaging.NewPublisher(js, publishTimeout), log).Run(ctx)

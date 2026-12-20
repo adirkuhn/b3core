@@ -104,9 +104,11 @@ While NATS is unreachable the relay pauses without using up attempts, so an outa
 3. Run the use case in the same transaction, commit, then acknowledge.
 4. After 5 failed deliveries, publish to the dead-letter stream and terminate the message. The worker stores that stream in `dead_letters`.
 
-If a consumer crashes on its last delivery, step 4 never runs. A listener on JetStream's max-deliveries advisory covers that case.
+If a consumer crashes on its last delivery, step 4 never runs. JetStream then sends a max-deliveries advisory, which the dead-letter stream also stores, so it survives a worker that is down. The dead letter ID is derived from the consumer, the event and the delivery, so both paths lead to the same single dead letter. A consumer that committed but crashed before acknowledging gets no dead letter.
 
-**Retry** republishes with the message ID `{event_id}:retry:{n}`. Reusing the original ID inside JetStream's deduplication window would silently drop it. Consumers that already succeeded skip the event.
+The pauses between the 5 deliveries add up to about 6 minutes. If PostgreSQL is down for longer, events in flight become dead letters, which can be retried.
+
+**Retry** marks the dead letter and records `observability.dead_letter.retried`. A consumer of that event republishes the original with the message ID `{event_id}:retry:{dead_letter_id}`, which stays the same if that consumer runs twice. Reusing the original ID inside JetStream's deduplication window would silently drop it. Consumers that already succeeded skip the event.
 
 Delivery is at least once and order is not guaranteed. Consumers must not depend on order.
 
