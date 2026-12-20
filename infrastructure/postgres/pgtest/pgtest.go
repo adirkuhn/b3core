@@ -28,9 +28,14 @@ const (
 
 var adminDSN string
 
+// Suite is a set of tests, such as *testing.M.
+type Suite interface {
+	Run() int
+}
+
 // Run starts a container, applies the migrations and runs the tests of one
 // package. Call it from TestMain and exit with its result.
-func Run(m *testing.M) int {
+func Run(m Suite) int {
 	ctx := context.Background()
 	container, err := tcpostgres.Run(ctx, "postgres:16-alpine", tcpostgres.BasicWaitStrategies())
 	defer func() {

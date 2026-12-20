@@ -10,10 +10,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/internal/eventwire"
 )
-
-// SubjectPrefix precedes the event type in NATS subjects.
-const SubjectPrefix = "b3lab.events."
 
 const header = `# Event catalog
 
@@ -26,7 +24,7 @@ func Render(catalog []events.Definition) ([]byte, error) {
 	out.WriteString(header)
 	for _, def := range catalog {
 		fmt.Fprintf(&out, "\n## `%s`\n\n%s\n\n", def.Type, def.Description)
-		fmt.Fprintf(&out, "- Subject: `%s%s`\n- Schema version: %d\n", SubjectPrefix, def.Type, def.SchemaVersion)
+		fmt.Fprintf(&out, "- Subject: `%s%s`\n- Schema version: %d\n", eventwire.SubjectPrefix, def.Type, def.SchemaVersion)
 		out.WriteString("\n| Payload field | Type | Description |\n|---|---|---|\n")
 		for field := range reflect.TypeOf(def.Payload).Fields() {
 			kind, err := typeName(field.Type)
