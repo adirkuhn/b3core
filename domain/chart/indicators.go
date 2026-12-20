@@ -14,6 +14,9 @@ type Bar struct {
 	Low    float64
 	Close  float64
 	Volume float64
+	// Distribution is a number that the exchange raises when the share goes
+	// without a right, such as a dividend or a split.
+	Distribution int
 }
 
 // Indicators of the last session. A value is nil when the history is too short.

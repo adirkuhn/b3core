@@ -131,17 +131,31 @@ func TestCandles(t *testing.T) {
 }
 
 func TestSinceCorporateAction(t *testing.T) {
-	split := bars(100, func(i int) float64 {
-		if i < 60 {
-			return 100
+	for name, tt := range map[string]struct {
+		open         float64
+		distribution int
+		want         int
+	}{
+		"split":    {50, 101, 40},
+		"grouping": {1000, 101, 40},
+		"dividend": {95, 101, 100},
+		"crash":    {50, 100, 100},
+	} {
+		series := bars(100, func(i int) float64 {
+			if i < 60 {
+				return 100
+			}
+			return tt.open
+		})
+		for i := range series {
+			series[i].Distribution = 100
+			if i >= 60 {
+				series[i].Distribution = tt.distribution
+			}
 		}
-		return 10
-	})
-	split[60].Open = 10
-	if got := chart.SinceCorporateAction(split); len(got) != 40 || got[0].Close != 10 {
-		t.Errorf("%d bars left, want 40", len(got))
-	}
-	if got := chart.SinceCorporateAction(split[:60]); len(got) != 60 {
-		t.Errorf("%d bars left, want 60", len(got))
+		series[60].Open = tt.open
+		if got := chart.SinceCorporateAction(series); len(got) != tt.want {
+			t.Errorf("%s: %d bars left, want %d", name, len(got), tt.want)
+		}
 	}
 }

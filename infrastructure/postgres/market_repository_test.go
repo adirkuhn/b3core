@@ -57,7 +57,7 @@ var (
 func sampleDay(date time.Time, name string) market.Day {
 	asset := func(ticker string, kind market.AssetKind, volatility *float64) market.AssetBar {
 		return market.AssetBar{Asset: market.Asset{Ticker: ticker, ISIN: "BR" + ticker, Name: name, Class: "ON", Kind: kind},
-			Bar:     chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 1234.5},
+			Bar:     chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 1234.5, Distribution: 132},
 			Average: 10.5, Trades: 7, Quantity: 900, Volatility: volatility}
 	}
 	option := market.OptionQuote{Ticker: "ABCDA110", Expiry: january, Date: date, Underlying: "ABCD3", Kind: pricing.Call, Style: market.European,

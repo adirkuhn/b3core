@@ -36,27 +36,28 @@ func (d isoDate) MarshalJSON() ([]byte, error) {
 }
 
 type barRow struct {
-	Ticker     string
-	ISIN       string `gorm:"column:isin"`
-	Name       string
-	Class      string
-	Kind       string
-	Date       time.Time
-	Open       float64
-	High       float64
-	Low        float64
-	Close      float64
-	Average    float64
-	Trades     int
-	Quantity   int64
-	Volume     float64
-	Volatility *float64
+	Ticker       string
+	ISIN         string `gorm:"column:isin"`
+	Name         string
+	Class        string
+	Kind         string
+	Date         time.Time
+	Open         float64
+	High         float64
+	Low          float64
+	Close        float64
+	Average      float64
+	Trades       int
+	Quantity     int64
+	Volume       float64
+	Volatility   *float64
+	Distribution int
 }
 
 func (r barRow) toDomain() market.AssetBar {
 	return market.AssetBar{
 		Asset:   market.Asset{Ticker: r.Ticker, ISIN: r.ISIN, Name: r.Name, Class: r.Class, Kind: market.AssetKind(r.Kind)},
-		Bar:     chart.Bar{Date: r.Date, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Volume: r.Volume},
+		Bar:     chart.Bar{Date: r.Date, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Volume: r.Volume, Distribution: r.Distribution},
 		Average: r.Average, Trades: r.Trades, Quantity: r.Quantity, Volatility: r.Volatility,
 	}
 }
@@ -128,25 +129,26 @@ func execJSON(ctx context.Context, query string, rows any, more ...any) error {
 // SaveDay implements market.Writer.
 func (MarketRepository) SaveDay(ctx context.Context, day market.Day) error {
 	type assetRow struct {
-		Ticker     string   `json:"ticker"`
-		ISIN       string   `json:"isin"`
-		Name       string   `json:"name"`
-		Class      string   `json:"class"`
-		Kind       string   `json:"kind"`
-		Open       float64  `json:"open"`
-		High       float64  `json:"high"`
-		Low        float64  `json:"low"`
-		Close      float64  `json:"close"`
-		Average    float64  `json:"average"`
-		Trades     int      `json:"trades"`
-		Quantity   int64    `json:"quantity"`
-		Volume     float64  `json:"volume"`
-		Volatility *float64 `json:"volatility"`
+		Ticker       string   `json:"ticker"`
+		ISIN         string   `json:"isin"`
+		Name         string   `json:"name"`
+		Class        string   `json:"class"`
+		Kind         string   `json:"kind"`
+		Open         float64  `json:"open"`
+		High         float64  `json:"high"`
+		Low          float64  `json:"low"`
+		Close        float64  `json:"close"`
+		Average      float64  `json:"average"`
+		Trades       int      `json:"trades"`
+		Quantity     int64    `json:"quantity"`
+		Volume       float64  `json:"volume"`
+		Volatility   *float64 `json:"volatility"`
+		Distribution int      `json:"distribution"`
 	}
 	assets := make([]assetRow, len(day.Assets))
 	for i, a := range day.Assets {
 		assets[i] = assetRow{a.Ticker, a.ISIN, a.Name, a.Class, string(a.Kind), a.Open, a.High, a.Low, a.Close,
-			a.Average, a.Trades, a.Quantity, a.Volume, a.Volatility}
+			a.Average, a.Trades, a.Quantity, a.Volume, a.Volatility, a.Distribution}
 	}
 	options := make([]optionRow, len(day.Options))
 	for i, o := range day.Options {
@@ -162,13 +164,13 @@ func (MarketRepository) SaveDay(ctx context.Context, day market.Day) error {
 	if err != nil {
 		return fmt.Errorf("save assets: %w", err)
 	}
-	err = execJSON(ctx, `INSERT INTO daily_bars (ticker, date, open, high, low, close, average, trades, quantity, volume, volatility)
-		SELECT ticker, date, open, high, low, close, average, trades, quantity, volume, volatility
+	err = execJSON(ctx, `INSERT INTO daily_bars (ticker, date, open, high, low, close, average, trades, quantity, volume, volatility, distribution)
+		SELECT ticker, date, open, high, low, close, average, trades, quantity, volume, volatility, distribution
 		FROM json_to_recordset(?::json) AS r(ticker text, open float8, high float8, low float8, close float8, average float8,
-			trades int, quantity bigint, volume float8, volatility float8), (SELECT ?::date AS date) d
+			trades int, quantity bigint, volume float8, volatility float8, distribution int), (SELECT ?::date AS date) d
 		ON CONFLICT (ticker, date) DO UPDATE SET open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
 			average = excluded.average, trades = excluded.trades, quantity = excluded.quantity, volume = excluded.volume,
-			volatility = excluded.volatility`, assets, date)
+			volatility = excluded.volatility, distribution = excluded.distribution`, assets, date)
 	if err != nil {
 		return fmt.Errorf("save bars: %w", err)
 	}
@@ -269,7 +271,7 @@ func (MarketRepository) SessionsSince(ctx context.Context, from time.Time) ([]ti
 
 // lastBar joins each asset with its last bar.
 const lastBar = `SELECT a.ticker, a.isin, a.name, a.class, a.kind, b.date, b.open, b.high, b.low, b.close, b.average,
-		b.trades, b.quantity, b.volume, b.volatility
+		b.trades, b.quantity, b.volume, b.volatility, b.distribution
 	FROM assets a
 	CROSS JOIN LATERAL (SELECT * FROM daily_bars WHERE ticker = a.ticker ORDER BY date DESC LIMIT 1) b `
 

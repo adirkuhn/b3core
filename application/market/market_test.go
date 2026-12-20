@@ -186,6 +186,9 @@ func TestAnalyse(t *testing.T) {
 		got.VolatilityRank == nil || got.VolatilityRank.Value != 1 || got.Calendar.SessionsToExpiry != 0 {
 		t.Errorf("got %+v", got)
 	}
+	for i := range bars[110:] {
+		bars[110+i].Distribution = 1
+	}
 	bars[110].Open, bars[119].Volatility = 5, nil // a split, and no options today
 	if got := app.Analyse(bars, chart.DefaultThresholds); got.Chart != nil || got.Sessions > 10 || got.VolatilityRank != nil {
 		t.Errorf("after a split: %+v", got)

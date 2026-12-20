@@ -22,7 +22,7 @@ Hosts are fixed in code, not configurable, so that an admin account cannot direc
 - **Jobs are rows in `job_runs`.** The process `cmd/ingest` adds due runs, claims waiting ones with `SKIP LOCKED` and runs them oldest date first. A manual trigger only adds a row. One transaction stores the data and its domain event, and a second one the result of the run. An import can be repeated without harm, so a crash between the two only repeats it.
 - **Option values are computed on import**, when price, strike, spot and rate of the same day are at hand. Strikes are stored per day, because B3 lowers them when a share goes ex-dividend.
 - **Indicators and regime are computed on reading** from daily bars. Nothing can be stale, and new thresholds apply at once.
-- **Corporate actions:** COTAHIST prices are not adjusted. A gap of more than 40% between two sessions starts a new history, so a split does not look like a crash.
+- **Corporate actions:** COTAHIST prices are not adjusted. B3 raises the distribution number of a share on the day of a dividend, split or grouping. When that number changes and the price opens more than 15% away, a new history starts, so a split does not look like a crash. Over the 69 sessions until 2026-12-18, all 20 gaps above 40% with a new number were splits or groupings, and all 72 with the same number were market moves.
 
 ## Model
 

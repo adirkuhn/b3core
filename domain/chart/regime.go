@@ -51,8 +51,8 @@ const (
 	levelBars = 20
 	// turnBars is how long ago a reversal may have started.
 	turnBars = 7
-	// maxGap separates a corporate action from a price move.
-	maxGap = 0.4
+	// exGap separates a split or grouping from an ordinary dividend.
+	exGap = 0.15
 )
 
 // Analyse classifies the chart. It returns false when the history is too short.
@@ -165,10 +165,12 @@ func rsiReached(bars []Bar, met func(float64) bool) bool {
 }
 
 // SinceCorporateAction drops the bars before the last split or similar event.
-// Prices are not adjusted, so such an event would look like a crash.
+// Prices are not adjusted, so such an event would look like a crash. A real
+// crash does not change the distribution number.
 func SinceCorporateAction(bars []Bar) []Bar {
 	for i := len(bars) - 1; i > 0; i-- {
-		if gap := bars[i].Open/bars[i-1].Close - 1; math.Abs(gap) > maxGap {
+		gap := bars[i].Open/bars[i-1].Close - 1
+		if bars[i].Distribution != bars[i-1].Distribution && math.Abs(gap) > exGap {
 			return bars[i:]
 		}
 	}

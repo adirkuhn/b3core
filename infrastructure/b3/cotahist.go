@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/text/encoding/charmap"
 
@@ -43,7 +44,7 @@ var (
 
 // Parse reads a COTAHIST file of one day. It rejects incomplete files.
 func Parse(r io.Reader) (market.Day, error) {
-	lines := bufio.NewScanner(charmap.ISO8859_1.NewDecoder().Reader(r))
+	lines := bufio.NewScanner(r)
 	if !lines.Scan() || !strings.HasPrefix(lines.Text(), "00COTAHIST") || len(lines.Text()) < 31 {
 		return market.Day{}, fmt.Errorf("%w: no header", errDamaged)
 	}
@@ -53,8 +54,7 @@ func Parse(r io.Reader) (market.Day, error) {
 	}
 	day := market.Day{Date: date}
 	for n := 0; lines.Scan(); n++ {
-		// Names may contain accents, which take one column each.
-		line := []rune(lines.Text())
+		line := decode(lines.Bytes())
 		if len(line) != recordLength {
 			return market.Day{}, fmt.Errorf("%w: record %d has %d columns", errDamaged, n+1, len(line))
 		}
@@ -71,6 +71,19 @@ func Parse(r io.Reader) (market.Day, error) {
 		}
 	}
 	return market.Day{}, errors.Join(fmt.Errorf("%w: no trailer", errDamaged), lines.Err())
+}
+
+// decode returns the characters of a line, which take one column each. Most
+// lines are in Latin-1, but B3 also mixes in some in UTF-8.
+func decode(line []byte) []rune {
+	if utf8.Valid(line) {
+		return []rune(string(line))
+	}
+	chars := make([]rune, len(line))
+	for i, b := range line {
+		chars[i] = charmap.ISO8859_1.DecodeByte(b)
+	}
+	return chars
 }
 
 // record gives access to the columns, counted from 1 as in the B3 manual. It
@@ -135,6 +148,7 @@ func (r *record) addTo(day *market.Day) {
 		Volume: float64(r.number(171, 188)) / 100}
 	trades, quantity := int(r.number(148, 152)), r.number(153, 170)
 	if !isOption {
+		bar.Distribution = int(r.number(243, 245))
 		day.Assets = append(day.Assets, market.AssetBar{
 			Asset: market.Asset{Ticker: ticker, ISIN: isin, Name: r.text(28, 39), Kind: kind,
 				Class: strings.Join(strings.Fields(r.text(40, 49)), " ")},

@@ -71,7 +71,7 @@ func TestParse(t *testing.T) {
 	}
 	a := day.Assets[0]
 	if a.Ticker != "ABCD4" || a.Class != "PN N2" || a.Kind != market.Stock || a.ISIN != "BRABCDACNPR6" || a.Open != 40.59 || a.High != 40.89 ||
-		a.Low != 40.49 || a.Average != 40.64 || a.Close != 40.69 || a.Trades != 7 || a.Quantity != 1500 || a.Volume != 1234.56 || !a.Date.Equal(day.Date) {
+		a.Low != 40.49 || a.Average != 40.64 || a.Close != 40.69 || a.Trades != 7 || a.Quantity != 1500 || a.Volume != 1234.56 || a.Distribution != 100 || !a.Date.Equal(day.Date) {
 		t.Errorf("asset = %+v", a)
 	}
 	if f := day.Assets[1]; f.Kind != market.Fund || f.Close != 0.9 {
@@ -90,6 +90,19 @@ func TestParse(t *testing.T) {
 	}
 	if i.Strike != 170000 || i.Close != 885 {
 		t.Errorf("index option = %+v", i)
+	}
+}
+
+// One file of B3 can contain both encodings.
+func TestParseReadsBothEncodings(t *testing.T) {
+	latin1, utf8 := sample[0], sample[0]
+	latin1.name, utf8.name = "FROTA\xc2", "FROTA\u00c2"
+	day, err := b3.Parse(bytes.NewReader(file(latin1, utf8)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if day.Assets[0].Name != "FROTA\u00c2" || day.Assets[1].Name != "FROTA\u00c2" {
+		t.Errorf("names = %q, %q", day.Assets[0].Name, day.Assets[1].Name)
 	}
 }
 
