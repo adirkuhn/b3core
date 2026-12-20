@@ -11,8 +11,11 @@ import (
 	"syscall"
 
 	"github.com/adirkuhn/b3core/application/identity"
+	"github.com/adirkuhn/b3core/application/observability"
+	"github.com/adirkuhn/b3core/application/settings"
 	"github.com/adirkuhn/b3core/application/tenancy"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
+	"github.com/adirkuhn/b3core/infrastructure/consumers"
 	"github.com/adirkuhn/b3core/infrastructure/crypto"
 	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
 	"github.com/adirkuhn/b3core/infrastructure/postgres"
@@ -34,7 +37,7 @@ func main() {
 }
 
 func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) error {
-	env, err := config.Require("DB_DSN")
+	env, err := config.Require("DB_DSN", "MASTER_KEY")
 	if err != nil {
 		return err
 	}
@@ -46,6 +49,10 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 	if err != nil {
 		return err
 	}
+	box, err := crypto.NewSecretBox(env["MASTER_KEY"])
+	if err != nil {
+		return err
+	}
 	guard, err := setupGuard(db.WithContext(ctx), log)
 	if err != nil {
 		return err
@@ -54,12 +61,23 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		transactor   = postgres.NewTransactor(db)
 		recorder     = eventrecord.Recorder{}
 		now          = clock.System{}
+		sessions     = postgres.SessionRepository{}
+		deadLetters  = postgres.DeadLetterRepository{}
+		values       = postgres.NewSettingsRepository(box)
 		createTenant = tenancy.NewCreateTenant(transactor, postgres.TenantRepository{}, recorder, now)
 	)
 	router, err := httpapi.NewAdminRouter(httpapi.Admin{
 		Base: httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
 		SetUp: identity.NewSetUp(guard, crypto.NewPasswordHasher(1), transactor, createTenant,
 			postgres.UserRepository{}, recorder, now),
+		Authenticate:      identity.NewAuthenticate(postgres.NewDirectory(db), transactor, sessions, now),
+		ListSettings:      settings.NewListSettings(transactor, values),
+		ChangeSetting:     settings.NewChangeSetting(transactor, values, recorder, now),
+		ResetSetting:      settings.NewResetSetting(transactor, values, recorder, now),
+		Queries:           postgres.NewObservabilityQueries(db),
+		RetryDeadLetter:   observability.NewRetryDeadLetter(transactor, deadLetters, recorder, now),
+		ArchiveDeadLetter: observability.NewArchiveDeadLetter(transactor, deadLetters, recorder, now),
+		Consumers:         consumers.Subscriptions(),
 	})
 	if err != nil {
 		return err

@@ -21,7 +21,7 @@ make check   # formatting, module tidiness, vet and tests, same as CI
 | Command | Purpose | Environment |
 |---|---|---|
 | `go run ./cmd/api` | HTTP API on `:8080`, or `-addr` | `DB_DSN` as `b3core_app` |
-| `go run ./cmd/admin` | Setup and admin API on `:8081`, or `-addr` | `DB_DSN` as `b3core_admin` |
+| `go run ./cmd/admin` | Setup and admin API on `:8081`, or `-addr` | `DB_DSN` as `b3core_admin`, `MASTER_KEY` |
 | `go run ./cmd/worker` | Handles events and stores dead letters | `DB_DSN` as `b3core_app`, `NATS_URL` |
 | `go run ./cmd/relay` | Publishes the outbox to NATS | `DB_DSN` as `b3core_relay`, `NATS_URL` |
 
@@ -37,6 +37,8 @@ In production, also:
 
 - Require TLS to PostgreSQL with `sslmode=verify-full`.
 - Protect NATS with TLS and credentials, and allow only the relay and the worker to publish. The worker trusts the tenant named in an event.
+
+Create `MASTER_KEY` with `openssl rand -base64 32` and back it up apart from the database. Without it the stored secrets are lost.
 
 On the first start, `cmd/admin` logs a `setup_token`. Send it to `POST /api/v1/setup` to create the first tenant and the platform admin.
 

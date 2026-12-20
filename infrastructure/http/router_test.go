@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -119,9 +120,10 @@ func TestRoutesMatchTheContract(t *testing.T) {
 			documented = append(documented, strings.ToUpper(method)+" "+path)
 		}
 	}
+	parameter := regexp.MustCompile(`:(\w+)`)
 	for _, router := range []*gin.Engine{newFakes().api(t), newFakes().admin(t)} {
 		for _, route := range router.Routes() {
-			served = append(served, route.Method+" "+route.Path)
+			served = append(served, route.Method+" "+parameter.ReplaceAllString(route.Path, "{$1}"))
 		}
 	}
 	slices.Sort(documented)

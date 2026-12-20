@@ -59,6 +59,28 @@ An operator asked to deliver a failed event again.
 | `dead_letter_id` | uuid | The resolved dead letter |
 | `event_id` | uuid | The event that could not be delivered |
 
+## `settings.setting.changed`
+
+A platform admin changed a setting.
+
+- Subject: `b3lab.events.settings.setting.changed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `key` | string | The setting. Its value is left out on purpose |
+
+## `settings.setting.reset`
+
+A platform admin removed the value of a setting.
+
+- Subject: `b3lab.events.settings.setting.reset`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `key` | string | The setting. Its value is left out on purpose |
+
 ## `tenancy.tenant.created`
 
 A tenant was created.

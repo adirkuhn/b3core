@@ -10,6 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	app "github.com/adirkuhn/b3core/application/identity"
+	"github.com/adirkuhn/b3core/application/observability"
+	"github.com/adirkuhn/b3core/application/settings"
 	"github.com/adirkuhn/b3core/domain/identity"
 )
 
@@ -36,6 +38,22 @@ type (
 	SetUp interface {
 		Execute(ctx context.Context, input app.SetUpInput) (app.SetUpOutput, error)
 	}
+	// ListSettings shows the platform settings.
+	ListSettings interface {
+		Execute(ctx context.Context) ([]settings.Setting, error)
+	}
+	// ChangeSetting stores a platform setting.
+	ChangeSetting interface {
+		Execute(ctx context.Context, input settings.ChangeSettingInput) error
+	}
+	// ResetSetting removes a platform setting.
+	ResetSetting interface {
+		Execute(ctx context.Context, input settings.ResetSettingInput) error
+	}
+	// ResolveDeadLetter retries or archives a failed delivery.
+	ResolveDeadLetter interface {
+		Execute(ctx context.Context, input observability.DeadLetterInput) error
+	}
 )
 
 // Base is what every process needs.
@@ -57,7 +75,18 @@ type API struct {
 // Admin contains the dependencies of the admin process.
 type Admin struct {
 	Base
-	SetUp SetUp
+	SetUp        SetUp
+	Authenticate Authenticate
+
+	ListSettings  ListSettings
+	ChangeSetting ChangeSetting
+	ResetSetting  ResetSetting
+
+	Queries           observability.Queries
+	RetryDeadLetter   ResolveDeadLetter
+	ArchiveDeadLetter ResolveDeadLetter
+	// Consumers names the consumers of each event type.
+	Consumers map[string][]string
 }
 
 // NewAPIRouter returns the routes of the public API.
@@ -81,6 +110,18 @@ func NewAdminRouter(d Admin) (*gin.Engine, error) {
 		return nil, err
 	}
 	router.POST("/api/v1/setup", d.setUp)
+
+	admin := router.Group("/api/v1/admin", d.requireSession(d.Authenticate), requirePlatformAdmin)
+	admin.GET("/settings", d.listSettings)
+	admin.PUT("/settings/:key", d.changeSetting)
+	admin.DELETE("/settings/:key", d.resetSetting)
+	admin.GET("/event-types", d.listEventTypes)
+	admin.GET("/events", d.listEvents)
+	admin.GET("/events/:id", d.getEvent)
+	admin.GET("/outbox", d.getOutbox)
+	admin.GET("/dead-letters", d.listDeadLetters)
+	admin.POST("/dead-letters/:id/retry", d.resolveDeadLetter(d.RetryDeadLetter))
+	admin.POST("/dead-letters/:id/archive", d.resolveDeadLetter(d.ArchiveDeadLetter))
 	return router, nil
 }
 

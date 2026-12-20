@@ -15,6 +15,8 @@ tags:
     description: Login and logout
   - name: setup
     description: First run of the platform, served by the admin process
+  - name: admin
+    description: For platform admins, served by the admin process
 security: []
 paths:
   /healthz:
@@ -130,7 +132,213 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/settings:
+    get:
+      tags: [admin]
+      operationId: listSettings
+      summary: List all settings without revealing secrets
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: All settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/settings/{key}:
+    put:
+      tags: [admin]
+      operationId: changeSetting
+      summary: Change a setting
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SettingKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingValue" }
+      responses:
+        "204":
+          description: Changed
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [admin]
+      operationId: resetSetting
+      summary: Remove the value of a setting
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SettingKey"
+      responses:
+        "204":
+          description: Removed or not set
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/event-types:
+    get:
+      tags: [admin]
+      operationId: listEventTypes
+      summary: List event types and who consumes them
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The event topology
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventTypeList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/events:
+    get:
+      tags: [admin]
+      operationId: listEvents
+      summary: List events of all tenants, newest first
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventTypeFilter"
+        - $ref: "#/components/parameters/TenantFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/events/{id}:
+    get:
+      tags: [admin]
+      operationId: getEvent
+      summary: Show an event with its payload and delivery
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: The event
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/outbox:
+    get:
+      tags: [admin]
+      operationId: getOutbox
+      summary: Summarise the delivery of events
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboxSummary" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/dead-letters:
+    get:
+      tags: [admin]
+      operationId: listDeadLetters
+      summary: List failed deliveries, newest first
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DeadLetterStatusFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeadLetterPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/dead-letters/{id}/retry:
+    post:
+      tags: [admin]
+      operationId: retryDeadLetter
+      summary: Deliver a failed event again
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "204":
+          description: Delivery requested
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/dead-letters/{id}/archive:
+    post:
+      tags: [admin]
+      operationId: archiveDeadLetter
+      summary: Close a failed event without delivering it
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "204":
+          description: Archived
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
 components:
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SettingKey:
+      name: key
+      in: path
+      required: true
+      schema: { type: string, maxLength: 100, pattern: "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" }
+    EventTypeFilter:
+      name: type
+      in: query
+      schema: { type: string, maxLength: 200 }
+    TenantFilter:
+      name: tenant_id
+      in: query
+      schema: { type: string, format: uuid }
+    DeadLetterStatusFilter:
+      name: status
+      in: query
+      schema: { $ref: "#/components/schemas/DeadLetterStatus" }
+    Cursor:
+      name: cursor
+      in: query
+      description: The next_cursor of the previous page
+      schema: { type: string, maxLength: 100 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
   securitySchemes:
     session:
       type: apiKey
@@ -150,6 +358,114 @@ components:
             code: NOT_READY
             request_id: 0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90
   schemas:
+    SettingValue:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value: { type: string, minLength: 1, maxLength: 2000 }
+    Setting:
+      type: object
+      additionalProperties: false
+      required: [key, description, secret, is_set]
+      properties:
+        key: { type: string, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        secret: { type: boolean }
+        is_set: { type: boolean }
+        value: { type: string, maxLength: 2000, description: Absent for secrets and unset settings }
+    SettingList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Setting" } }
+    EventType:
+      type: object
+      additionalProperties: false
+      required: [type, subject, schema_version, description, consumers]
+      properties:
+        type: { type: string, maxLength: 200 }
+        subject: { type: string, maxLength: 250 }
+        schema_version: { type: integer, minimum: 1 }
+        description: { type: string, maxLength: 500 }
+        consumers: { type: array, maxItems: 100, items: { type: string, maxLength: 100 } }
+    EventTypeList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/EventType" } }
+    OutboxStatus:
+      type: string
+      enum: [pending, published, dead]
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, uri, type, tenant_id, entity_uri, actor_uri, correlation_id, occurred_at, delivery]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, maxLength: 200 }
+        type: { type: string, maxLength: 200 }
+        tenant_id: { type: string, format: uuid }
+        entity_uri: { type: string, maxLength: 300 }
+        actor_uri: { type: string, maxLength: 300 }
+        correlation_id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        delivery: { $ref: "#/components/schemas/OutboxStatus" }
+    EventPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Event" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    EventDetail:
+      type: object
+      additionalProperties: false
+      required: [event, payload, attempts, processed_by]
+      properties:
+        event: { $ref: "#/components/schemas/Event" }
+        payload: { type: object }
+        attempts: { type: integer, minimum: 0 }
+        last_error: { type: string }
+        processed_by: { type: array, maxItems: 100, items: { type: string, maxLength: 100 } }
+    OutboxSummary:
+      type: object
+      additionalProperties: false
+      required: [pending, published, dead]
+      properties:
+        pending: { type: integer, minimum: 0 }
+        published: { type: integer, minimum: 0 }
+        dead: { type: integer, minimum: 0 }
+        oldest_pending_at: { type: string, format: date-time, description: Absent when nothing is pending }
+    DeadLetterStatus:
+      type: string
+      enum: [open, retried, archived]
+    DeadLetter:
+      type: object
+      additionalProperties: false
+      required: [id, event_id, event_type, tenant_id, entity_uri, source, reason, attempts, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        event_type: { type: string, maxLength: 200 }
+        tenant_id: { type: string, format: uuid }
+        entity_uri: { type: string, maxLength: 300 }
+        source: { type: string, enum: [relay, consumer] }
+        consumer: { type: string, maxLength: 100, description: Absent when the relay failed }
+        reason: { type: string }
+        attempts: { type: integer, minimum: 1 }
+        status: { $ref: "#/components/schemas/DeadLetterStatus" }
+        created_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, description: Absent while open }
+    DeadLetterPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/DeadLetter" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
     Email:
       type: string
       format: email

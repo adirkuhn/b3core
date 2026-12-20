@@ -6,7 +6,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	app "github.com/adirkuhn/b3core/application/observability"
 	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/observability"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/tenancy"
 )
 
@@ -52,6 +55,12 @@ var expected = []struct {
 	{identity.ErrSetupRefused, http.StatusForbidden, "SETUP_REFUSED", nil},
 	{identity.ErrInvalidEmail, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"email", "INVALID_EMAIL"}}},
 	{identity.ErrInvalidPassword, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"password", "INVALID_PASSWORD"}}},
+	{settings.ErrUnknownKey, http.StatusNotFound, "NOT_FOUND", nil},
+	{settings.ErrInvalidValue, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"value", "INVALID_VALUE"}}},
+	{app.ErrEventNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{app.ErrInvalidCursor, http.StatusBadRequest, "INVALID_PARAMETER", []fieldError{{"cursor", "INVALID"}}},
+	{observability.ErrDeadLetterNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{observability.ErrAlreadyResolved, http.StatusConflict, "ALREADY_RESOLVED", nil},
 	{tenancy.ErrInvalidName, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tenant_name", "INVALID_NAME"}}},
 }
 

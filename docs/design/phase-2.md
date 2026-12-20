@@ -4,9 +4,9 @@ Status: in progress since 2026-12-20. The user authorised all phases without sep
 
 ## Scope
 
-First-run setup, email and Google login, sessions, encrypted configuration, admin API and admin screens for events, outbox, dead letters and jobs.
+First-run setup, email and Google login, sessions, encrypted configuration, admin API and admin screens for events, outbox and dead letters.
 
-Ingestion jobs arrive in Phase 3. Phase 2 provides the job run history and screen that they will use.
+The job run history and its screen move to Phase 3, together with the first jobs.
 
 ## Processes and roles
 
@@ -50,6 +50,6 @@ While no platform admin exists, `cmd/admin` logs a one-time token at startup. `P
 3. Setup, login, logout, sessions.
 4. Configuration store and API.
 5. Google login.
-6. Admin API for events, outbox, dead letters and jobs.
+6. Admin API for events, outbox and dead letters.
 7. SvelteKit screens with a client generated from the contract.
 8. AppSec review.

@@ -56,9 +56,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 	transactor := postgres.NewTransactor(db)
 	runner := consumers.NewRunner(js, transactor, consumers.DefaultPolicy, log)
-	handlers := []consumers.Handler{
-		consumers.NewDeadLetterRetrier(postgres.EventStore{}, messaging.NewPublisher(js, publishTimeout)),
-	}
+	handlers := consumers.Handlers(postgres.EventStore{}, messaging.NewPublisher(js, publishTimeout))
 
 	var running sync.WaitGroup
 	for _, handler := range handlers {
