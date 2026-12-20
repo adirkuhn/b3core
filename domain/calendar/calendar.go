@@ -2,7 +2,10 @@
 // Dates are midnight UTC and stand for a day in São Paulo.
 package calendar
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // saoPaulo has had no daylight saving time since 2019.
 var saoPaulo = time.FixedZone("America/Sao_Paulo", -3*60*60)
@@ -31,36 +34,39 @@ func easter(year int) time.Time {
 	return Date(year, time.Month(month), day)
 }
 
+// holidays returns the holidays of B3 in a year, some of which may fall on a
+// weekend.
+func holidays(year int) []time.Time {
+	e := easter(year)
+	days := []time.Time{
+		e.AddDate(0, 0, -48), e.AddDate(0, 0, -47), // Carnival Monday and Tuesday
+		e.AddDate(0, 0, -2), // Good Friday
+		e.AddDate(0, 0, 60), // Corpus Christi
+		Date(year, time.January, 1), Date(year, time.April, 21), Date(year, time.May, 1), Date(year, time.September, 7),
+		Date(year, time.October, 12), Date(year, time.November, 2), Date(year, time.November, 15),
+		Date(year, time.December, 24), Date(year, time.December, 25), Date(year, time.December, 31),
+	}
+	if year >= 2024 {
+		days = append(days, Date(year, time.November, 20))
+	}
+	return days
+}
+
 // isHoliday reports a holiday of B3, which may fall on a weekend.
 func isHoliday(d time.Time) bool {
-	switch d.Sub(easter(d.Year())).Hours() / 24 {
-	case -48, -47, -2, 60: // Carnival Monday and Tuesday, Good Friday, Corpus Christi
-		return true
+	for _, h := range holidays(d.Year()) {
+		if h.Equal(d) {
+			return true
+		}
 	}
-	_, month, day := d.Date()
-	switch month {
-	case time.January:
-		return day == 1
-	case time.April:
-		return day == 21
-	case time.May:
-		return day == 1
-	case time.September:
-		return day == 7
-	case time.October:
-		return day == 12
-	case time.November:
-		return day == 2 || day == 15 || day == 20 && d.Year() >= 2024
-	case time.December:
-		return day == 24 || day == 25 || day == 31
-	default:
-		return false
-	}
+	return false
 }
+
+func isWeekend(d time.Time) bool { return d.Weekday() == time.Saturday || d.Weekday() == time.Sunday }
 
 // IsSession reports whether B3 trades on the day.
 func IsSession(d time.Time) bool {
-	return d.Weekday() != time.Saturday && d.Weekday() != time.Sunday && !isHoliday(d)
+	return !isWeekend(d) && !isHoliday(d)
 }
 
 // NextSession returns the first trading day after the given one.
@@ -78,14 +84,59 @@ func PreviousSession(d time.Time) time.Time {
 }
 
 // SessionsBetween counts the trading days after from, up to and including to.
+// Pricing asks it for every option it values, so within the listed years it
+// counts weekdays and takes away the holidays on weekdays.
 func SessionsBetween(from, to time.Time) int {
-	n := 0
-	for d := from.AddDate(0, 0, 1); !d.After(to); d = d.AddDate(0, 0, 1) {
-		if IsSession(d) {
-			n++
+	if !to.After(from) {
+		return 0
+	}
+	if from.Year() < firstListedYear || to.Year() > lastListedYear {
+		n := 0
+		for d := from.AddDate(0, 0, 1); !d.After(to); d = d.AddDate(0, 0, 1) {
+			if IsSession(d) {
+				n++
+			}
+		}
+		return n
+	}
+	return weekdaysUntil(to) - weekdaysUntil(from) - (holidaysUntil(to) - holidaysUntil(from))
+}
+
+// Holidays on weekdays between these years are listed once, in order.
+const firstListedYear, lastListedYear = 1980, 2100
+
+var weekdayHolidays = listWeekdayHolidays()
+
+func listWeekdayHolidays() []time.Time {
+	var days []time.Time
+	for year := firstListedYear; year <= lastListedYear; year++ {
+		yearly := holidays(year)
+		slices.SortFunc(yearly, time.Time.Compare)
+		// Two holidays can fall on one day, such as Good Friday on Tiradentes.
+		for _, h := range slices.CompactFunc(yearly, time.Time.Equal) {
+			if !isWeekend(h) {
+				days = append(days, h)
+			}
 		}
 	}
+	return days
+}
+
+// holidaysUntil counts the listed holidays up to and including the day.
+func holidaysUntil(d time.Time) int {
+	n, found := slices.BinarySearchFunc(weekdayHolidays, d, time.Time.Compare)
+	if found {
+		n++
+	}
 	return n
+}
+
+// weekdaysUntil counts the weekdays from an arbitrary Monday up to and
+// including the day.
+func weekdaysUntil(d time.Time) int {
+	days := int(d.Sub(Date(1970, time.January, 5)).Hours()) / 24 // a Monday
+	weeks, rest := days/7, days%7
+	return weeks*5 + min(rest+1, 5)
 }
 
 // NextExpiry returns the monthly option expiry on or after the day: the third

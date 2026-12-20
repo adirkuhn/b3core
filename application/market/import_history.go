@@ -23,15 +23,12 @@ func NewImportHistory(rates *ImportRates, runs jobs.Repository, store Store) *Im
 }
 
 // Execute returns the number of planned sessions. Today is left to the daily
-// import.
+// import. The schedule calls it every session, so with nothing missing it
+// downloads nothing.
 func (uc *ImportHistory) Execute(ctx context.Context, input ImportInput) (int, error) {
 	now := uc.store.Clock.Now()
 	today := calendar.Today(now)
-	// The first session needs a rate too.
-	if _, err := uc.rates.importPeriod(ctx, input.Date.AddDate(0, 0, -rateDays), today, input.Origin); err != nil {
-		return 0, err
-	}
-	planned := 0
+	var missing []time.Time
 	err := uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
 		sessions, err := uc.store.Writer.SessionsSince(ctx, input.Date)
 		if err != nil {
@@ -42,9 +39,22 @@ func (uc *ImportHistory) Execute(ctx context.Context, input ImportInput) (int, e
 			imported[date] = true
 		}
 		for date := input.Date; date.Before(today); date = date.AddDate(0, 0, 1) {
-			if imported[date] || !calendar.IsSession(date) {
-				continue
+			if !imported[date] && calendar.IsSession(date) {
+				missing = append(missing, date)
 			}
+		}
+		return nil
+	})
+	if err != nil || len(missing) == 0 {
+		return 0, err
+	}
+	// The first missing session needs a rate too.
+	if _, err := uc.rates.importPeriod(ctx, missing[0].AddDate(0, 0, -rateDays), today, input.Origin); err != nil {
+		return 0, err
+	}
+	planned := 0
+	err = uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
+		for _, date := range missing {
 			added, err := uc.runs.Add(ctx, jobs.NewRun(jobs.DailyPrices, date, jobs.ByHistory, input.Origin.ActorURI, now))
 			if err != nil {
 				return err

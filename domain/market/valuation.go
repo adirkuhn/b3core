@@ -33,9 +33,9 @@ func (d *Day) Value(selic float64) {
 			continue
 		}
 		o.Underlying, o.Spot = asset.Ticker, asset.Close
-		model := pricing.Option{Kind: o.Kind, Spot: o.Spot, Strike: o.Strike, Years: years(o.Expiry), Rate: rate}
-		if sigma, ok := model.ImpliedVolatility(o.Close); ok {
-			o.Valuation = &Valuation{Volatility: sigma, Greeks: model.Greeks(sigma)}
+		m := model(o, years(o.Expiry), rate)
+		if sigma, ok := m.ImpliedVolatility(o.Close); ok {
+			o.Valuation = &Valuation{Volatility: sigma, Greeks: m.Greeks(sigma)}
 		}
 		kept = append(kept, o)
 		chains[asset] = append(chains[asset], o)
@@ -44,6 +44,19 @@ func (d *Day) Value(selic float64) {
 	for asset, chain := range chains {
 		asset.Volatility = atTheMoney(chain, years)
 	}
+}
+
+// NewValuation computes the Greeks of an option from its volatility and the
+// yearly Selic rate of its date, as Value does. Stored options keep only the
+// volatility, because the Greeks follow from it.
+func NewValuation(o OptionQuote, volatility, selic float64) Valuation {
+	years := float64(calendar.SessionsBetween(o.Date, o.Expiry)) / pricing.SessionsPerYear
+	return Valuation{Volatility: volatility, Greeks: model(o, years, pricing.ContinuousRate(selic)).Greeks(volatility)}
+}
+
+// model is the pricing model of an option.
+func model(o OptionQuote, years, rate float64) pricing.Option {
+	return pricing.Option{Kind: o.Kind, Spot: o.Spot, Strike: o.Strike, Years: years, Rate: rate}
 }
 
 // yearsUntil returns a function that remembers the few expiries of a day.

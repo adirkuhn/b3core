@@ -92,3 +92,42 @@ func TestToday(t *testing.T) {
 		t.Errorf("Today() = %s", got)
 	}
 }
+
+// walk counts sessions one day at a time, the plain definition.
+func walk(from, to time.Time) int {
+	n := 0
+	for d := from.AddDate(0, 0, 1); !d.After(to); d = d.AddDate(0, 0, 1) {
+		if calendar.IsSession(d) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSessionsBetweenCountsLikeAWalk(t *testing.T) {
+	// In 2000 Good Friday fell on Tiradentes, two holidays on one day.
+	var froms []time.Time
+	for from := calendar.Date(2000, 3, 1); from.Before(calendar.Date(2000, 5, 1)); from = from.AddDate(0, 0, 1) {
+		froms = append(froms, from)
+	}
+	for from := calendar.Date(2018, 12, 1); from.Before(calendar.Date(2027, 3, 1)); from = from.AddDate(0, 0, 3) {
+		froms = append(froms, from)
+	}
+	// Outside the listed years it walks.
+	froms = append(froms, calendar.Date(1979, 12, 20), calendar.Date(2100, 12, 20))
+	for _, from := range froms {
+		for _, days := range []int{-5, 0, 1, 2, 6, 7, 30, 45, 200, 366, 800, 1900} {
+			to := from.AddDate(0, 0, days)
+			if got, want := calendar.SessionsBetween(from, to), walk(from, to); got != want {
+				t.Fatalf("SessionsBetween(%s, %s) = %d, want %d", from.Format(time.DateOnly), to.Format(time.DateOnly), got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkSessionsBetween(b *testing.B) {
+	from, to := calendar.Date(2026, 12, 18), calendar.Date(2031, 12, 19)
+	for b.Loop() {
+		calendar.SessionsBetween(from, to)
+	}
+}

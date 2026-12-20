@@ -45,7 +45,7 @@ func asSystem(t *testing.T, role string) func(func(context.Context) error) {
 
 func resetMarket(t *testing.T) {
 	t.Helper()
-	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, option_quotes, risk_free_rates, delayed_quotes, job_runs, strategy_scenarios, suggestions, trades")
+	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, option_prices, options, risk_free_rates, delayed_quotes, job_runs, strategy_scenarios, suggestions, trades")
 }
 
 var (
@@ -61,19 +61,34 @@ func sampleDay(date time.Time, name string) market.Day {
 			Average: 10.5, Trades: 7, Quantity: 900, Volatility: volatility}
 	}
 	option := market.OptionQuote{Ticker: "ABCDA110", Expiry: january, Date: date, Underlying: "ABCD3", Kind: pricing.Call, Style: market.European,
-		Strike: 11, Open: 1, High: 2, Low: 0.5, Close: 1.5, Bid: new(1.4), Trades: 3, Quantity: 100, Volume: 150, Spot: 11,
-		Valuation: &market.Valuation{Volatility: 0.3, Greeks: pricing.Greeks{Delta: 0.5, Gamma: 0.1, Theta: -0.01, Vega: 0.02}}}
+		Strike: 11, Open: 1, High: 2, Low: 0.5, Close: 1.5, Bid: new(1.4), Trades: 3, Quantity: 100, Volume: 150, Spot: 11}
+	// Only the volatility is stored. The Greeks follow from it and the rate.
+	option.Valuation = new(market.NewValuation(option, 0.3, sampleSelic))
 	unvalued := option
 	unvalued.Ticker, unvalued.Strike, unvalued.Bid, unvalued.Valuation = "ABCDA100", 10, nil, nil
+	// Prices below one cent and in index points must stay exact.
+	unvalued.Open, unvalued.High, unvalued.Low, unvalued.Close, unvalued.Ask = 0.0143, 336170.5, 0.0001, 0.0142, new(0.0151)
+	unvalued.Volume = 1462332801.37
+	if date.Equal(thursday) {
+		// B3 lowers strikes after dividends, so the strike belongs to the day.
+		unvalued.Strike = 10.25
+		// An older day saved later must not bring back an old style.
+		option.Style = market.American
+	}
 	return market.Day{Date: date, Options: []market.OptionQuote{option, unvalued},
 		Assets: []market.AssetBar{asset("ABCD3", market.Stock, new(0.25)), asset("XFUN11", market.Fund, nil)}}
 }
+
+const sampleSelic = 0.1365
 
 func TestMarketRepository(t *testing.T) {
 	resetMarket(t)
 	write, read := asSystem(t, pgtest.IngestRole), asSystem(t, pgtest.AppRole)
 	var r postgres.MarketRepository
 	write(func(ctx context.Context) error {
+		if err := r.SaveRates(ctx, []market.Rate{{Date: thursday, Selic: sampleSelic}}); err != nil {
+			return err
+		}
 		changed := sampleDay(friday, "NEW 100%")
 		changed.Assets[0].Close = 999
 		return errors.Join(r.SaveDay(ctx, changed), r.SaveDay(ctx, sampleDay(friday, "NEW 100%")), r.SaveDay(ctx, sampleDay(thursday, "OLD")))
@@ -142,6 +157,10 @@ func TestMarketRepository(t *testing.T) {
 		if !option.Date.Equal(friday) || option.Valuation == nil {
 			t.Errorf("Option() = %+v", option)
 		}
+		old, oldErr := r.OptionsOn(ctx, "ABCD3", thursday)
+		if len(old) != 2 || old[0].Strike != 10.25 || !old[0].Date.Equal(thursday) {
+			t.Errorf("OptionsOn(Thursday) = %+v, %v", old, oldErr)
+		}
 		if _, err := r.Option(ctx, "ABCDA110", friday); !errors.Is(err, market.ErrOptionNotFound) {
 			t.Errorf("other expiry: %v", err)
 		}
@@ -198,7 +217,7 @@ func TestOnlyIngestWritesMarketData(t *testing.T) {
 		conn := connectAs(t, role)
 		for _, query := range []string{
 			"INSERT INTO risk_free_rates (date, selic) VALUES ('2020-01-01', 0.1)",
-			"UPDATE daily_bars SET close = 1", "DELETE FROM option_quotes", "UPDATE delayed_quotes SET price = 1",
+			"UPDATE daily_bars SET close = 1", "DELETE FROM option_prices", "UPDATE options SET kind = 'put'", "UPDATE delayed_quotes SET price = 1",
 			"UPDATE assets SET name = 'x'", "UPDATE job_runs SET status = 'waiting'",
 		} {
 			if _, err := conn.Exec(t.Context(), query); err == nil {

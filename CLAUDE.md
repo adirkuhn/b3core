@@ -4,7 +4,7 @@ Multi-tenant platform for analysing B3 (Brazilian exchange) equities and options
 
 `requirements.md` is the full specification. Read the relevant section before designing a feature. Detailed rules live in `.claude/rules/` and load when matching files are touched.
 
-**Status:** Phase 1 is built (`docs/design/phase-1.md`). Next is the Phase 2 design, which needs the user's approval before any code.
+**Status:** Phases 1 to 5 are built. Compact option storage and the history setting are built (`docs/design/phase-6.md`, "Storage and history"). Next is phase 6, then the redesign (`docs/design/terminal-redesign.md`).
 
 ## Commands
 

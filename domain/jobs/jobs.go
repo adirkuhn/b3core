@@ -126,8 +126,8 @@ func (r *Run) Fail(cause string, at time.Time) {
 	r.Status, r.FinishedAt = Failed, &at
 }
 
-// maxHistoryYears limits how much one request can download.
-const maxHistoryYears = 5
+// MaxHistoryYears limits how much one request can download.
+const MaxHistoryYears = 5
 
 // CheckDate returns ErrInvalidDate when the job cannot run for the date.
 func CheckDate(job Name, date, today time.Time) error {
@@ -138,7 +138,7 @@ func CheckDate(job Name, date, today time.Time) error {
 	case DelayedQuotes:
 		valid = date.Equal(today)
 	case History:
-		valid = date.Before(today) && !date.Before(today.AddDate(-maxHistoryYears, 0, 0))
+		valid = date.Before(today) && !date.Before(today.AddDate(-MaxHistoryYears, 0, 0))
 	case Rates, Scenarios:
 	default:
 		return ErrUnknownJob

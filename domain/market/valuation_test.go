@@ -63,3 +63,23 @@ func TestURIs(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// A stored option keeps only its volatility. Its Greeks must come back as the
+// import computed them.
+func TestNewValuationRepeatsTheImport(t *testing.T) {
+	today, expiry := calendar.Date(2026, 12, 18), calendar.Date(2027, 1, 15)
+	for _, kind := range []pricing.Kind{pricing.Call, pricing.Put} {
+		model := pricing.Option{Kind: kind, Spot: 40, Strike: 41, Rate: pricing.ContinuousRate(0.1365),
+			Years: float64(calendar.SessionsBetween(today, expiry)) / 252}
+		day := market.Day{Date: today, Assets: []market.AssetBar{{Asset: market.Asset{Ticker: "PETR4", ISIN: "PETR"}, Bar: chart.Bar{Close: 40}}},
+			Options: []market.OptionQuote{{Ticker: "PETRA410", Expiry: expiry, UnderlyingISIN: "PETR", Kind: kind, Strike: 41, Close: model.Price(0.3)}}}
+		day.Value(0.1365)
+		imported := day.Options[0]
+		imported.Date = today
+
+		got := market.NewValuation(imported, imported.Valuation.Volatility, 0.1365)
+		if got != *imported.Valuation {
+			t.Errorf("%s: NewValuation() = %+v, want %+v", kind, got, *imported.Valuation)
+		}
+	}
+}

@@ -80,22 +80,20 @@ type optionRow struct {
 	Trades     int       `json:"trades"`
 	Quantity   int64     `json:"quantity"`
 	Volume     float64   `json:"volume"`
-	Spot       float64   `json:"spot"`
+	Spot       float64   `json:"-"`
 	Volatility *float64  `json:"volatility"`
-	Delta      *float64  `json:"delta"`
-	Gamma      *float64  `json:"gamma"`
-	Theta      *float64  `json:"theta"`
-	Vega       *float64  `json:"vega"`
+	// Selic is the last rate known on the day, from which the Greeks follow.
+	Selic *float64 `json:"-"`
 }
 
 func newOptionRow(o market.OptionQuote) optionRow {
 	row := optionRow{
 		Ticker: o.Ticker, ExpiryText: isoDate(o.Expiry), Underlying: o.Underlying, Kind: string(o.Kind), Style: string(o.Style),
 		Strike: o.Strike, Open: o.Open, High: o.High, Low: o.Low, Close: o.Close, Bid: o.Bid, Ask: o.Ask,
-		Trades: o.Trades, Quantity: o.Quantity, Volume: o.Volume, Spot: o.Spot,
+		Trades: o.Trades, Quantity: o.Quantity, Volume: o.Volume,
 	}
 	if v := o.Valuation; v != nil {
-		row.Volatility, row.Delta, row.Gamma, row.Theta, row.Vega = &v.Volatility, &v.Delta, &v.Gamma, &v.Theta, &v.Vega
+		row.Volatility = &v.Volatility
 	}
 	return row
 }
@@ -106,8 +104,9 @@ func (r optionRow) toDomain() market.OptionQuote {
 		Strike: r.Strike, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Bid: r.Bid, Ask: r.Ask,
 		Trades: r.Trades, Quantity: r.Quantity, Volume: r.Volume, Spot: r.Spot,
 	}
-	if r.Volatility != nil {
-		o.Valuation = &market.Valuation{Volatility: *r.Volatility, Greeks: pricing.Greeks{Delta: *r.Delta, Gamma: *r.Gamma, Theta: *r.Theta, Vega: *r.Vega}}
+	// Every imported session had a rate, so a missing one leaves no Greeks.
+	if r.Volatility != nil && r.Selic != nil {
+		o.Valuation = new(market.NewValuation(o, *r.Volatility, *r.Selic))
 	}
 	return o
 }
@@ -174,21 +173,33 @@ func (MarketRepository) SaveDay(ctx context.Context, day market.Day) error {
 	if err != nil {
 		return fmt.Errorf("save bars: %w", err)
 	}
-	err = execJSON(ctx, `INSERT INTO option_quotes (ticker, expiry, date, underlying, kind, style, strike, open, high, low, close, bid, ask,
-			trades, quantity, volume, spot, volatility, delta, gamma, theta, vega)
-		SELECT ticker, expiry, date, underlying, kind, style, strike, open, high, low, close, bid, ask,
-			trades, quantity, volume, spot, volatility, delta, gamma, theta, vega
-		FROM json_to_recordset(?::json) AS r(ticker text, expiry date, underlying text, kind text, style text, strike float8,
-			open float8, high float8, low float8, close float8, bid float8, ask float8, trades int, quantity bigint, volume float8,
-			spot float8, volatility float8, delta float8, gamma float8, theta float8, vega float8),
-			(SELECT ?::date AS date) d
-		ON CONFLICT (ticker, expiry, date) DO UPDATE SET underlying = excluded.underlying, kind = excluded.kind, style = excluded.style,
-			strike = excluded.strike, open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
-			bid = excluded.bid, ask = excluded.ask, trades = excluded.trades, quantity = excluded.quantity, volume = excluded.volume,
-			spot = excluded.spot, volatility = excluded.volatility, delta = excluded.delta, gamma = excluded.gamma,
-			theta = excluded.theta, vega = excluded.vega`, options, date)
+	// An older day must not bring back an old type or style.
+	err = execJSON(ctx, `INSERT INTO options (ticker, expiry, underlying, kind, style, first_date, last_date)
+		SELECT ticker, expiry, underlying, kind, style, d.date, d.date
+		FROM json_to_recordset(?::json) AS r(ticker text, expiry date, underlying text, kind text, style text), (SELECT ?::date AS date) d
+		ON CONFLICT (ticker, expiry) DO UPDATE SET
+			underlying = CASE WHEN excluded.last_date >= options.last_date THEN excluded.underlying ELSE options.underlying END,
+			kind = CASE WHEN excluded.last_date >= options.last_date THEN excluded.kind ELSE options.kind END,
+			style = CASE WHEN excluded.last_date >= options.last_date THEN excluded.style ELSE options.style END,
+			first_date = least(options.first_date, excluded.first_date),
+			last_date = greatest(options.last_date, excluded.last_date)`, options, date)
 	if err != nil {
 		return fmt.Errorf("save options: %w", err)
+	}
+	// Prices are stored in units of 0.0001. See the migration compact_option_prices.
+	err = execJSON(ctx, `INSERT INTO option_prices (option_id, date, strike, open, high, low, close, bid, ask,
+			quantity, volume, volatility, trades)
+		SELECT o.id, d.date, round(r.strike * 10000), round(r.open * 10000), round(r.high * 10000), round(r.low * 10000),
+			round(r.close * 10000), round(r.bid * 10000), round(r.ask * 10000), r.quantity, round(r.volume * 10000),
+			r.volatility, r.trades
+		FROM json_to_recordset(?::json) AS r(ticker text, expiry date, strike float8, open float8, high float8, low float8,
+			close float8, bid float8, ask float8, trades int, quantity bigint, volume float8, volatility float8)
+		JOIN options o ON o.ticker = r.ticker AND o.expiry = r.expiry, (SELECT ?::date AS date) d
+		ON CONFLICT (option_id, date) DO UPDATE SET strike = excluded.strike, open = excluded.open, high = excluded.high,
+			low = excluded.low, close = excluded.close, bid = excluded.bid, ask = excluded.ask, quantity = excluded.quantity,
+			volume = excluded.volume, volatility = excluded.volatility, trades = excluded.trades`, options, date)
+	if err != nil {
+		return fmt.Errorf("save option prices: %w", err)
 	}
 	return nil
 }
@@ -340,7 +351,25 @@ func (MarketRepository) Bars(ctx context.Context, ticker string, to time.Time, l
 	return toBars(rows), err
 }
 
-const lastOptionDate = "(SELECT max(date) FROM daily_bars WHERE ticker = ?)"
+// optionsOf returns the options of an asset that had a price on a date, so a
+// day reads only its own options, however long the history. The date is a
+// value, not a column, so that PostgreSQL can narrow the options by it.
+func optionsOf(tx *gorm.DB, ticker string, date time.Time, expiry *time.Time) ([]market.OptionQuote, error) {
+	var rows []optionRow
+	err := tx.Raw(`SELECT * FROM option_quotes WHERE underlying = ? AND date = ? AND first_date <= ? AND last_date >= ?
+		AND (?::date IS NULL OR expiry = ?) ORDER BY expiry, strike, kind, ticker`, ticker, date, date, date, expiry, expiry).Scan(&rows).Error
+	return toOptions(rows), err
+}
+
+// lastSession returns the last session of an asset, or false without one.
+func lastSession(tx *gorm.DB, ticker string) (time.Time, bool, error) {
+	var date *time.Time
+	err := tx.Raw("SELECT max(date) FROM daily_bars WHERE ticker = ?", ticker).Scan(&date).Error
+	if err != nil || date == nil {
+		return time.Time{}, false, err
+	}
+	return *date, true, nil
+}
 
 // Expiries implements market.Reader.
 func (MarketRepository) Expiries(ctx context.Context, ticker string) ([]time.Time, error) {
@@ -348,9 +377,13 @@ func (MarketRepository) Expiries(ctx context.Context, ticker string) ([]time.Tim
 	if err != nil {
 		return nil, err
 	}
+	date, ok, err := lastSession(tx, ticker)
+	if !ok {
+		return nil, err
+	}
 	var dates []time.Time
-	return dates, tx.Raw("SELECT DISTINCT expiry FROM option_quotes WHERE underlying = ? AND date = "+lastOptionDate+" ORDER BY expiry",
-		ticker, ticker).Scan(&dates).Error
+	return dates, tx.Raw(`SELECT DISTINCT expiry FROM options o JOIN option_prices p ON p.option_id = o.id AND p.date = ?
+		WHERE o.underlying = ? AND o.first_date <= ? AND o.last_date >= ? ORDER BY expiry`, date, ticker, date, date).Scan(&dates).Error
 }
 
 // Chain implements market.Reader.
@@ -359,10 +392,11 @@ func (MarketRepository) Chain(ctx context.Context, ticker string, expiry time.Ti
 	if err != nil {
 		return nil, err
 	}
-	var rows []optionRow
-	err = tx.Raw("SELECT * FROM option_quotes WHERE underlying = ? AND expiry = ? AND date = "+lastOptionDate+" ORDER BY strike, kind, ticker",
-		ticker, expiry, ticker).Scan(&rows).Error
-	return toOptions(rows), err
+	date, ok, err := lastSession(tx, ticker)
+	if !ok {
+		return nil, err
+	}
+	return optionsOf(tx, ticker, date, &expiry)
 }
 
 // OptionsOn implements market.Reader.
@@ -371,9 +405,7 @@ func (MarketRepository) OptionsOn(ctx context.Context, ticker string, date time.
 	if err != nil {
 		return nil, err
 	}
-	var rows []optionRow
-	err = tx.Raw("SELECT * FROM option_quotes WHERE underlying = ? AND date = ? ORDER BY expiry, strike, kind, ticker", ticker, date).Scan(&rows).Error
-	return toOptions(rows), err
+	return optionsOf(tx, ticker, date, nil)
 }
 
 func toOptions(rows []optionRow) []market.OptionQuote {
@@ -391,7 +423,7 @@ func (MarketRepository) Option(ctx context.Context, ticker string, expiry time.T
 		return market.OptionQuote{}, err
 	}
 	var row optionRow
-	found := tx.Raw("SELECT * FROM option_quotes WHERE ticker = ? AND expiry = ? ORDER BY date DESC LIMIT 1", ticker, expiry).Scan(&row)
+	found := tx.Raw("SELECT * FROM option_quotes WHERE ticker = ? AND expiry = ? AND date = last_date", ticker, expiry).Scan(&row)
 	if found.Error == nil && found.RowsAffected == 0 {
 		return market.OptionQuote{}, market.ErrOptionNotFound
 	}

@@ -44,7 +44,7 @@ func (v Values) Thresholds() chart.Thresholds {
 // Schedule returns the configuration of the jobs.
 func (v Values) Schedule() jobs.Schedule {
 	return jobs.Schedule{RatesAt: v.timeOfDay(RatesTime), PricesAt: v.timeOfDay(PricesTime),
-		QuotesEvery: time.Duration(v.number(QuotesInterval)) * time.Minute}
+		QuotesEvery: time.Duration(v.number(QuotesInterval)) * time.Minute, HistoryYears: int(v.number(HistoryYears))}
 }
 
 // QuotedTickers returns the assets with delayed quotes.

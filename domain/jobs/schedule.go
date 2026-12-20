@@ -23,6 +23,8 @@ type Schedule struct {
 	PricesAt time.Duration
 	// QuotesEvery is zero when delayed quotes are off.
 	QuotesEvery time.Duration
+	// HistoryYears is how far back missing sessions are imported, or zero.
+	HistoryYears int
 }
 
 // Slot is a planned start of a job.
@@ -49,6 +51,12 @@ func (s Schedule) Due(now time.Time) []Slot {
 	add(Rates, s.RatesAt)
 	add(DailyPrices, s.PricesAt)
 	add(Scenarios, s.PricesAt+afterPrices)
+	if s.HistoryYears > 0 {
+		// The sessions it plans wait until all other runs are done.
+		if slot := midnight.Add(s.PricesAt + afterPrices); !slot.After(now) {
+			due = append(due, Slot{History, today.AddDate(-s.HistoryYears, 0, 0), slot})
+		}
+	}
 	if elapsed := now.Sub(midnight); s.QuotesEvery > 0 && elapsed >= firstQuote && elapsed <= lastQuote {
 		add(DelayedQuotes, elapsed.Truncate(s.QuotesEvery)) // missed quotes are worthless
 	}

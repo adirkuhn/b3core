@@ -37,6 +37,7 @@ func TestValidate(t *testing.T) {
 		settings.TrendADX:       {"25": true, "0.5": true, "101": false, "NaN": false, "x": false},
 		settings.PricesTime:     {"21:00": true, "9:30": false, "24:00": false, "": false},
 		settings.QuotesInterval: {"0": true, "15": true, "4": false, "15.5": false, "121": false},
+		settings.HistoryYears:   {"0": true, "2": true, "5": true, "6": false, "-1": false, "1.5": false, "": false},
 		settings.QuotesTickers:  {"PETR4,VALE3": true, "petr4": false, "PETR4,": false, "../x": false},
 		settings.PublicURL: {"https://b3.example.com": true, "https://b3.example.com:8443": true, "http://b3.example.com": false,
 			"https://b3.example.com/": false, "https://b3.example.com/x": false, "https://u:p@b3.example.com": false,
@@ -64,7 +65,7 @@ func TestDefaultsAreValidAndUsed(t *testing.T) {
 	if got := none.Thresholds(); got != chart.DefaultThresholds {
 		t.Errorf("thresholds = %+v", got)
 	}
-	if got := none.Schedule(); got != (jobs.Schedule{RatesAt: 570 * time.Minute, PricesAt: 21 * time.Hour}) || none.QuotedTickers() != nil {
+	if got := none.Schedule(); got != (jobs.Schedule{RatesAt: 570 * time.Minute, PricesAt: 21 * time.Hour, HistoryYears: 2}) || none.QuotedTickers() != nil {
 		t.Errorf("schedule = %+v, tickers = %v", got, none.QuotedTickers())
 	}
 	some := settings.Values{settings.QuotesInterval: "15", settings.QuotesTickers: "PETR4,VALE3", settings.TrendADX: "20.5"}

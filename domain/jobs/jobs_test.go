@@ -14,7 +14,7 @@ import (
 func TestDue(t *testing.T) {
 	zone := time.FixedZone("-03", -3*60*60)
 	at := func(day, hour, minute int) time.Time { return time.Date(2026, 12, day, hour, minute, 0, 0, zone) }
-	schedule := jobs.Schedule{RatesAt: 9*time.Hour + 30*time.Minute, PricesAt: 21 * time.Hour, QuotesEvery: 15 * time.Minute}
+	schedule := jobs.Schedule{RatesAt: 9*time.Hour + 30*time.Minute, PricesAt: 21 * time.Hour, QuotesEvery: 15 * time.Minute, HistoryYears: 2}
 	friday := calendar.Date(2026, 12, 18)
 	rates := jobs.Slot{Job: jobs.Rates, Date: friday, At: at(18, 9, 30)}
 	prices := jobs.Slot{Job: jobs.DailyPrices, Date: friday, At: at(18, 21, 0)}
@@ -23,13 +23,16 @@ func TestDue(t *testing.T) {
 		schedule jobs.Schedule
 		want     []jobs.Slot
 	}{
-		"early":        {at(18, 9, 29), schedule, nil},
-		"morning":      {at(18, 9, 30), schedule, []jobs.Slot{rates}},
-		"trading":      {at(18, 14, 37), schedule, []jobs.Slot{rates, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
-		"quotes off":   {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates}},
-		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, prices, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}}},
-		"saturday":     {at(19, 23, 0), schedule, nil},
-		"holiday":      {at(25, 23, 0), schedule, nil},
+		"early":      {at(18, 9, 29), schedule, nil},
+		"morning":    {at(18, 9, 30), schedule, []jobs.Slot{rates}},
+		"trading":    {at(18, 14, 37), schedule, []jobs.Slot{rates, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
+		"quotes off": {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates}},
+		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, prices, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)},
+			{Job: jobs.History, Date: calendar.Date(2024, 12, 18), At: at(18, 21, 30)}}},
+		"history off": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt},
+			[]jobs.Slot{rates, prices, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}}},
+		"saturday": {at(19, 23, 0), schedule, nil},
+		"holiday":  {at(25, 23, 0), schedule, nil},
 	} {
 		if got := tt.schedule.Due(tt.now); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %v, want %v", name, got, tt.want)

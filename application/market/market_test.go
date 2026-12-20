@@ -174,6 +174,36 @@ func TestImportHistoryPlansMissingSessions(t *testing.T) {
 	}
 }
 
+func TestImportHistoryLoadsRatesFromTheFirstMissingSession(t *testing.T) {
+	monday, wednesday := calendar.Date(2026, 12, 14), calendar.Date(2026, 12, 16)
+	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}},
+		sessions: []time.Time{monday, calendar.Date(2026, 12, 15), calendar.Date(2026, 12, 17)}}
+	if _, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(),
+		app.ImportInput{Date: monday, Origin: origin}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.periods) != 1 || w.periods[0] != [2]time.Time{wednesday.AddDate(0, 0, -30), calendar.Date(2026, 12, 22)} {
+		t.Errorf("rates of %v", w.periods)
+	}
+}
+
+// The schedule runs the history every session, so a complete history must
+// cost nothing.
+func TestImportHistoryWithNothingMissingDownloadsNothing(t *testing.T) {
+	var all []time.Time
+	for d := calendar.Date(2026, 12, 14); d.Before(calendar.Date(2026, 12, 22)); d = d.AddDate(0, 0, 1) {
+		if calendar.IsSession(d) {
+			all = append(all, d)
+		}
+	}
+	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}, sessions: all}
+	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(),
+		app.ImportInput{Date: all[0], Origin: origin})
+	if err != nil || n != 0 || len(w.periods) != 0 || len(w.planned) != 0 || len(w.events) != 0 {
+		t.Errorf("n = %d, err = %v, rates of %v, planned %v, events %v", n, err, w.periods, w.planned, w.events)
+	}
+}
+
 func TestAnalyse(t *testing.T) {
 	bars := make([]market.AssetBar, 120)
 	for i := range bars {

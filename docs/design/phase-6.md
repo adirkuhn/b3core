@@ -113,6 +113,19 @@ Market data belongs to no tenant, as in phase 3. Only `b3core_ingest` writes the
 6. Every field of every file is documented, and the reference page matches the catalogue.
 7. The app role cannot write market data.
 
+## Storage and history
+
+Built before the rest of this phase, because a longer history multiplies every byte of a row.
+
+- An option is stored once in `options`, with its ticker, expiry, underlying asset, type, style and its first and last session. `option_prices` keeps one row per option and session.
+- Prices are whole numbers of 0.0001, the smallest tick of B3, in 8 bytes. Some options trade below one cent and index options in points pass the range of 4 bytes. The strike stays in the daily row, because B3 lowers it after dividends.
+- The Greeks are not stored. `market.NewValuation` computes them when read, from the volatility, the close of the underlying asset and the last Selic rate of the day.
+- The view `option_quotes` gives the old shape, so the API did not change.
+- Measured on 96 sessions: 338 MB became 211 MB, about 160 bytes per option and session. Reading the options of a day takes about 20 ms, whatever the length of the history, because only options alive on that day are read.
+- The setting `market.history_years`, 2 by default and 0 to 5, keeps the history complete. Every session the schedule starts the history job from that many years ago. It plans only missing sessions, after all other runs, and downloads nothing when none is missing.
+
+Expected size of two years with this phase: about 12,700 traded options and 28,100 untraded ones with open interest per session. Untraded rows have no trade prices, so about 100 bytes instead of 160: 2 to 2.5 GB in all.
+
 ## Build order
 
 1. Catalogue, generated reference, parsers, and measured storage.
