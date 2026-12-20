@@ -28,19 +28,16 @@ type LogInOutput struct {
 
 // LogIn checks credentials and starts a session.
 type LogIn struct {
-	directory  identity.Directory
-	hasher     PasswordHasher
-	limiter    AttemptLimiter
-	transactor application.Transactor
-	sessions   identity.Sessions
-	recorder   events.Recorder
-	clock      application.Clock
+	directory identity.Directory
+	hasher    PasswordHasher
+	limiter   AttemptLimiter
+	sessions  sessionStarter
 }
 
 // NewLogIn wires the use case.
 func NewLogIn(directory identity.Directory, hasher PasswordHasher, limiter AttemptLimiter, transactor application.Transactor,
 	sessions identity.Sessions, recorder events.Recorder, clock application.Clock) *LogIn {
-	return &LogIn{directory, hasher, limiter, transactor, sessions, recorder, clock}
+	return &LogIn{directory, hasher, limiter, sessionStarter{transactor, sessions, recorder, clock}}
 }
 
 // Execute returns ErrInvalidCredentials without telling which part is wrong.
@@ -65,32 +62,5 @@ func (uc *LogIn) Execute(ctx context.Context, input LogInInput) (LogInOutput, er
 		return LogInOutput{}, identity.ErrInvalidCredentials
 	}
 	uc.limiter.Reset(email, input.Address)
-	return uc.start(ctx, login, input.CorrelationID)
-}
-
-func (uc *LogIn) start(ctx context.Context, login identity.Login, correlationID uuid.UUID) (LogInOutput, error) {
-	now := uc.clock.Now()
-	token := identity.NewSessionToken()
-	session := identity.Session{
-		TokenHash: identity.HashSessionToken(token),
-		TenantID:  login.TenantID,
-		UserID:    login.UserID,
-		CreatedAt: now,
-		ExpiresAt: now.Add(identity.SessionLifetime),
-	}
-	origin := events.Origin{ActorURI: identity.URI(login.UserID), CorrelationID: correlationID}
-	event, err := events.NewSessionStarted(login.TenantID, login.UserID, origin, now)
-	if err != nil {
-		return LogInOutput{}, err
-	}
-	err = uc.transactor.WithTenant(ctx, login.TenantID, func(ctx context.Context) error {
-		if err := uc.sessions.Create(ctx, session); err != nil {
-			return err
-		}
-		return uc.recorder.Record(ctx, event)
-	})
-	if err != nil {
-		return LogInOutput{}, fmt.Errorf("start session: %w", err)
-	}
-	return LogInOutput{Token: token, ExpiresAt: session.ExpiresAt}, nil
+	return uc.sessions.start(ctx, login, input.CorrelationID)
 }

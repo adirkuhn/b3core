@@ -20,7 +20,7 @@ make check   # formatting, module tidiness, vet and tests, same as CI
 
 | Command | Purpose | Environment |
 |---|---|---|
-| `go run ./cmd/api` | HTTP API on `:8080`, or `-addr` | `DB_DSN` as `b3core_app` |
+| `go run ./cmd/api` | HTTP API on `:8080`, or `-addr` | `DB_DSN` as `b3core_app`, `MASTER_KEY` |
 | `go run ./cmd/admin` | Setup and admin API on `:8081`, or `-addr` | `DB_DSN` as `b3core_admin`, `MASTER_KEY` |
 | `go run ./cmd/worker` | Handles events and stores dead letters | `DB_DSN` as `b3core_app`, `NATS_URL` |
 | `go run ./cmd/relay` | Publishes the outbox to NATS | `DB_DSN` as `b3core_relay`, `NATS_URL` |

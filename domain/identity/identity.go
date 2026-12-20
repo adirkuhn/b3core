@@ -19,13 +19,17 @@ import (
 
 // Errors that callers can act on.
 var (
-	ErrInvalidEmail       = errors.New("identity: invalid email address")
-	ErrInvalidPassword    = errors.New("identity: the password must have 12 to 128 characters")
-	ErrInvalidCredentials = errors.New("identity: wrong email or password")
-	ErrTooManyAttempts    = errors.New("identity: too many attempts")
-	ErrNotAuthenticated   = errors.New("identity: not authenticated")
-	ErrEmailTaken         = errors.New("identity: email address is already in use")
-	ErrSetupRefused       = errors.New("identity: wrong setup token or setup already done")
+	ErrInvalidEmail        = errors.New("identity: invalid email address")
+	ErrInvalidPassword     = errors.New("identity: the password must have 12 to 128 characters")
+	ErrInvalidCredentials  = errors.New("identity: wrong email or password")
+	ErrTooManyAttempts     = errors.New("identity: too many attempts")
+	ErrNotAuthenticated    = errors.New("identity: not authenticated")
+	ErrEmailTaken          = errors.New("identity: email address is already in use")
+	ErrGoogleNotConfigured = errors.New("identity: Google login is not configured")
+	ErrGoogleRefused       = errors.New("identity: Google login was refused")
+	ErrGoogleNotLinked     = errors.New("identity: no user is linked to this Google account")
+	ErrGoogleTaken         = errors.New("identity: the Google account is linked to another user")
+	ErrSetupRefused        = errors.New("identity: wrong setup token or setup already done")
 )
 
 // SessionLifetime is how long a session lasts at most.
@@ -90,6 +94,8 @@ type Users interface {
 	// LockPlatformAdmins blocks other setups until the transaction ends and
 	// reports whether a platform admin exists.
 	LockPlatformAdmins(ctx context.Context) (exists bool, err error)
+	// LinkGoogle returns ErrGoogleTaken when another user has the account.
+	LinkGoogle(ctx context.Context, userID uuid.UUID, subject string) error
 }
 
 // Sessions stores sessions in the active transaction.
@@ -104,6 +110,8 @@ type Sessions interface {
 type Directory interface {
 	// LoginByEmail returns false when there is no such user.
 	LoginByEmail(ctx context.Context, email string) (Login, bool, error)
+	// LoginByGoogle returns false when no user is linked to the account.
+	LoginByGoogle(ctx context.Context, subject string) (Login, bool, error)
 	// IdentityBySession returns false when there is no valid session.
 	IdentityBySession(ctx context.Context, tokenHash [32]byte) (Identity, bool, error)
 }

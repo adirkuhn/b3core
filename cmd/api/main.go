@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/application/identity"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
 	"github.com/adirkuhn/b3core/infrastructure/crypto"
+	"github.com/adirkuhn/b3core/infrastructure/google"
 	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
 	"github.com/adirkuhn/b3core/infrastructure/postgres"
 	"github.com/adirkuhn/b3core/infrastructure/ratelimit"
@@ -36,7 +38,11 @@ func main() {
 }
 
 func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) error {
-	env, err := config.Require("DB_DSN")
+	env, err := config.Require("DB_DSN", "MASTER_KEY")
+	if err != nil {
+		return err
+	}
+	box, err := crypto.NewSecretBox(env["MASTER_KEY"])
 	if err != nil {
 		return err
 	}
@@ -56,12 +62,24 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		hasher     = crypto.NewPasswordHasher(simultaneousHashes)
 		limiter    = ratelimit.NewLogins(time.Now)
 		now        = clock.System{}
+		values     = postgres.NewSettingsRepository(box)
 	)
+	currentSettings := func(ctx context.Context) (current map[string]string, err error) {
+		err = transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
+			current, err = values.All(ctx)
+			return err
+		})
+		return current, err
+	}
 	router, err := httpapi.NewAPIRouter(httpapi.API{
 		Base:         httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
 		LogIn:        identity.NewLogIn(directory, hasher, limiter, transactor, sessions, recorder, now),
 		LogOut:       identity.NewLogOut(transactor, sessions, recorder, now),
 		Authenticate: identity.NewAuthenticate(directory, transactor, sessions, now),
+
+		Google:          google.New(google.Issuer, currentSettings),
+		LogInWithGoogle: identity.NewLogInWithGoogle(directory, transactor, sessions, recorder, now),
+		LinkGoogle:      identity.NewLinkGoogle(transactor, postgres.UserRepository{}, recorder, now),
 	})
 	if err != nil {
 		return err

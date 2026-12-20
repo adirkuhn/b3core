@@ -70,8 +70,7 @@ func (UserRepository) Create(ctx context.Context, u identity.User) error {
 		tx = tx.Omit("PlatformAdmin")
 	}
 	err = tx.Create(&model).Error
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == "users_email_key" {
+	if isUniqueViolation(err, "users_email_key") {
 		return identity.ErrEmailTaken
 	}
 	if err != nil {
@@ -91,6 +90,24 @@ func (UserRepository) LockPlatformAdmins(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("lock setup: %w", err)
 	}
 	return PlatformAdminExists(tx)
+}
+
+// LinkGoogle implements identity.Users.
+func (UserRepository) LinkGoogle(ctx context.Context, userID uuid.UUID, subject string) error {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	err = tx.Exec("UPDATE users SET google_subject = ? WHERE id = ?", subject, userID).Error
+	if isUniqueViolation(err, "users_google_subject_key") {
+		return identity.ErrGoogleTaken
+	}
+	return err
+}
+
+func isUniqueViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == constraint
 }
 
 // PlatformAdminExists reports whether the setup is done. It needs the admin
@@ -148,6 +165,13 @@ func (d Directory) LoginByEmail(ctx context.Context, email string) (identity.Log
 	var login identity.Login
 	found := d.db.WithContext(ctx).Raw(
 		"SELECT user_id, tenant_id, coalesce(password_hash, '') AS password_hash FROM find_login_by_email(?)", email).Scan(&login)
+	return login, found.RowsAffected == 1, found.Error
+}
+
+// LoginByGoogle implements identity.Directory.
+func (d Directory) LoginByGoogle(ctx context.Context, subject string) (identity.Login, bool, error) {
+	var login identity.Login
+	found := d.db.WithContext(ctx).Raw("SELECT user_id, tenant_id FROM find_login_by_google(?)", subject).Scan(&login)
 	return login, found.RowsAffected == 1, found.Error
 }
 

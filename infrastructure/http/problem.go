@@ -52,6 +52,10 @@ var expected = []struct {
 	{identity.ErrNotAuthenticated, http.StatusUnauthorized, "NOT_AUTHENTICATED", nil},
 	{identity.ErrInvalidCredentials, http.StatusUnauthorized, "INVALID_CREDENTIALS", nil},
 	{identity.ErrTooManyAttempts, http.StatusTooManyRequests, "TOO_MANY_ATTEMPTS", nil},
+	{identity.ErrGoogleNotConfigured, http.StatusConflict, "GOOGLE_NOT_CONFIGURED", nil},
+	{identity.ErrGoogleRefused, http.StatusUnauthorized, "GOOGLE_REFUSED", nil},
+	{identity.ErrGoogleNotLinked, http.StatusUnauthorized, "GOOGLE_NOT_LINKED", nil},
+	{identity.ErrGoogleTaken, http.StatusConflict, "GOOGLE_TAKEN", nil},
 	{identity.ErrSetupRefused, http.StatusForbidden, "SETUP_REFUSED", nil},
 	{identity.ErrInvalidEmail, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"email", "INVALID_EMAIL"}}},
 	{identity.ErrInvalidPassword, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"password", "INVALID_PASSWORD"}}},
@@ -64,15 +68,20 @@ var expected = []struct {
 	{tenancy.ErrInvalidName, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tenant_name", "INVALID_NAME"}}},
 }
 
-// fail answers with the problem for an error of a use case. It logs an
-// unexpected error and hides it from the client.
+// fail answers with the problem for an error of a use case.
 func (d Base) fail(c *gin.Context, err error) {
+	status, code, fields := d.describe(c, err)
+	abort(c, status, code, fields...)
+}
+
+// describe tells the client what it may know about an error. It logs an
+// unexpected error and hides it from the client.
+func (d Base) describe(c *gin.Context, err error) (status int, code string, fields []fieldError) {
 	for _, e := range expected {
 		if errors.Is(err, e.err) {
-			abort(c, e.status, e.code, e.fields...)
-			return
+			return e.status, e.code, e.fields
 		}
 	}
 	d.Log.ErrorContext(c.Request.Context(), "request failed", "request_id", requestID(c), "error", err)
-	abort(c, http.StatusInternalServerError, "INTERNAL_ERROR")
+	return http.StatusInternalServerError, "INTERNAL_ERROR", nil
 }

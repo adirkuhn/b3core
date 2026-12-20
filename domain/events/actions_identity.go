@@ -22,6 +22,10 @@ var (
 		Type: "identity.session.started", SchemaVersion: 1,
 		Description: "A user logged in.", Payload: UserPayload{},
 	})
+	googleLinked = define(Definition{
+		Type: "identity.user.google_linked", SchemaVersion: 1,
+		Description: "A user linked a Google account.", Payload: UserPayload{},
+	})
 	sessionEnded = define(Definition{
 		Type: "identity.session.ended", SchemaVersion: 1,
 		Description: "A user logged out.", Payload: UserPayload{},
@@ -41,6 +45,11 @@ func NewSessionStarted(tenantID, userID uuid.UUID, origin Origin, at time.Time) 
 // NewSessionEnded reports that a user logged out.
 func NewSessionEnded(tenantID, userID uuid.UUID, origin Origin, at time.Time) (Event, error) {
 	return newUserEvent(sessionEnded, tenantID, userID, origin, at)
+}
+
+// NewGoogleLinked reports that a user can log in with Google.
+func NewGoogleLinked(tenantID, userID uuid.UUID, origin Origin, at time.Time) (Event, error) {
+	return newUserEvent(googleLinked, tenantID, userID, origin, at)
 }
 
 func newUserEvent(def Definition, tenantID, userID uuid.UUID, origin Origin, at time.Time) (Event, error) {

@@ -35,6 +35,17 @@ A user was created.
 |---|---|---|
 | `user_id` | uuid | The user |
 
+## `identity.user.google_linked`
+
+A user linked a Google account.
+
+- Subject: `b3lab.events.identity.user.google_linked`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `user_id` | uuid | The user |
+
 ## `observability.dead_letter.archived`
 
 An operator closed a failed event without delivering it again.

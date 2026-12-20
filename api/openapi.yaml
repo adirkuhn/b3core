@@ -108,6 +108,44 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/google/start:
+    get:
+      tags: [session]
+      operationId: startGoogle
+      summary: Send the browser to Google
+      parameters:
+        - name: purpose
+          in: query
+          description: "`link` connects the Google account to the current user"
+          schema: { type: string, enum: [login, link], default: login }
+      responses:
+        "302": { $ref: "#/components/responses/Redirect" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/google/callback:
+    get:
+      tags: [session]
+      operationId: finishGoogle
+      summary: Receive the browser from Google
+      description: >-
+        Always redirects into the application. A failure adds an error code to
+        the address.
+      parameters:
+        - name: code
+          in: query
+          schema: { type: string, maxLength: 2000 }
+        - name: state
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: error
+          in: query
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "302": { $ref: "#/components/responses/Redirect" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/setup:
     post:
       tags: [setup]
@@ -345,6 +383,12 @@ components:
       in: cookie
       name: __Host-session
   responses:
+    Redirect:
+      description: Go to another page
+      headers:
+        Location:
+          required: true
+          schema: { type: string, maxLength: 4096 }
     Problem:
       description: The request failed
       content:

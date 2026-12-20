@@ -36,6 +36,8 @@ type world struct {
 	scopes   []uuid.UUID
 	sessions map[[32]byte]identity.Session
 	touched  int
+	linked   []string
+	linkErr  error
 	users    []identity.User
 	tenants  []tenancy.CreateTenantInput
 	events   []events.Event

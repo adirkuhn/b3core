@@ -34,6 +34,19 @@ type (
 	Authenticate interface {
 		Execute(ctx context.Context, token string) (identity.Identity, error)
 	}
+	// Google sends the browser to Google and checks what it brings back.
+	Google interface {
+		AuthURL(ctx context.Context, state, nonce, verifier string) (string, error)
+		Subject(ctx context.Context, code, nonce, verifier string) (string, error)
+	}
+	// LogInWithGoogle starts a session for a linked Google account.
+	LogInWithGoogle interface {
+		Execute(ctx context.Context, input app.GoogleInput) (app.LogInOutput, error)
+	}
+	// LinkGoogle links a Google account to the current user.
+	LinkGoogle interface {
+		Execute(ctx context.Context, input app.LinkGoogleInput) error
+	}
 	// SetUp creates the first tenant and platform admin.
 	SetUp interface {
 		Execute(ctx context.Context, input app.SetUpInput) (app.SetUpOutput, error)
@@ -70,6 +83,10 @@ type API struct {
 	LogIn        LogIn
 	LogOut       LogOut
 	Authenticate Authenticate
+
+	Google          Google
+	LogInWithGoogle LogInWithGoogle
+	LinkGoogle      LinkGoogle
 }
 
 // Admin contains the dependencies of the admin process.
@@ -97,6 +114,8 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	}
 	v1 := router.Group("/api/v1")
 	v1.POST("/session", d.logIn)
+	v1.GET("/google/start", d.startGoogle)
+	v1.GET("/google/callback", d.finishGoogle)
 	private := v1.Group("", d.requireSession(d.Authenticate))
 	private.GET("/session", getSession)
 	private.DELETE("/session", d.logOut)

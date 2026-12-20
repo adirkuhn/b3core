@@ -105,3 +105,27 @@ func TestDuplicateEmailIsReported(t *testing.T) {
 		t.Errorf("error = %v, want ErrEmailTaken", err)
 	}
 }
+
+func TestLinkGoogle(t *testing.T) {
+	a, b := seedUser(t), seedUser(t)
+	db := openApp(t)
+	link := func(u seededUser, subject string) error {
+		return postgres.NewTransactor(db).WithTenant(t.Context(), uuid.MustParse(u.tenant), func(ctx context.Context) error {
+			return postgres.UserRepository{}.LinkGoogle(ctx, uuid.MustParse(u.id), subject)
+		})
+	}
+	subject := uuid.NewString()
+	if err := link(a, subject); err != nil {
+		t.Fatal(err)
+	}
+	if err := link(b, subject); !errors.Is(err, identity.ErrGoogleTaken) {
+		t.Errorf("second user: %v, want ErrGoogleTaken", err)
+	}
+	directory := postgres.NewDirectory(db)
+	if login, found, err := directory.LoginByGoogle(t.Context(), subject); !found || err != nil || login.UserID.String() != a.id {
+		t.Errorf("LoginByGoogle() = %+v, %v, %v", login, found, err)
+	}
+	if _, found, err := directory.LoginByGoogle(t.Context(), "nobody"); found || err != nil {
+		t.Errorf("unknown account: %v, %v", found, err)
+	}
+}

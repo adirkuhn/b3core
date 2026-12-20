@@ -48,7 +48,7 @@ func (d API) logIn(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
-	setSessionCookie(c, out.Token, int(time.Until(out.ExpiresAt).Seconds()))
+	startSession(c, out)
 	c.JSON(http.StatusCreated, sessionStarted{ExpiresAt: out.ExpiresAt})
 }
 
@@ -69,13 +69,17 @@ func (d API) logOut(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
-	setSessionCookie(c, "", -1)
+	setCookie(c, sessionCookie, "", -1)
 	c.Status(http.StatusNoContent)
 }
 
-func setSessionCookie(c *gin.Context, token string, maxAge int) {
+func startSession(c *gin.Context, out app.LogInOutput) {
+	setCookie(c, sessionCookie, out.Token, int(time.Until(out.ExpiresAt).Seconds()))
+}
+
+func setCookie(c *gin.Context, name, value string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge,
+		Name: name, Value: value, Path: "/", MaxAge: maxAge,
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -83,18 +87,21 @@ func setSessionCookie(c *gin.Context, token string, maxAge int) {
 // requireSession lets only logged in users pass.
 func (d Base) requireSession(authenticate Authenticate) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token, err := c.Cookie(sessionCookie)
-		if err != nil || token == "" {
-			d.fail(c, identity.ErrNotAuthenticated)
-			return
-		}
-		user, err := authenticate.Execute(c.Request.Context(), token)
+		user, err := authenticated(c, authenticate)
 		if err != nil {
 			d.fail(c, err)
 			return
 		}
 		c.Set(userKey, user)
 	}
+}
+
+func authenticated(c *gin.Context, authenticate Authenticate) (identity.Identity, error) {
+	token, err := c.Cookie(sessionCookie)
+	if err != nil || token == "" {
+		return identity.Identity{}, identity.ErrNotAuthenticated
+	}
+	return authenticate.Execute(c.Request.Context(), token)
 }
 
 // userOf returns the user that requireSession found.
