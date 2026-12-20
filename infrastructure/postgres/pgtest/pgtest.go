@@ -24,6 +24,7 @@ import (
 const (
 	AppRole   = "b3core_app"
 	RelayRole = "b3core_relay"
+	AdminRole = "b3core_admin"
 )
 
 var adminDSN string

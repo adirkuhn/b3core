@@ -46,7 +46,7 @@ func TestEveryTableForcesRLS(t *testing.T) {
 }
 
 func TestRolesCannotBypassRLS(t *testing.T) {
-	for _, role := range []string{pgtest.AppRole, pgtest.RelayRole} {
+	for _, role := range []string{pgtest.AppRole, pgtest.RelayRole, pgtest.AdminRole} {
 		n := count(t, pgtest.ConnectAsAdmin(t), `SELECT count(*) FROM pg_roles
 			WHERE rolname = $1 AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb`, role)
 		if n != 1 {
