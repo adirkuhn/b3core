@@ -1,0 +1,33 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Claude Code personal files
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+
+# Go
+/bin/
+*.test
+*.out
+coverage.*
+
+# Frontend
+node_modules/
+.svelte-kit/
+build/
+dist/
+
+# Downloaded B3 data
+/data/
+COTAHIST*.TXT
+COTAHIST*.ZIP
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
