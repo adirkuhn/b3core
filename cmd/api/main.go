@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/application/identity"
+	"github.com/adirkuhn/b3core/application/journal"
 	"github.com/adirkuhn/b3core/application/market"
+	"github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
 	"github.com/adirkuhn/b3core/infrastructure/crypto"
@@ -72,6 +74,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		})
 		return current, err
 	}
+	analyse := market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values)
+	trades := journal.Store{Transactor: transactor, Suggestions: postgres.SuggestionRepository{}, Trades: postgres.TradeRepository{},
+		Recorder: recorder, Clock: now}
 	router, err := httpapi.NewAPIRouter(httpapi.API{
 		Base:         httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
 		LogIn:        identity.NewLogIn(directory, hasher, limiter, transactor, sessions, recorder, now),
@@ -83,7 +88,14 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		LinkGoogle:      identity.NewLinkGoogle(transactor, postgres.UserRepository{}, recorder, now),
 
 		Market:       market.NewBrowse(transactor, postgres.MarketRepository{}),
-		AnalyseAsset: market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values),
+		AnalyseAsset: analyse,
+
+		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, recorder, now),
+		IgnoreSuggestion:  strategy.NewIgnore(transactor, postgres.SuggestionRepository{}, recorder, now),
+		Suggestions:       strategy.NewBrowse(transactor, postgres.SuggestionRepository{}),
+		OpenTrade:         journal.NewOpenTrade(trades),
+		CloseTrade:        journal.NewCloseTrade(trades),
+		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}),
 	})
 	if err != nil {
 		return err

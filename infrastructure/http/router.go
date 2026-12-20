@@ -13,12 +13,17 @@ import (
 
 	app "github.com/adirkuhn/b3core/application/identity"
 	appjobs "github.com/adirkuhn/b3core/application/jobs"
+	appjournal "github.com/adirkuhn/b3core/application/journal"
 	appmarket "github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/observability"
 	"github.com/adirkuhn/b3core/application/settings"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
 // Pinger checks that a dependency answers. *sql.DB implements it.
@@ -64,6 +69,33 @@ type (
 	// AnalyseAsset runs the quantitative engine.
 	AnalyseAsset interface {
 		Execute(ctx context.Context, ticker string, to time.Time) (appmarket.Analysis, error)
+	}
+	// SuggestStrategies creates suggestions for a user.
+	SuggestStrategies interface {
+		Execute(ctx context.Context, input appstrategy.SuggestInput) ([]strategy.Suggestion, error)
+	}
+	// IgnoreSuggestion records that the user passes on a suggestion.
+	IgnoreSuggestion interface {
+		Execute(ctx context.Context, user identity.Identity, id uuid.UUID, origin events.Origin) error
+	}
+	// Suggestions reads the suggestions of a user.
+	Suggestions interface {
+		List(ctx context.Context, user identity.Identity, filter strategy.Filter) ([]strategy.Suggestion, error)
+		Find(ctx context.Context, user identity.Identity, id uuid.UUID) (strategy.Suggestion, error)
+	}
+	// OpenTrade records an executed suggestion.
+	OpenTrade interface {
+		Execute(ctx context.Context, input appjournal.OpenTradeInput) (journal.Trade, error)
+	}
+	// CloseTrade records the end of a trade.
+	CloseTrade interface {
+		Execute(ctx context.Context, input appjournal.CloseTradeInput) (journal.Trade, error)
+	}
+	// Trades reads the journal of a user.
+	Trades interface {
+		List(ctx context.Context, user identity.Identity, filter journal.Filter) ([]journal.Trade, error)
+		Find(ctx context.Context, user identity.Identity, id uuid.UUID) (journal.Trade, error)
+		Summary(ctx context.Context, user identity.Identity) (journal.Summary, error)
 	}
 	// Jobs shows the jobs and their runs.
 	Jobs interface {
@@ -117,6 +149,13 @@ type API struct {
 
 	Market       Market
 	AnalyseAsset AnalyseAsset
+
+	SuggestStrategies SuggestStrategies
+	IgnoreSuggestion  IgnoreSuggestion
+	Suggestions       Suggestions
+	OpenTrade         OpenTrade
+	CloseTrade        CloseTrade
+	Trades            Trades
 }
 
 // Admin contains the dependencies of the admin process.
@@ -159,6 +198,15 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/assets/:ticker/analysis", d.analyseAsset)
 	private.GET("/assets/:ticker/options", d.getOptionChain)
 	private.GET("/options/:ticker", d.getOption)
+	private.POST("/assets/:ticker/suggestions", d.suggestStrategies)
+	private.GET("/suggestions", d.listSuggestions)
+	private.GET("/suggestions/:id", d.getSuggestion)
+	private.POST("/suggestions/:id/ignore", d.ignoreSuggestion)
+	private.POST("/suggestions/:id/trade", d.openTrade)
+	private.GET("/trades", d.listTrades)
+	private.GET("/trades/summary", d.summariseTrades)
+	private.GET("/trades/:id", d.getTrade)
+	private.POST("/trades/:id/close", d.closeTrade)
 	private.GET("/calendar/:date", getCalendarDay)
 	return router, nil
 }

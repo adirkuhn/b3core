@@ -1,0 +1,272 @@
+package httpapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	appjournal "github.com/adirkuhn/b3core/application/journal"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/journal"
+	"github.com/adirkuhn/b3core/domain/strategy"
+)
+
+type legView struct {
+	Side       string  `json:"side"`
+	Instrument string  `json:"instrument"`
+	Ticker     string  `json:"ticker"`
+	Strike     float64 `json:"strike,omitempty"`
+	Price      float64 `json:"price"`
+}
+
+type levelsView struct {
+	Entry       float64  `json:"entry"`
+	StopLower   *float64 `json:"stop_lower,omitempty"`
+	StopUpper   *float64 `json:"stop_upper,omitempty"`
+	TargetLower *float64 `json:"target_lower,omitempty"`
+	TargetUpper *float64 `json:"target_upper,omitempty"`
+}
+
+type historyView struct {
+	Rate  float64 `json:"rate"`
+	Wins  int     `json:"wins"`
+	Cases int     `json:"cases"`
+	Scope string  `json:"scope"`
+}
+
+type suggestionView struct {
+	ID              uuid.UUID    `json:"id"`
+	URI             string       `json:"uri"`
+	Underlying      string       `json:"underlying"`
+	Date            string       `json:"date"`
+	Structure       string       `json:"structure"`
+	Regime          string       `json:"regime"`
+	Bracket         string       `json:"iv_bracket"`
+	Season          string       `json:"season"`
+	Expiry          string       `json:"expiry"`
+	Legs            []legView    `json:"legs"`
+	Cost            float64      `json:"cost"`
+	MaxProfit       *float64     `json:"max_profit,omitempty"`
+	MaxLoss         float64      `json:"max_loss"`
+	Breakevens      []float64    `json:"breakevens"`
+	Levels          levelsView   `json:"levels"`
+	ProbChart       float64      `json:"prob_chart"`
+	ProbTheoretical float64      `json:"prob_theoretical"`
+	ProbHistorical  *historyView `json:"prob_historical,omitempty"`
+	Status          string       `json:"status"`
+	CreatedAt       time.Time    `json:"created_at"`
+}
+
+func viewSuggestion(s strategy.Suggestion) suggestionView {
+	loss, _ := s.Legs.MaxLoss() // the engine refuses unlimited losses
+	view := suggestionView{
+		ID: s.ID, URI: s.URI(), Underlying: s.Underlying, Date: formatDate(s.Date), Structure: string(s.Key.Structure),
+		Regime: string(s.Regime), Bracket: string(s.Bracket), Season: string(s.Season), Expiry: formatDate(s.Expiry),
+		Legs: mapped(s.Legs, func(l strategy.Leg) legView {
+			return legView{string(l.Side), string(l.Instrument), l.Ticker, l.Strike, l.Price}
+		}),
+		Cost: s.Legs.Cost(), MaxLoss: loss, Breakevens: append([]float64{}, s.Legs.Breakevens()...), Levels: levelsView(s.Levels),
+		ProbChart: s.ProbChart, ProbTheoretical: s.ProbTheoretical, Status: string(s.Status), CreatedAt: s.CreatedAt,
+	}
+	if profit, limited := s.Legs.MaxProfit(); limited {
+		view.MaxProfit = &profit
+	}
+	if h := s.History; h != nil {
+		view.ProbHistorical = &historyView{Rate: h.Rate(), Wins: h.Wins, Cases: h.Cases, Scope: string(h.Scope)}
+	}
+	return view
+}
+
+func (d API) suggestStrategies(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	found, err := d.SuggestStrategies.Execute(c.Request.Context(), appstrategy.SuggestInput{User: userOf(c), Ticker: ticker, Origin: originOf(c)})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, list[suggestionView]{Items: mapped(found, viewSuggestion)})
+}
+
+func (d API) listSuggestions(c *gin.Context) {
+	status, ok := queryOption(c, "status", string(strategy.Open), string(strategy.Executed), string(strategy.Ignored))
+	if !ok {
+		return
+	}
+	before, limit, ok := idPage(c)
+	if !ok {
+		return
+	}
+	found, err := d.Suggestions.List(c.Request.Context(), userOf(c), strategy.Filter{Status: strategy.Status(status), Before: before, Limit: limit + 1})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	found, next := cutPage(found, limit, func(s strategy.Suggestion) uuid.UUID { return s.ID })
+	c.JSON(http.StatusOK, list[suggestionView]{Items: mapped(found, viewSuggestion), NextCursor: next})
+}
+
+func (d API) getSuggestion(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	found, err := d.Suggestions.Find(c.Request.Context(), userOf(c), id)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewSuggestion(found))
+}
+
+func (d API) ignoreSuggestion(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	if err := d.IgnoreSuggestion.Execute(c.Request.Context(), userOf(c), id, originOf(c)); err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+type tradeEntry struct {
+	Quantity int64    `json:"quantity" validate:"min=1,max=100000000"`
+	Price    *float64 `json:"price" validate:"required,min=-1000000,max=1000000"`
+	Day      string   `json:"day" validate:"required,datetime=2006-01-02"`
+	Notes    string   `json:"notes" validate:"max=1000"`
+}
+
+type tradeExit struct {
+	Price  *float64 `json:"price" validate:"required,min=-1000000,max=1000000"`
+	Day    string   `json:"day" validate:"required,datetime=2006-01-02"`
+	Reason string   `json:"reason" validate:"oneof=target stop expiry manual"`
+}
+
+type tradeView struct {
+	ID           uuid.UUID `json:"id"`
+	URI          string    `json:"uri"`
+	SuggestionID uuid.UUID `json:"suggestion_id"`
+	Underlying   string    `json:"underlying"`
+	Structure    string    `json:"structure"`
+	Expiry       string    `json:"expiry"`
+	Quantity     int64     `json:"quantity"`
+	EntryPrice   float64   `json:"entry_price"`
+	OpenedOn     string    `json:"opened_on"`
+	ExitPrice    *float64  `json:"exit_price,omitempty"`
+	ClosedOn     string    `json:"closed_on,omitempty"`
+	ExitReason   string    `json:"exit_reason,omitempty"`
+	Profit       *float64  `json:"profit,omitempty"`
+	Notes        string    `json:"notes"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type resultView struct {
+	Structure string  `json:"structure"`
+	Trades    int     `json:"trades"`
+	Wins      int     `json:"wins"`
+	Profit    float64 `json:"profit"`
+}
+
+type summaryView struct {
+	Executed int          `json:"executed"`
+	Ignored  int          `json:"ignored"`
+	Results  []resultView `json:"results"`
+}
+
+func viewTrade(t journal.Trade) tradeView {
+	view := tradeView{ID: t.ID, URI: t.URI(), SuggestionID: t.SuggestionID, Underlying: t.Underlying, Structure: string(t.Structure),
+		Expiry: formatDate(t.ExpiresOn), Quantity: t.Quantity, EntryPrice: t.EntryPrice, OpenedOn: formatDate(t.OpenedOn), Notes: t.Notes, CreatedAt: t.CreatedAt}
+	if profit, closed := t.Profit(); closed {
+		view.ExitPrice, view.ClosedOn, view.ExitReason, view.Profit = &t.Exit.Price, formatDate(t.Exit.Day), string(t.Exit.Reason), &profit
+	}
+	return view
+}
+
+func (d API) openTrade(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var body tradeEntry
+	if !decode(c, &body) {
+		return
+	}
+	day, _ := time.Parse(time.DateOnly, body.Day) // decode has checked it
+	trade, err := d.OpenTrade.Execute(c.Request.Context(), appjournal.OpenTradeInput{User: userOf(c), SuggestionID: id, Origin: originOf(c),
+		Entry: journal.Entry{Quantity: body.Quantity, Price: *body.Price, Day: day, Notes: body.Notes}})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, viewTrade(trade))
+}
+
+func (d API) closeTrade(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var body tradeExit
+	if !decode(c, &body) {
+		return
+	}
+	day, _ := time.Parse(time.DateOnly, body.Day) // decode has checked it
+	trade, err := d.CloseTrade.Execute(c.Request.Context(), appjournal.CloseTradeInput{User: userOf(c), TradeID: id, Origin: originOf(c),
+		Exit: journal.Exit{Price: *body.Price, Day: day, Reason: journal.Reason(body.Reason)}})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewTrade(trade))
+}
+
+func (d API) listTrades(c *gin.Context) {
+	state, ok := queryOption(c, "state", "open", "closed")
+	if !ok {
+		return
+	}
+	before, limit, ok := idPage(c)
+	if !ok {
+		return
+	}
+	filter := journal.Filter{Before: before, Limit: limit + 1}
+	if state != "" {
+		filter.Closed = new(state == "closed")
+	}
+	found, err := d.Trades.List(c.Request.Context(), userOf(c), filter)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	found, next := cutPage(found, limit, func(t journal.Trade) uuid.UUID { return t.ID })
+	c.JSON(http.StatusOK, list[tradeView]{Items: mapped(found, viewTrade), NextCursor: next})
+}
+
+func (d API) getTrade(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	found, err := d.Trades.Find(c.Request.Context(), userOf(c), id)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewTrade(found))
+}
+
+func (d API) summariseTrades(c *gin.Context) {
+	found, err := d.Trades.Summary(c.Request.Context(), userOf(c))
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, summaryView{Executed: found.Executed, Ignored: found.Ignored,
+		Results: mapped(found.Results, func(r journal.Result) resultView { return resultView{string(r.Structure), r.Trades, r.Wins, r.Profit} })})
+}

@@ -9,6 +9,11 @@ const messages = new Map([
 	['ALREADY_RESOLVED', 'Somebody has already retried or archived this. Reload the page to see its state.'],
 	['ALREADY_QUEUED', 'This job is already queued or running for that day.'],
 	['INVALID_JOB_DATE', 'The job cannot run for this day. Choose a past session, at most five years ago.'],
+	[
+		'ALREADY_DECIDED',
+		'You have already executed or ignored this suggestion. Reload the page to see its state.'
+	],
+	['ALREADY_CLOSED', 'This trade is already closed. Reload the page to see its result.'],
 	['SETUP_REFUSED', 'The setup token is wrong, or the platform is already set up.'],
 	['VALIDATION_FAILED', 'The value is not valid. Check it and try again.'],
 	['INVALID_PARAMETER', 'The address of this page is not valid. Go back and start again.'],

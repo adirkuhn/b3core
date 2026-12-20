@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,10 +17,7 @@ import (
 	"github.com/adirkuhn/b3core/internal/eventwire"
 )
 
-const (
-	defaultPageSize = 50
-	maxPageSize     = 100
-)
+const ()
 
 type list[T any] struct {
 	Items      []T    `json:"items"`
@@ -256,21 +252,6 @@ func pathID(c *gin.Context) (uuid.UUID, bool) {
 		invalidParameter(c, "id")
 	}
 	return id, err == nil
-}
-
-func pageSize(c *gin.Context) (int, bool) { return queryInt(c, "limit", defaultPageSize, maxPageSize) }
-
-func queryInt(c *gin.Context, name string, missing, highest int) (int, bool) {
-	text := c.Query(name)
-	if text == "" {
-		return missing, true
-	}
-	n, err := strconv.Atoi(text)
-	if err != nil || n < 1 || n > highest {
-		invalidParameter(c, name)
-		return 0, false
-	}
-	return n, true
 }
 
 func invalidParameter(c *gin.Context, name string) {

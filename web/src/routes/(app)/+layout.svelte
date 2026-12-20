@@ -10,6 +10,9 @@
 	const action = new Action();
 
 	const links = $derived([
+		{ href: '/assets', label: 'Market' },
+		{ href: '/suggestions', label: 'Suggestions' },
+		{ href: '/journal', label: 'Journal' },
 		...(data.user.platform_admin
 			? [
 					{ href: '/admin', label: 'Overview' },

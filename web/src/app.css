@@ -15,6 +15,11 @@
 	--warn-tint: light-dark(#fbe7c9, #46351b);
 	--bad: light-dark(#9e1c17, #ffa39c);
 	--bad-tint: light-dark(#fbe0de, #4a2523);
+	/* Chart colours, checked for colour blindness against --surface. */
+	--rise: light-dark(#008d9b, #0fa3ad);
+	--fall: light-dark(#c4530a, #d9702f);
+	--average-1: light-dark(#7a4fd0, #9a7be0);
+	--average-2: light-dark(#a87700, #a98a1e);
 	--radius: 4px;
 	font-family: 'Archivo Variable', system-ui, sans-serif;
 	font-size: 100%;
@@ -48,6 +53,26 @@ h1 {
 
 h2 {
 	font-size: 1.2rem;
+}
+
+h3 {
+	margin: 0;
+	font-size: 1rem;
+}
+
+textarea {
+	width: 100%;
+	padding: 0.4rem 0.6rem;
+	border: 1px solid var(--muted);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: inherit;
+	font: inherit;
+}
+
+.number {
+	text-align: right;
+	white-space: nowrap;
 }
 
 p {

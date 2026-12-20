@@ -31,6 +31,7 @@ type fakes struct {
 	setUp  app.SetUpInput
 
 	market      fakeMarket
+	desk        fakeDesk
 	useCaseErr  error
 	exchanged   []string
 	googleLogIn app.GoogleInput
@@ -75,7 +76,9 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 	t.Helper()
 	router, err := httpapi.NewAPIRouter(httpapi.API{Base: base(), LogIn: fakeLogIn{f}, LogOut: fakeLogOut{f}, Authenticate: fakeAuthenticate{f},
 		Google: f, LogInWithGoogle: fakeGoogleLogIn{f}, LinkGoogle: fakeGoogleLink{f},
-		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market}})
+		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market},
+		SuggestStrategies: fakeSuggest{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
+		OpenTrade: fakeOpenTrade{&f.desk}, CloseTrade: fakeCloseTrade{&f.desk}, Trades: fakeTrades{&f.desk}})
 	if err != nil {
 		t.Fatal(err)
 	}

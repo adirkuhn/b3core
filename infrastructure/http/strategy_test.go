@@ -1,0 +1,213 @@
+package httpapi_test
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	validator "github.com/pb33f/libopenapi-validator"
+
+	appjournal "github.com/adirkuhn/b3core/application/journal"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/journal"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/strategy"
+)
+
+const entityID = "0198c0de-0000-7000-8000-000000000001"
+
+// fakeDesk plays all use cases around suggestions and trades.
+type fakeDesk struct {
+	err        error
+	user       identity.Identity
+	suggest    appstrategy.SuggestInput
+	open       appjournal.OpenTradeInput
+	close      appjournal.CloseTradeInput
+	filter     strategy.Filter
+	tradeState *bool
+}
+
+func sampleSuggestion() strategy.Suggestion {
+	return strategy.Suggestion{ID: uuid.New(), Date: friday, Status: strategy.Open, CreatedAt: time.Now(),
+		Key: strategy.Key{Underlying: "ABCD4", Structure: strategy.LongStraddle, Regime: chart.Range, Bracket: strategy.Low, Season: strategy.YearEnd},
+		Idea: strategy.Idea{Structure: strategy.LongStraddle, Expiry: january, ProbChart: 0.75, ProbTheoretical: 0.4, Levels: strategy.Levels{Entry: 40, TargetUpper: new(44.0)},
+			Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2},
+				{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM400", Strike: 40, Price: 1.5}}},
+		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason}}
+}
+
+func sampleTrade(closed bool) journal.Trade {
+	t := journal.Trade{ID: uuid.New(), SuggestionID: uuid.New(), Underlying: "ABCD4", Structure: strategy.BullPutSpread, ExpiresOn: january,
+		Quantity: 100, EntryPrice: -0.5, OpenedOn: friday, CreatedAt: time.Now()}
+	if closed {
+		t.Exit = &journal.Exit{Price: -0.2, Day: friday, Reason: journal.Target}
+	}
+	return t
+}
+
+type fakeSuggest struct{ *fakeDesk }
+
+func (f fakeSuggest) Execute(_ context.Context, in appstrategy.SuggestInput) ([]strategy.Suggestion, error) {
+	f.suggest = in
+	return []strategy.Suggestion{sampleSuggestion()}, f.err
+}
+
+type fakeIgnore struct{ *fakeDesk }
+
+func (f fakeIgnore) Execute(_ context.Context, user identity.Identity, _ uuid.UUID, _ events.Origin) error {
+	f.user = user
+	return f.err
+}
+
+type fakeSuggestions struct{ *fakeDesk }
+
+func (f fakeSuggestions) List(_ context.Context, user identity.Identity, filter strategy.Filter) ([]strategy.Suggestion, error) {
+	f.user, f.filter = user, filter
+	unknown := sampleSuggestion()
+	unknown.History = nil
+	unknown.Legs = unknown.Legs[:1]
+	unknown.Legs = append(unknown.Legs, strategy.Leg{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDA440", Strike: 44, Price: 0.5})
+	return []strategy.Suggestion{unknown, sampleSuggestion()}, f.err
+}
+func (f fakeSuggestions) Find(_ context.Context, user identity.Identity, _ uuid.UUID) (strategy.Suggestion, error) {
+	f.user = user
+	return sampleSuggestion(), f.err
+}
+
+type fakeOpenTrade struct{ *fakeDesk }
+
+func (f fakeOpenTrade) Execute(_ context.Context, in appjournal.OpenTradeInput) (journal.Trade, error) {
+	f.open = in
+	return sampleTrade(false), f.err
+}
+
+type fakeCloseTrade struct{ *fakeDesk }
+
+func (f fakeCloseTrade) Execute(_ context.Context, in appjournal.CloseTradeInput) (journal.Trade, error) {
+	f.close = in
+	return sampleTrade(true), f.err
+}
+
+type fakeTrades struct{ *fakeDesk }
+
+func (f fakeTrades) List(_ context.Context, user identity.Identity, filter journal.Filter) ([]journal.Trade, error) {
+	f.user, f.tradeState = user, filter.Closed
+	return []journal.Trade{sampleTrade(true), sampleTrade(false)}, f.err
+}
+func (f fakeTrades) Find(_ context.Context, user identity.Identity, _ uuid.UUID) (journal.Trade, error) {
+	f.user = user
+	return sampleTrade(false), f.err
+}
+func (f fakeTrades) Summary(_ context.Context, user identity.Identity) (journal.Summary, error) {
+	f.user = user
+	return journal.Summary{Executed: 2, Ignored: 1, Results: []journal.Result{{Structure: strategy.Collar, Trades: 2, Wins: 1, Profit: -3.5}}}, f.err
+}
+
+const (
+	entry = `{"quantity":100,"price":-0.5,"day":"2026-12-18","notes":"x"}`
+	exit  = `{"price":-0.2,"day":"2026-12-18","reason":"target"}`
+)
+
+func TestStrategyResponsesMatchTheContract(t *testing.T) {
+	v, errs := validator.NewValidator(contract(t))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for _, tt := range []struct {
+		method, path, body string
+		err                error
+		status             int
+		code               string
+	}{
+		{"POST", "/assets/ABCD4/suggestions", "", nil, 200, ""},
+		{"POST", "/assets/ABCD4/suggestions", "", market.ErrAssetNotFound, 404, "NOT_FOUND"},
+		{"POST", "/assets/abcd4/suggestions", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/suggestions?limit=1&status=open", "", nil, 200, ""},
+		{"GET", "/suggestions?status=x", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/suggestions?cursor=x", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/suggestions/" + entityID, "", nil, 200, ""},
+		{"GET", "/suggestions/" + entityID, "", strategy.ErrNotFound, 404, "NOT_FOUND"},
+		{"GET", "/suggestions/x", "", nil, 400, "INVALID_PARAMETER"},
+		{"POST", "/suggestions/" + entityID + "/ignore", "", nil, 204, ""},
+		{"POST", "/suggestions/" + entityID + "/ignore", "", strategy.ErrNotOpen, 409, "ALREADY_DECIDED"},
+		{"POST", "/suggestions/" + entityID + "/trade", entry, nil, 201, ""},
+		{"POST", "/suggestions/" + entityID + "/trade", entry, strategy.ErrNotOpen, 409, "ALREADY_DECIDED"},
+		{"POST", "/suggestions/" + entityID + "/trade", entry, journal.ErrInvalidDay, 400, "VALIDATION_FAILED"},
+		{"POST", "/suggestions/" + entityID + "/trade", `{"quantity":0,"price":1,"day":"2026-12-18"}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/suggestions/" + entityID + "/trade", `{"quantity":1,"day":"2026-12-18"}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/suggestions/" + entityID + "/trade", `{"quantity":1,"price":1,"day":"2026-12-18","user_id":"x"}`, nil, 400, "MALFORMED_BODY"},
+		{"GET", "/trades?state=closed", "", nil, 200, ""},
+		{"GET", "/trades?state=x", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/trades/summary", "", nil, 200, ""},
+		{"GET", "/trades/" + entityID, "", nil, 200, ""},
+		{"GET", "/trades/" + entityID, "", journal.ErrNotFound, 404, "NOT_FOUND"},
+		{"POST", "/trades/" + entityID + "/close", exit, nil, 200, ""},
+		{"POST", "/trades/" + entityID + "/close", exit, journal.ErrClosed, 409, "ALREADY_CLOSED"},
+		{"POST", "/trades/" + entityID + "/close", `{"price":1,"day":"2026-12-18","reason":"x"}`, nil, 400, "VALIDATION_FAILED"},
+		{"GET", "/trades", "", errors.New("secret cause"), 500, "INTERNAL_ERROR"},
+	} {
+		t.Run(tt.method+" "+tt.path+" "+tt.code, func(t *testing.T) {
+			for _, login := range []bool{true, false} {
+				f := newFakes()
+				f.desk.err = tt.err
+				r := jsonRequest(tt.method, "/api/v1"+tt.path, tt.body)
+				want := tt.status
+				if login {
+					withSession(r)
+				} else {
+					want = 401
+				}
+				w := httptest.NewRecorder()
+				f.api(t).ServeHTTP(w, r)
+				if w.Code != want || login && !strings.Contains(w.Body.String(), tt.code) || strings.Contains(w.Body.String(), "secret") {
+					t.Fatalf("login %v: got %d %s, want %d %s", login, w.Code, w.Body, want, tt.code)
+				}
+				if ok, problems := v.ValidateHttpResponse(r, w.Result()); !ok {
+					for _, p := range problems {
+						t.Errorf("%s: %s %s", p.Message, p.Reason, w.Body)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
+	f := newFakes()
+	do := func(method, path, body string) string {
+		w := httptest.NewRecorder()
+		f.api(t).ServeHTTP(w, withSession(jsonRequest(method, "/api/v1"+path, body)))
+		return w.Body.String()
+	}
+	do("POST", "/assets/ABCD4/suggestions", "")
+	user := f.desk.suggest.User
+	if user.UserID == uuid.Nil || user.TenantID == uuid.Nil || f.desk.suggest.Ticker != "ABCD4" || f.desk.suggest.Origin.ActorURI != identity.URI(user.UserID) {
+		t.Errorf("suggest = %+v", f.desk.suggest)
+	}
+	do("POST", "/suggestions/"+entityID+"/trade", entry)
+	if o := f.desk.open; o.User != user || o.SuggestionID.String() != entityID || o.Entry != (journal.Entry{Quantity: 100, Price: -0.5, Day: friday, Notes: "x"}) {
+		t.Errorf("open = %+v", o)
+	}
+	do("POST", "/trades/"+entityID+"/close", exit)
+	if c := f.desk.close; c.User != user || c.TradeID.String() != entityID || c.Exit != (journal.Exit{Price: -0.2, Day: friday, Reason: journal.Target}) {
+		t.Errorf("close = %+v", c)
+	}
+	body := do("GET", "/suggestions?limit=1&status=open&cursor="+entityID, "")
+	if f.desk.user != user || f.desk.filter.Limit != 2 || f.desk.filter.Status != strategy.Open || f.desk.filter.Before.UUID.String() != entityID ||
+		!strings.Contains(body, "next_cursor") || !strings.Contains(body, `"max_profit":2.5`) || strings.Contains(body, "prob_historical") {
+		t.Errorf("filter = %+v, body = %s", f.desk.filter, body)
+	}
+	if body := do("GET", "/suggestions/"+entityID, ""); strings.Contains(body, "max_profit") || !strings.Contains(body, `"rate":0.25`) {
+		t.Errorf("a straddle has no limit: %s", body)
+	}
+	if body := do("GET", "/trades?state=open", ""); f.desk.tradeState == nil || *f.desk.tradeState || !strings.Contains(body, `"profit":30`) {
+		t.Errorf("trades = %s", body)
+	}
+}

@@ -17,6 +17,10 @@ tags:
     description: First run of the platform, served by the admin process
   - name: market
     description: End-of-day prices, options and analysis. Source of the prices is B3
+  - name: strategy
+    description: Suggested positions. They are no investment advice
+  - name: journal
+    description: What you did with suggestions, and the results
   - name: admin
     description: For platform admins, served by the admin process
 security: []
@@ -267,6 +271,180 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}/suggestions:
+    post:
+      tags: [strategy]
+      operationId: suggestStrategies
+      summary: Suggest positions after the last session. Repeating it returns the same ones
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+      responses:
+        "200":
+          description: The suggestions. Empty when nothing fits
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SuggestionList" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/suggestions:
+    get:
+      tags: [strategy]
+      operationId: listSuggestions
+      summary: List your suggestions, newest first
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SuggestionStatusFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SuggestionPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/suggestions/{id}:
+    get:
+      tags: [strategy]
+      operationId: getSuggestion
+      summary: Show one of your suggestions
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: The suggestion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestion" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/suggestions/{id}/ignore:
+    post:
+      tags: [strategy]
+      operationId: ignoreSuggestion
+      summary: Record that you pass on a suggestion
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "204":
+          description: Recorded
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/suggestions/{id}/trade:
+    post:
+      tags: [journal]
+      operationId: openTrade
+      summary: Record that you executed a suggestion
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TradeEntry" }
+      responses:
+        "201":
+          description: The new trade
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trade" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/trades:
+    get:
+      tags: [journal]
+      operationId: listTrades
+      summary: List your trades, newest first
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/TradeStateFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TradePage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/trades/summary:
+    get:
+      tags: [journal]
+      operationId: summariseTrades
+      summary: Sum up your decisions and closed trades
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TradeSummary" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/trades/{id}:
+    get:
+      tags: [journal]
+      operationId: getTrade
+      summary: Show one of your trades
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: The trade
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trade" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/trades/{id}/close:
+    post:
+      tags: [journal]
+      operationId: closeTrade
+      summary: Record the end of a trade
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TradeExit" }
+      responses:
+        "200":
+          description: The closed trade
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trade" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/options/{ticker}:
     get:
@@ -545,6 +723,14 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    SuggestionStatusFilter:
+      name: status
+      in: query
+      schema: { $ref: "#/components/schemas/SuggestionStatus" }
+    TradeStateFilter:
+      name: state
+      in: query
+      schema: { type: string, enum: [open, closed] }
     Search:
       name: search
       in: query
@@ -827,6 +1013,145 @@ components:
         expiries: { type: array, maxItems: 200, items: { type: string, format: date } }
         expiry: { type: string, format: date, description: Absent when there are no options }
         options: { type: array, maxItems: 5000, items: { $ref: "#/components/schemas/OptionQuote" } }
+    SuggestionStatus:
+      type: string
+      enum: [open, executed, ignored]
+    Structure:
+      type: string
+      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle]
+    Leg:
+      type: object
+      additionalProperties: false
+      required: [side, instrument, ticker, price]
+      properties:
+        side: { type: string, enum: [buy, sell] }
+        instrument: { type: string, enum: [stock, call, put] }
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        strike: { type: number, minimum: 0, description: Absent for a share }
+        price: { type: number, minimum: 0 }
+    Levels:
+      type: object
+      description: Prices of the share
+      additionalProperties: false
+      required: [entry]
+      properties:
+        entry: { type: number, minimum: 0 }
+        stop_lower: { type: number, minimum: 0 }
+        stop_upper: { type: number, minimum: 0 }
+        target_lower: { type: number, minimum: 0 }
+        target_upper: { type: number, minimum: 0 }
+    HistoricalRate:
+      type: object
+      additionalProperties: false
+      required: [rate, wins, cases, scope]
+      properties:
+        rate: { type: number, minimum: 0, maximum: 1 }
+        wins: { type: integer, minimum: 0 }
+        cases: { type: integer, minimum: 20 }
+        scope: { type: string, enum: [same_situation, any_season, any_asset], description: Which cases are counted }
+    Suggestion:
+      type: object
+      description: For information only. It is not investment advice
+      additionalProperties: false
+      required: [id, uri, underlying, date, structure, regime, iv_bracket, season, expiry, legs, cost, max_loss, breakevens, levels, prob_chart, prob_theoretical, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, maxLength: 100 }
+        underlying: { $ref: "#/components/schemas/Ticker" }
+        date: { type: string, format: date, description: The session whose prices were used }
+        structure: { $ref: "#/components/schemas/Structure" }
+        regime: { $ref: "#/components/schemas/Regime" }
+        iv_bracket: { type: string, enum: [low, middle, high, unknown] }
+        season: { type: string, enum: [carnival, year_end, copom_week, expiry_week, ordinary] }
+        expiry: { type: string, format: date }
+        legs: { type: array, minItems: 2, maxItems: 4, items: { $ref: "#/components/schemas/Leg" } }
+        cost: { type: number, description: "Net price per unit, negative when received" }
+        max_profit: { type: number, description: Per unit. Absent when it has no limit }
+        max_loss: { type: number, minimum: 0, description: Per unit }
+        breakevens: { type: array, maxItems: 5, items: { type: number } }
+        levels: { $ref: "#/components/schemas/Levels" }
+        prob_chart: { type: number, minimum: 0, maximum: 1, description: Share of the chart checks that support the regime }
+        prob_theoretical: { type: number, minimum: 0, maximum: 1, description: Chance of a profit at expiry under the log-normal model }
+        prob_historical: { $ref: "#/components/schemas/HistoricalRate" }
+        status: { $ref: "#/components/schemas/SuggestionStatus" }
+        created_at: { type: string, format: date-time }
+    SuggestionList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/Suggestion" } }
+    SuggestionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Suggestion" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    TradeEntry:
+      type: object
+      additionalProperties: false
+      required: [quantity, price, day]
+      properties:
+        quantity: { type: integer, minimum: 1, maximum: 100000000, examples: [100] }
+        price: { type: number, minimum: -1000000, maximum: 1000000, description: "Net price per unit, positive when paid and negative when received" }
+        day: { type: string, format: date }
+        notes: { type: string, maxLength: 1000 }
+    ExitReason:
+      type: string
+      enum: [target, stop, expiry, manual]
+    TradeExit:
+      type: object
+      additionalProperties: false
+      required: [price, day, reason]
+      properties:
+        price: { type: number, minimum: -1000000, maximum: 1000000, description: "Net price per unit, positive when paid and negative when received" }
+        day: { type: string, format: date }
+        reason: { $ref: "#/components/schemas/ExitReason" }
+    Trade:
+      type: object
+      additionalProperties: false
+      required: [id, uri, suggestion_id, underlying, structure, expiry, quantity, entry_price, opened_on, notes, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, maxLength: 100 }
+        suggestion_id: { type: string, format: uuid }
+        underlying: { $ref: "#/components/schemas/Ticker" }
+        structure: { $ref: "#/components/schemas/Structure" }
+        expiry: { type: string, format: date }
+        quantity: { type: integer, minimum: 1, maximum: 100000000, examples: [100] }
+        entry_price: { type: number, minimum: -1000000, maximum: 1000000, description: "Net price per unit, positive when paid and negative when received" }
+        opened_on: { type: string, format: date }
+        exit_price: { type: number, minimum: -1000000, maximum: 1000000, description: "Net price per unit, positive when paid and negative when received" }
+        closed_on: { type: string, format: date }
+        exit_reason: { $ref: "#/components/schemas/ExitReason" }
+        profit: { type: number, description: Without costs and taxes. Absent while the trade is open }
+        notes: { type: string, maxLength: 1000 }
+        created_at: { type: string, format: date-time }
+    TradePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Trade" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    StructureResult:
+      type: object
+      additionalProperties: false
+      required: [structure, trades, wins, profit]
+      properties:
+        structure: { $ref: "#/components/schemas/Structure" }
+        trades: { type: integer, minimum: 0 }
+        wins: { type: integer, minimum: 0 }
+        profit: { type: number }
+    TradeSummary:
+      type: object
+      additionalProperties: false
+      required: [executed, ignored, results]
+      properties:
+        executed: { type: integer, minimum: 0 }
+        ignored: { type: integer, minimum: 0 }
+        results: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/StructureResult" } }
     JobStatus:
       type: string
       enum: [waiting, running, succeeded, failed]

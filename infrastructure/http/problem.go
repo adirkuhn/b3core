@@ -9,9 +9,11 @@ import (
 	app "github.com/adirkuhn/b3core/application/observability"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/observability"
 	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/tenancy"
 )
 
@@ -69,6 +71,15 @@ var expected = []struct {
 	{observability.ErrAlreadyResolved, http.StatusConflict, "ALREADY_RESOLVED", nil},
 	{market.ErrAssetNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{market.ErrOptionNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{strategy.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{strategy.ErrNotOpen, http.StatusConflict, "ALREADY_DECIDED", nil},
+	{journal.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{journal.ErrClosed, http.StatusConflict, "ALREADY_CLOSED", nil},
+	{journal.ErrInvalidQuantity, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"quantity", "INVALID_QUANTITY"}}},
+	{journal.ErrInvalidPrice, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"price", "INVALID_PRICE"}}},
+	{journal.ErrInvalidDay, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"day", "INVALID_DAY"}}},
+	{journal.ErrInvalidReason, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"reason", "INVALID_REASON"}}},
+	{journal.ErrNotesTooLong, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"notes", "INVALID_MAX"}}},
 	{jobs.ErrUnknownJob, http.StatusNotFound, "NOT_FOUND", nil},
 	{jobs.ErrInvalidDate, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"date", "INVALID_DATE"}}},
 	{jobs.ErrAlreadyQueued, http.StatusConflict, "ALREADY_QUEUED", nil},

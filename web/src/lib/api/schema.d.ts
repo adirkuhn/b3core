@@ -202,6 +202,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suggest positions after the last session. Repeating it returns the same ones */
+        post: operations["suggestStrategies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List your suggestions, newest first */
+        get: operations["listSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suggestions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show one of your suggestions */
+        get: operations["getSuggestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suggestions/{id}/ignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that you pass on a suggestion */
+        post: operations["ignoreSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suggestions/{id}/trade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that you executed a suggestion */
+        post: operations["openTrade"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List your trades, newest first */
+        get: operations["listTrades"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trades/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sum up your decisions and closed trades */
+        get: operations["summariseTrades"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trades/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show one of your trades */
+        get: operations["getTrade"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trades/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the end of a trade */
+        post: operations["closeTrade"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/options/{ticker}": {
         parameters: {
             query?: never;
@@ -603,6 +756,144 @@ export interface components {
             options: components["schemas"]["OptionQuote"][];
         };
         /** @enum {string} */
+        SuggestionStatus: "open" | "executed" | "ignored";
+        /** @enum {string} */
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle";
+        Leg: {
+            /** @enum {string} */
+            side: "buy" | "sell";
+            /** @enum {string} */
+            instrument: "stock" | "call" | "put";
+            ticker: components["schemas"]["Ticker"];
+            /** @description Absent for a share */
+            strike?: number;
+            price: number;
+        };
+        /** @description Prices of the share */
+        Levels: {
+            entry: number;
+            stop_lower?: number;
+            stop_upper?: number;
+            target_lower?: number;
+            target_upper?: number;
+        };
+        HistoricalRate: {
+            rate: number;
+            wins: number;
+            cases: number;
+            /**
+             * @description Which cases are counted
+             * @enum {string}
+             */
+            scope: "same_situation" | "any_season" | "any_asset";
+        };
+        /** @description For information only. It is not investment advice */
+        Suggestion: {
+            /** Format: uuid */
+            id: string;
+            uri: string;
+            underlying: components["schemas"]["Ticker"];
+            /**
+             * Format: date
+             * @description The session whose prices were used
+             */
+            date: string;
+            structure: components["schemas"]["Structure"];
+            regime: components["schemas"]["Regime"];
+            /** @enum {string} */
+            iv_bracket: "low" | "middle" | "high" | "unknown";
+            /** @enum {string} */
+            season: "carnival" | "year_end" | "copom_week" | "expiry_week" | "ordinary";
+            /** Format: date */
+            expiry: string;
+            legs: components["schemas"]["Leg"][];
+            /** @description Net price per unit, negative when received */
+            cost: number;
+            /** @description Per unit. Absent when it has no limit */
+            max_profit?: number;
+            /** @description Per unit */
+            max_loss: number;
+            breakevens: number[];
+            levels: components["schemas"]["Levels"];
+            /** @description Share of the chart checks that support the regime */
+            prob_chart: number;
+            /** @description Chance of a profit at expiry under the log-normal model */
+            prob_theoretical: number;
+            prob_historical?: components["schemas"]["HistoricalRate"];
+            status: components["schemas"]["SuggestionStatus"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        SuggestionList: {
+            items: components["schemas"]["Suggestion"][];
+        };
+        SuggestionPage: {
+            items: components["schemas"]["Suggestion"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        TradeEntry: {
+            /** @example 100 */
+            quantity: number;
+            /** @description Net price per unit, positive when paid and negative when received */
+            price: number;
+            /** Format: date */
+            day: string;
+            notes?: string;
+        };
+        /** @enum {string} */
+        ExitReason: "target" | "stop" | "expiry" | "manual";
+        TradeExit: {
+            /** @description Net price per unit, positive when paid and negative when received */
+            price: number;
+            /** Format: date */
+            day: string;
+            reason: components["schemas"]["ExitReason"];
+        };
+        Trade: {
+            /** Format: uuid */
+            id: string;
+            uri: string;
+            /** Format: uuid */
+            suggestion_id: string;
+            underlying: components["schemas"]["Ticker"];
+            structure: components["schemas"]["Structure"];
+            /** Format: date */
+            expiry: string;
+            /** @example 100 */
+            quantity: number;
+            /** @description Net price per unit, positive when paid and negative when received */
+            entry_price: number;
+            /** Format: date */
+            opened_on: string;
+            /** @description Net price per unit, positive when paid and negative when received */
+            exit_price?: number;
+            /** Format: date */
+            closed_on?: string;
+            exit_reason?: components["schemas"]["ExitReason"];
+            /** @description Without costs and taxes. Absent while the trade is open */
+            profit?: number;
+            notes: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        TradePage: {
+            items: components["schemas"]["Trade"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        StructureResult: {
+            structure: components["schemas"]["Structure"];
+            trades: number;
+            wins: number;
+            profit: number;
+        };
+        TradeSummary: {
+            executed: number;
+            ignored: number;
+            results: components["schemas"]["StructureResult"][];
+        };
+        /** @enum {string} */
         JobStatus: "waiting" | "running" | "succeeded" | "failed";
         JobRun: {
             /** Format: uuid */
@@ -838,6 +1129,8 @@ export interface components {
     };
     parameters: {
         ID: string;
+        SuggestionStatusFilter: components["schemas"]["SuggestionStatus"];
+        TradeStateFilter: "open" | "closed";
         /** @description Start of the ticker or a part of the name */
         Search: string;
         AssetKindFilter: components["schemas"]["AssetKind"];
@@ -1197,6 +1490,253 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    suggestStrategies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestions. Empty when nothing fits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSuggestions: {
+        parameters: {
+            query?: {
+                status?: components["parameters"]["SuggestionStatusFilter"];
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggestion"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    ignoreSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openTrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeEntry"];
+            };
+        };
+        responses: {
+            /** @description The new trade */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTrades: {
+        parameters: {
+            query?: {
+                state?: components["parameters"]["TradeStateFilter"];
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradePage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    summariseTrades: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeSummary"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trade */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeTrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeExit"];
+            };
+        };
+        responses: {
+            /** @description The closed trade */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

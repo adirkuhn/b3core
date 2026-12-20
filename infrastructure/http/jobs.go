@@ -70,29 +70,16 @@ func (d Admin) listJobs(c *gin.Context) {
 }
 
 func (d Admin) listJobRuns(c *gin.Context) {
-	limit, ok := pageSize(c)
+	before, limit, ok := idPage(c)
 	if !ok {
 		return
-	}
-	var before uuid.NullUUID
-	if cursor := c.Query("cursor"); cursor != "" {
-		id, err := uuid.Parse(cursor)
-		if err != nil {
-			invalidParameter(c, "cursor")
-			return
-		}
-		before = uuid.NullUUID{UUID: id, Valid: true}
 	}
 	found, err := d.Jobs.Runs(c.Request.Context(), jobs.Name(c.Param("job")), before, limit+1)
 	if err != nil {
 		d.fail(c, err)
 		return
 	}
-	var next string
-	if len(found) > limit { // the extra run shows that another page follows
-		found = found[:limit]
-		next = found[limit-1].ID.String()
-	}
+	found, next := cutPage(found, limit, func(r jobs.Run) uuid.UUID { return r.ID })
 	c.JSON(http.StatusOK, list[jobRunView]{Items: mapped(found, viewRun), NextCursor: next})
 }
 

@@ -2,10 +2,10 @@
 
 Multi-tenant platform for analysing B3 (Brazilian Stock Exchange) equities and options, with public data ingestion, quantitative option pricing, strategy suggestions and a trading journal.
 
-**Status:** Phase 1, the technical foundation. There are no business features yet.
+**Status:** Phases 1 to 4 are built: accounts and the admin console, data import, option pricing, strategy suggestions, the trade journal and the web terminal. Phase 5, API keys and hardening, is in progress.
 
 - [Requirements and roadmap](requirements.md)
-- [Phase 1 design](docs/design/phase-1.md)
+- Designs: [phase 1](docs/design/phase-1.md), [phase 2](docs/design/phase-2.md), [phase 3](docs/design/phase-3.md), [phase 4](docs/design/phase-4.md)
 - [Development rules](CLAUDE.md)
 
 ## Development

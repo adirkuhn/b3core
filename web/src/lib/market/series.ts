@@ -1,0 +1,42 @@
+import type { Schemas } from '#lib/api/client.ts';
+
+export type Point = { time: string; value: number };
+
+/** The moving average of the closing prices, from the first full window on. */
+export function movingAverage(bars: Schemas['Bar'][], length: number): Point[] {
+	const points: Point[] = [];
+	let sum = 0;
+	bars.forEach((bar, i) => {
+		sum += bar.close - (bars[i - length]?.close ?? 0);
+		if (i >= length - 1) points.push({ time: bar.date, value: sum / length });
+	});
+	return points;
+}
+
+export type LevelLine = { price: number; title: string; kind: 'entry' | 'stop' | 'target' };
+
+/** The lines to draw for a suggestion. */
+export function levelLines(levels: Schemas['Levels']): LevelLine[] {
+	const lines: LevelLine[] = [{ price: levels.entry, title: 'Entry', kind: 'entry' }];
+	for (const price of [levels.stop_lower, levels.stop_upper]) {
+		if (price !== undefined) lines.push({ price, title: 'Stop', kind: 'stop' });
+	}
+	for (const price of [levels.target_lower, levels.target_upper]) {
+		if (price !== undefined) lines.push({ price, title: 'Target', kind: 'target' });
+	}
+	return lines;
+}
+
+export type ChainRow = { strike: number; call?: Schemas['OptionQuote']; put?: Schemas['OptionQuote'] };
+
+/** Puts the calls and puts of each strike side by side. */
+export function chainRows(options: Schemas['OptionQuote'][]): ChainRow[] {
+	const rows: ChainRow[] = [];
+	for (const option of options) {
+		// Two options of a kind can share a strike, with different exercise styles.
+		let row = rows.find((r) => r.strike === option.strike && !r[option.kind]);
+		if (!row) rows.push((row = { strike: option.strike }));
+		row[option.kind] = option;
+	}
+	return rows.sort((a, b) => a.strike - b.strike);
+}

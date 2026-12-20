@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 
-	let { next }: { next?: string | undefined } = $props();
+	type Props = { next?: string | undefined; first?: string; following?: string };
+	let { next, first = 'Newest', following = 'Older' }: Props = $props();
 
 	const isFirst = $derived(!page.url.searchParams.has('cursor'));
 
@@ -15,8 +16,8 @@
 
 {#if next || !isFirst}
 	<nav aria-label="Pages">
-		{#if !isFirst}<a href={withCursor(undefined)}>Newest</a>{/if}
-		{#if next}<a href={withCursor(next)} rel="next">Older</a>{/if}
+		{#if !isFirst}<a href={withCursor(undefined)}>{first}</a>{/if}
+		{#if next}<a href={withCursor(next)} rel="next">{following}</a>{/if}
 	</nav>
 {/if}
 
