@@ -10,7 +10,7 @@ Multi-tenant platform for analysing B3 (Brazilian Stock Exchange) equities and o
 
 ## Development
 
-Requires Go (version in `go.mod`) and a C compiler for the race detector.
+Requires Go (version in `go.mod`), a C compiler for the race detector, and a running Docker daemon for the integration tests.
 
 ```sh
 make check   # formatting, module tidiness, vet and tests, same as CI

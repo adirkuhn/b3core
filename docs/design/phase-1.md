@@ -45,12 +45,14 @@ Each process gets its own `DB_DSN`, so no new environment variable is needed. A 
 
 ### Migrations
 
-1. `001_roles.sql`: roles without passwords. Passwords are set at deployment, outside git.
-2. `002_tenants.sql`
-3. `003_domain_events.sql`
-4. `004_outbox.sql`
-5. `005_processed_events.sql`
-6. `006_dead_letters.sql`
+Names start with a UTC timestamp (`YYYYMMDDHHMMSS_name.sql`), so parallel branches do not compete for the next number.
+
+1. `20261220130000_create_roles.sql`: roles without login or password. The deployment enables both, outside git.
+2. `20261220130100_create_tenants.sql`
+3. `20261220130200_create_domain_events.sql`
+4. `20261220130300_create_outbox.sql`
+5. `20261220130400_create_processed_events.sql`
+6. `20261220130500_create_dead_letters.sql`
 
 Each migration enables and forces RLS on the table it creates. This replaces the spec's later `020_app_role_and_force_rls.sql`, so no table ever exists unprotected. The migration role has `BYPASSRLS`, because forced RLS would otherwise block its own data changes.
 

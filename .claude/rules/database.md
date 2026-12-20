@@ -11,6 +11,8 @@ paths:
 
 - Change the schema only through Goose migrations. `AutoMigrate` is forbidden.
 - Never edit a migration that has been merged. Add a new one.
+- Name migrations with a UTC timestamp, never a sequential number: `goose -dir infrastructure/postgres/migrations create <name> sql`.
+- Goose rejects a migration older than the last one applied. If another branch merged first, rename yours to a newer timestamp before merging.
 - Tenant-scoped tables have `tenant_id UUID NOT NULL`, an RLS policy, and both `ENABLE` and `FORCE ROW LEVEL SECURITY`.
 - The application role is `NOSUPERUSER NOBYPASSRLS`. Only migrations use the privileged role.
 - Every read and write runs inside `tenant.WithTenant`. Repositories take the transaction from `txctx.FromContext(ctx)` and return an error if it is missing.
