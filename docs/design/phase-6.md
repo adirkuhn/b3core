@@ -1,0 +1,123 @@
+# Phase 6: all files of B3
+
+**Status: proposal. No code before the user approves it.** The [file reference](../reference/b3-files.md) describes each file and how it was checked.
+
+## Goal
+
+Import every file that B3 publishes per session, on schedule, with its meaning documented and its records available through the API.
+
+## What is imported
+
+| Group | Files | Stored as | Used for |
+|---|---|---|---|
+| Prices | PR | Typed table | Open interest, best offers, futures and settlement prices |
+| Options | PE, RE | Typed tables | Reference premium and volatility of B3 |
+| Registry | IN | Typed tables of shares, options and futures | Exercise style, lot size, shares issued, listing dates |
+| Rates | TS | Typed table | Risk-free rate per expiry instead of one Selic rate |
+| Indices | IR | Typed table | Ibovespa and market breadth |
+| Dividends | Website, per company | Typed table | Adjusted charts |
+| Minute prices | Website, per chosen asset | Typed table | Intraday chart. Only the latest session exists, so history starts with the first import |
+| Reference | II, ID, PU, RF, CT, CV, MM | Records | API |
+| Fees | TX, VA, UN, DI | Records | Costs in the journal, later |
+| Risk | MT, LD, LA, FP, FR, AI, PG, MP, MO, CN | Records, last 5 sessions | API |
+
+**Not imported**
+
+- **Risk scenarios and MatrizRisco.** One session is 27 GB to download, and the surface file alone is 24 GB. This machine has about 11 GB free.
+- **SPRE, SPRD and SecurityList.** They repeat PR and IN. Ticks and order sizes of SecurityList can follow when something needs them.
+- **Files that B3 stopped.** BE, PT, IC, IV, IS, RV, HF, LB and GL stay in the reference only.
+- **`arquivos.b3.com.br`**, which needs a captcha.
+
+## Decisions
+
+- **One catalogue describes all files.** `domain/b3file` declares code, title, group, format, schedule and fields of each file. The parsers, the jobs, the API and `docs/reference/b3-files.md` come from it. `go run ./cmd/filecatalog` writes the page, and a test fails when it is stale, like the event catalogue. A field without documentation does not compile into the catalogue test.
+- **Three parsers, not thirty:** separated text, fixed width and XML. Each reads a stream and is driven by the catalogue. PR and IN get their own mapping to typed tables.
+- **Versions are merged.** All versions in an archive are read by time, and the newest value of each instrument wins. The last version of PR alone would lose options on their expiry day.
+- **An empty archive means "not published".** The run waits and tries again, like today.
+- **One job per file**, so that each has its own runs, errors and retries. Job names are `b3_pr`, `b3_pe` and so on. The admin page groups them.
+- **The volatility of B3 comes first.** The chain shows it and IV Rank uses it. Our own remains when B3 has none. The suggestions change with this, so their backtest is run again and compared before the switch.
+- **Records** are rows of `b3_records` with file, session, position and the fields as JSON, checked against the catalogue on import.
+
+## Schedule
+
+In São Paulo, on sessions. Each is a setting. A run that is too early tries again.
+
+| Time | Files |
+|---|---|
+| 21:00 | COTAHIST, PR, PE, RE, TS, IR, IN, II, ID, PU, RF, CT, CV, MM, dividends, minute prices |
+| 09:00 next day | Risk, DI |
+| 09:00 on the first day of the month | TX, VA, UN |
+
+Runs go one after the other, as today. The job `history` also loads old sessions of PR, PE, TS and IR.
+
+## Storage
+
+Estimates, to be measured in the first step: PR about 2.7 GB per year and PE about 1.3 GB, with indexes. Risk records are about 65 MB per session, which is why only 5 sessions are kept. New setting `b3.risk_sessions`, 5 by default. Downloaded files are not kept.
+
+## Contract
+
+All are new or only add fields, so nothing breaks. Lists are paged with a cursor and at most 100 items.
+
+| Method and path | Result |
+|---|---|
+| `GET /api/v1/b3-files` | The catalogue with the last imported session of each file |
+| `GET /api/v1/b3-files/{code}` | One file with its fields: name, type, unit, meaning and example |
+| `GET /api/v1/b3-files/{code}/records?date=&cursor=&limit=` | Records of a session |
+| `GET /api/v1/futures?asset=&cursor=&limit=` | Futures with settlement price and open interest |
+| `GET /api/v1/curves/{curve}?date=` | Points of a curve: days and rate |
+| `GET /api/v1/indices`, `GET /api/v1/indices/{ticker}/bars` | Indices and their history |
+| `GET /api/v1/assets/{ticker}/dividends` | Dividends, newest first |
+| `GET /api/v1/assets/{ticker}/minutes?date=` | Minute prices of a session |
+| `GET /api/v1/assets/{ticker}/options` | Adds `open_interest`, `reference_premium`, `reference_volatility` |
+
+Example of `GET /api/v1/b3-files/PE`:
+
+```json
+{
+  "code": "PE",
+  "uri": "urn:b3lab:b3-file:PE",
+  "title": "Reference premium and volatility of equity options",
+  "group": "options",
+  "format": "separated",
+  "schedule": "21:00",
+  "last_date": "2026-12-18",
+  "fields": [
+    { "name": "volatility", "type": "number", "unit": "percent", "description": "Volatility for this strike, per year", "example": 30.7363511622 }
+  ]
+}
+```
+
+Errors use the shared schema: `B3_FILE_NOT_FOUND`, `CURVE_NOT_FOUND`, `INVALID_DATE`. The setting `api.market_data` covers all of these paths for API keys.
+
+## Events
+
+`market.b3_file.imported` with file, session, number of records and versions. Recorded in the transaction that stores the data.
+
+## Row-level security
+
+Market data belongs to no tenant, as in phase 3. Only `b3core_ingest` writes the new tables, and the app and admin roles read them. A test proves that the app role cannot write.
+
+## Security
+
+- Hosts stay fixed in code. The file code of a request is looked up in the catalogue and never becomes part of an address or a path.
+- Nested archives are limited in depth, number of files and unpacked size, counted while reading: 1 GB for IN, 300 MB per version of PR and 200 MB for the others.
+- `.ex_` files are only read as ZIP. XML is read without external entities.
+
+## Acceptance criteria
+
+1. Importing the same session twice gives the same rows.
+2. An option that is missing in the last version of PR on its expiry day is still imported.
+3. An empty answer is tried again and does not count as success.
+4. A line that does not match the catalogue fails the run and names file, line and field. Nothing of that session is stored.
+5. IN is imported with less than 200 MB of memory.
+6. Every field of every file is documented, and the reference page matches the catalogue.
+7. The app role cannot write market data.
+
+## Build order
+
+1. Catalogue, generated reference, parsers, and measured storage.
+2. PE and PR. The chain shows open interest and the volatility of B3.
+3. IN, TS and IR.
+4. Dividends and minute prices.
+5. Remaining files as records, with their API and admin page.
+6. Comparison of the backtest, then the switch to the volatility of B3.
