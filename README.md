@@ -32,6 +32,11 @@ goose -dir infrastructure/postgres/migrations postgres "$GOOSE_DBSTRING" up
 
 They create both roles without a login. Enable it outside git with `ALTER ROLE ... LOGIN PASSWORD ...`.
 
+In production, also:
+
+- Require TLS to PostgreSQL with `sslmode=verify-full`.
+- Protect NATS with TLS and credentials, and allow only the relay and the worker to publish. The worker trusts the tenant named in an event.
+
 The API contract is in [api/openapi.yaml](api/openapi.yaml), the event catalog in [docs/events.md](docs/events.md).
 
 This project is for analysis and education. It is not investment advice.

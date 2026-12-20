@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -36,8 +37,12 @@ var ErrRejected = errors.New("messaging: message rejected")
 
 // Connect opens a connection that keeps reconnecting. It does not buffer
 // messages while disconnected, because the outbox already keeps them.
-func Connect(url, name string) (*nats.Conn, error) {
-	return nats.Connect(url, nats.Name(name), nats.RetryOnFailedConnect(true),
+func Connect(address, name string) (*nats.Conn, error) {
+	if _, err := url.Parse(address); err != nil {
+		// The cause can quote a part of the password.
+		return nil, errors.New("messaging: the NATS URL is invalid")
+	}
+	return nats.Connect(address, nats.Name(name), nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1), nats.ReconnectBufSize(-1))
 }
 

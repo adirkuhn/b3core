@@ -4,11 +4,12 @@ Multi-tenant platform for analysing B3 (Brazilian exchange) equities and options
 
 `requirements.md` is the full specification. Read the relevant section before designing a feature. Detailed rules live in `.claude/rules/` and load when matching files are touched.
 
-**Status:** Phase 1 in progress. `docs/design/phase-1.md` is the approved design and lists the build order.
+**Status:** Phase 1 is built (`docs/design/phase-1.md`). Next is the Phase 2 design, which needs the user's approval before any code.
 
 ## Commands
 
 - `make check`: formatting, module tidiness, vet and tests. CI runs the same command, so run it before every commit.
+- `make vuln`: known vulnerabilities in Go and dependencies. CI runs it too.
 - `go test ./internal/archtest`: layer import rules only.
 - `go run ./cmd/eventcatalog`: regenerate `docs/events.md` after changing events. A test fails when it is stale.
 

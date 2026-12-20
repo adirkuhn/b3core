@@ -1,6 +1,6 @@
 # Phase 1 design: foundation, RLS and outbox
 
-Status: approved on 2026-12-20.
+Status: approved and built on 2026-12-20.
 
 ## Agreed decisions
 

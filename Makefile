@@ -1,4 +1,4 @@
-.PHONY: check fmt-check tidy-check vet test
+.PHONY: check fmt-check tidy-check vet test vuln
 
 check: fmt-check tidy-check vet test
 
@@ -13,3 +13,7 @@ vet:
 
 test:
 	go test -race ./...
+
+# Needs the network, so it is not part of check. CI runs both.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
