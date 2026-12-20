@@ -64,8 +64,8 @@ func (d API) limitSession(c *gin.Context) {
 	}
 }
 
-// requireMarketData keeps prices of B3 from API keys until a platform admin
-// allows it.
+// requireMarketData keeps prices of B3 from API keys when a platform admin
+// has closed them.
 func requireMarketData(c *gin.Context) {
 	if grant, ok := grantOf(c); ok && !grant.MarketData {
 		abort(c, http.StatusForbidden, "MARKET_DATA_DISABLED")

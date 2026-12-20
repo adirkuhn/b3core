@@ -14,7 +14,7 @@ A request with an `Authorization` header never falls back to the session cookie.
 
 ### B3 data
 
-The user has not settled yet whether prices may be redistributed. Until then requests with a key to `/assets`, `/options` and `/suggestions` get `403 MARKET_DATA_DISABLED`, because their answers contain prices of B3. The journal and the calendar work. The setting `api.market_data` turns these endpoints on. The web application is not affected.
+Programs may read prices: the user decided this on 2026-12-20. A platform admin can close them with the setting `api.market_data`. Then requests with a key to `/assets`, `/options` and `/suggestions` get `403 MARKET_DATA_DISABLED`, because their answers contain prices of B3. The journal and the calendar keep working, and the web application is not affected.
 
 ### Rate limit
 

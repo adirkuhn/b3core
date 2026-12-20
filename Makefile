@@ -14,9 +14,10 @@ vet:
 test:
 	go test -race ./...
 
-# Needs the network, so it is not part of check. CI runs both.
+# Needs the network, so it is not part of check. CI runs both. The scanner must
+# be built with the Go version of the project, or it cannot read its code.
 vuln:
-	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+	GOTOOLCHAIN="$$(go env GOVERSION)" go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 # No package may run scripts while it is installed.
 web-install:

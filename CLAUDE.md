@@ -52,12 +52,7 @@ The user approved these. Where the specification says otherwise, follow these.
 - **Sessions:** opaque server-side sessions in HttpOnly cookies. JWT validation applies only to Google ID tokens.
 - **Database roles:** separate roles for app, relay and admin instead of a `bypass_rls` setting. Each process gets its own role through its own `DB_DSN`.
 - **Setup wizard:** protected by a one-time token printed in the server log.
-
-## Open decisions
-
-Ask the user before building on these. Remove each one when it is settled.
-
-- **B3 data licensing:** check redistribution rights before exposing quotes through the public API.
+- **B3 data:** may be exposed through the public API. `api.market_data` is on by default, and an admin can turn it off.
 
 ## Public repository
 

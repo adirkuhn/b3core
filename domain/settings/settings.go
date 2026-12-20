@@ -58,7 +58,7 @@ type Definition struct {
 }
 
 var definitions = []Definition{
-	{Key: APIMarketData, Description: "Whether API keys can read prices: on or off. Check the rights to B3 data first", Default: "off",
+	{Key: APIMarketData, Description: "Whether API keys can read prices: on or off", Default: "on",
 		valid: func(v string) bool { return v == "on" || v == "off" }},
 	{Key: APIRequestsPerMinute, Description: "Requests per minute that a user can send with API keys", Default: "120",
 		valid: isWhole(1, 6000)},

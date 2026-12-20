@@ -10,6 +10,7 @@ Written and decided autonomously, as the user asked. The sources below were chec
 | Selic and CDI | Central Bank series 1178 and 4389 | 404 when a range has no values |
 | Delayed quotes | `cotacao.b3.com.br/mds/api/v1/instrumentQuotation/<ticker>` | Not documented by B3. Off by default |
 | Instrument registry (UP2DATA) | `arquivos.b3.com.br` | Needs a captcha token, so it is not automated |
+| Instrument registry and price report | `www.b3.com.br/pesquisapregao/download?filelist=IN<yymmdd>.zip` and `PR<yymmdd>.zip` | Found later on 2026-12-20, needs no captcha. Not imported yet. Adds exercise style, open interest, and best bid and ask. The oldest price report found is of 2020 |
 
 COTAHIST replaces the registry for what we need: an option and its underlying share the same ISIN, and an `E` in the fifth position of the short name marks European exercise. Some Ibovespa options have an empty strike in reais, so index options use the strike in points. The reference volatility of B3 is not available, so implied volatility is always our own.
 
@@ -40,7 +41,7 @@ Computed: B3 holidays, holiday eves, Carnival, year end, business days to the mo
 
 For logged in users: `/api/v1/assets`, `/api/v1/assets/{ticker}`, `.../bars`, `.../analysis`, `.../options`, `/api/v1/options/{ticker}` and `/api/v1/calendar/{date}`. For platform admins: `/api/v1/admin/jobs` and `/api/v1/admin/jobs/{name}/runs`.
 
-Quotes stay behind the login. Showing them through the public API waits for the decision on B3 licensing.
+Quotes stay behind the login. API keys can read them too since phase 5.
 
 ## Build order
 

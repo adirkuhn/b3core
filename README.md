@@ -66,7 +66,7 @@ Run the jobs on the page `/admin/jobs` in this order: `rates`, then `history` wi
 
 ### API for programs
 
-Users create keys on the page `/account/keys`. The reference is on `/docs`. Keys cannot read prices until a platform admin sets `api.market_data` to `on`. Check your rights to redistribute B3 data first.
+Users create keys on the page `/account/keys`. The reference is on `/docs`. Keys can read prices. A platform admin closes them by setting `api.market_data` to `off`. Who runs the platform is responsible for the rights to pass on B3 data.
 
 ### Limits
 

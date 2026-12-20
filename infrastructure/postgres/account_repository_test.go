@@ -81,7 +81,7 @@ func TestAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	grant, err := authenticate.Execute(ctx, token)
-	if err != nil || grant.Identity != member || grant.KeyID != key.ID || !grant.MayWrite || grant.MarketData {
+	if err != nil || grant.Identity != member || grant.KeyID != key.ID || !grant.MayWrite || !grant.MarketData {
 		t.Errorf("grant = %+v, %v", grant, err)
 	}
 

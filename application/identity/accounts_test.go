@@ -140,13 +140,13 @@ func TestAuthenticateKey(t *testing.T) {
 	}
 	authenticate := app.NewAuthenticateKey(a, a, keyStore{a}, valueStore{a}, a)
 	grant, err := authenticate.Execute(t.Context(), token)
-	if err != nil || grant.Identity != ana || !grant.MayWrite || grant.MarketData || grant.RequestsPerMinute != 120 || a.keyTouch != 1 {
+	if err != nil || grant.Identity != ana || !grant.MayWrite || !grant.MarketData || grant.RequestsPerMinute != 120 || a.keyTouch != 1 {
 		t.Errorf("grant = %+v, %v, touched %d", grant, err, a.keyTouch)
 	}
-	a.values = map[string]string{settings.APIMarketData: "on", settings.APIRequestsPerMinute: "5"}
+	a.values = map[string]string{settings.APIMarketData: "off", settings.APIRequestsPerMinute: "5"}
 	a.keys[0].LastUsedAt, a.keys[0].Access = new(now.Add(-time.Minute)), identity.ReadAccess
 	grant, err = authenticate.Execute(t.Context(), token)
-	if err != nil || grant.MayWrite || !grant.MarketData || grant.RequestsPerMinute != 5 || a.keyTouch != 1 {
+	if err != nil || grant.MayWrite || grant.MarketData || grant.RequestsPerMinute != 5 || a.keyTouch != 1 {
 		t.Errorf("grant = %+v, %v, touched %d", grant, err, a.keyTouch)
 	}
 	for _, wrong := range []string{"", "b3k_x", token[:len(token)-1] + "!"} {
