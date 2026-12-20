@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
 )
 
 // unprotectedTables lists tables without forced RLS or without a policy for
@@ -22,7 +24,7 @@ const unprotectedTables = `
 	ORDER BY 1`
 
 func TestEveryTableForcesRLS(t *testing.T) {
-	tx, err := connectAsAdmin(t).Begin(t.Context())
+	tx, err := pgtest.ConnectAsAdmin(t).Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +46,8 @@ func TestEveryTableForcesRLS(t *testing.T) {
 }
 
 func TestRolesCannotBypassRLS(t *testing.T) {
-	for _, role := range []string{appRole, relayRole} {
-		n := count(t, connectAsAdmin(t), `SELECT count(*) FROM pg_roles
+	for _, role := range []string{pgtest.AppRole, pgtest.RelayRole} {
+		n := count(t, pgtest.ConnectAsAdmin(t), `SELECT count(*) FROM pg_roles
 			WHERE rolname = $1 AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb`, role)
 		if n != 1 {
 			t.Errorf("%s is missing or has elevated attributes", role)
@@ -55,7 +57,7 @@ func TestRolesCannotBypassRLS(t *testing.T) {
 
 func TestAppReadsOnlyItsOwnTenant(t *testing.T) {
 	a, b := seed(t), seed(t)
-	app := connectAs(t, appRole)
+	app := connectAs(t, pgtest.AppRole)
 
 	for table, column := range map[string]string{
 		"tenants":          "id",
@@ -78,7 +80,7 @@ func TestAppReadsOnlyItsOwnTenant(t *testing.T) {
 
 func TestAppCannotInsertForAnotherTenant(t *testing.T) {
 	a, b := seed(t), seed(t)
-	app := connectAs(t, appRole)
+	app := connectAs(t, pgtest.AppRole)
 
 	for name, query := range map[string]string{
 		"domain_events":    insertEvent,
@@ -103,7 +105,7 @@ func TestAppCannotInsertForAnotherTenant(t *testing.T) {
 
 func TestAppUpdatesOnlyItsOwnDeadLetters(t *testing.T) {
 	a, b := seed(t), seed(t)
-	asTenant(t, connectAs(t, appRole), a.tenant, func(tx pgx.Tx) {
+	asTenant(t, connectAs(t, pgtest.AppRole), a.tenant, func(tx pgx.Tx) {
 		const archive = "UPDATE dead_letters SET status = 'archived', resolved_at = now() WHERE event_id = $1"
 		if n := exec(t, tx, archive, a.event); n != 1 {
 			t.Errorf("own rows updated = %d, want 1", n)
@@ -116,7 +118,7 @@ func TestAppUpdatesOnlyItsOwnDeadLetters(t *testing.T) {
 
 func TestNoTenantMeansNoAccess(t *testing.T) {
 	s := seed(t)
-	app := connectAs(t, appRole)
+	app := connectAs(t, pgtest.AppRole)
 
 	check := func(t *testing.T) {
 		if n := count(t, app, "SELECT count(*) FROM domain_events"); n != 0 {
@@ -133,7 +135,7 @@ func TestNoTenantMeansNoAccess(t *testing.T) {
 
 func TestEventsAreAppendOnly(t *testing.T) {
 	s := seed(t)
-	for _, role := range []string{appRole, relayRole} {
+	for _, role := range []string{pgtest.AppRole, pgtest.RelayRole} {
 		conn := connectAs(t, role)
 		for _, query := range []string{
 			"UPDATE domain_events SET payload = '{}'",
@@ -152,7 +154,7 @@ func TestEventsAreAppendOnly(t *testing.T) {
 
 func TestAppCannotChangeDeliveryState(t *testing.T) {
 	s := seed(t)
-	app := connectAs(t, appRole)
+	app := connectAs(t, pgtest.AppRole)
 	for _, query := range []string{
 		"UPDATE outbox SET status = 'published', published_at = now()",
 		"INSERT INTO outbox (event_id, tenant_id, status) VALUES (gen_random_uuid(), gen_random_uuid(), 'dead')",
@@ -168,7 +170,7 @@ func TestAppCannotChangeDeliveryState(t *testing.T) {
 
 func TestRelayDeliversEventsOfAllTenants(t *testing.T) {
 	a, b := seed(t), seed(t)
-	tx, err := connectAs(t, relayRole).Begin(t.Context())
+	tx, err := connectAs(t, pgtest.RelayRole).Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +193,7 @@ func TestRelayDeliversEventsOfAllTenants(t *testing.T) {
 
 func TestRelayHasNoOtherAccess(t *testing.T) {
 	s := seed(t)
-	relay := connectAs(t, relayRole)
+	relay := connectAs(t, pgtest.RelayRole)
 	for _, query := range []string{
 		"SELECT 1 FROM tenants",
 		"SELECT 1 FROM processed_events",
@@ -211,7 +213,7 @@ func TestRelayHasNoOtherAccess(t *testing.T) {
 
 func TestOutboxTenantMustMatchEventTenant(t *testing.T) {
 	a, b := seed(t), seed(t)
-	admin := connectAsAdmin(t)
+	admin := pgtest.ConnectAsAdmin(t)
 	exec(t, admin, "DELETE FROM outbox WHERE event_id = $1", a.event)
 	_, err := admin.Exec(t.Context(), insertOutbox, a.event, b.tenant)
 	assertCode(t, err, foreignKeyViolation)
@@ -219,7 +221,7 @@ func TestOutboxTenantMustMatchEventTenant(t *testing.T) {
 
 func TestOnlyOneOpenDeadLetterPerFailure(t *testing.T) {
 	s := seed(t)
-	admin := connectAsAdmin(t)
+	admin := pgtest.ConnectAsAdmin(t)
 	_, err := admin.Exec(t.Context(), insertDeadLetter, s.event, s.tenant)
 	assertCode(t, err, uniqueViolation)
 

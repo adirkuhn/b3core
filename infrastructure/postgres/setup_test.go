@@ -2,128 +2,30 @@ package postgres_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
-	"log"
-	"net/url"
 	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
 )
 
+// PostgreSQL error codes.
 const (
-	appRole   = "b3core_app"
-	relayRole = "b3core_relay"
-
-	// PostgreSQL error codes.
 	insufficientPrivilege = "42501"
 	foreignKeyViolation   = "23503"
 	uniqueViolation       = "23505"
 )
 
-// adminDSN connects as the superuser of the shared test container.
-var adminDSN string
-
 func TestMain(m *testing.M) {
-	os.Exit(run(m))
+	os.Exit(pgtest.Run(m))
 }
 
-func run(m *testing.M) int {
-	ctx := context.Background()
-	container, err := tcpostgres.Run(ctx, "postgres:16-alpine", tcpostgres.BasicWaitStrategies())
-	defer func() {
-		if err := testcontainers.TerminateContainer(container); err != nil {
-			log.Printf("terminate container: %v", err)
-		}
-	}()
-	if err != nil {
-		log.Printf("start PostgreSQL (is Docker running?): %v", err)
-		return 1
-	}
-	if adminDSN, err = container.ConnectionString(ctx, "sslmode=disable"); err != nil {
-		log.Printf("connection string: %v", err)
-		return 1
-	}
-	if err := migrateUp(ctx, adminDSN); err != nil {
-		log.Printf("migrate: %v", err)
-		return 1
-	}
-	return m.Run()
-}
-
-func newMigrator(dsn string) (*goose.Provider, *sql.DB, error) {
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		return nil, nil, err
-	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS("migrations"))
-	if err != nil {
-		return nil, nil, errors.Join(err, db.Close())
-	}
-	return provider, db, nil
-}
-
-func migrateUp(ctx context.Context, dsn string) error {
-	provider, db, err := newMigrator(dsn)
-	if err != nil {
-		return err
-	}
-	_, err = provider.Up(ctx)
-	return errors.Join(err, db.Close())
-}
-
-// dsnFor changes the user and database of the admin connection string.
-func dsnFor(t *testing.T, user *url.Userinfo, database string) string {
-	t.Helper()
-	dsn, err := url.Parse(adminDSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if user != nil {
-		dsn.User = user
-	}
-	if database != "" {
-		dsn.Path = "/" + database
-	}
-	return dsn.String()
-}
-
-func connect(t *testing.T, dsn string) *pgx.Conn {
-	t.Helper()
-	conn, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	return conn
-}
-
-func connectAsAdmin(t *testing.T) *pgx.Conn {
-	t.Helper()
-	return connect(t, adminDSN)
-}
-
-// connectAs logs in as a role. Migrations create roles without a login, so the
-// test enables one, as a deployment would.
 func connectAs(t *testing.T, role string) *pgx.Conn {
 	t.Helper()
-	const password = "test-only"
-	exec(t, connectAsAdmin(t), fmt.Sprintf("ALTER ROLE %s LOGIN PASSWORD '%s'", role, password))
-	return connect(t, dsnFor(t, url.UserPassword(role, password), ""))
-}
-
-// createDatabase adds an empty database to the shared container.
-func createDatabase(t *testing.T, name string) string {
-	t.Helper()
-	exec(t, connectAsAdmin(t), "CREATE DATABASE "+name)
-	return dsnFor(t, nil, name)
+	return pgtest.Connect(t, pgtest.RoleDSN(t, role))
 }
 
 type executor interface {
@@ -177,7 +79,7 @@ type seeded struct{ tenant, event string }
 // seed creates a tenant owning one row in every tenant-scoped table.
 func seed(t *testing.T) seeded {
 	t.Helper()
-	admin := connectAsAdmin(t)
+	admin := pgtest.ConnectAsAdmin(t)
 	var s seeded
 	if err := admin.QueryRow(t.Context(),
 		"SELECT gen_random_uuid()::text, gen_random_uuid()::text").Scan(&s.tenant, &s.event); err != nil {

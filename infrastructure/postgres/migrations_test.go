@@ -1,14 +1,17 @@
 package postgres_test
 
 import (
-	"os"
+	"io/fs"
 	"regexp"
 	"testing"
 	"time"
+
+	"github.com/adirkuhn/b3core/infrastructure/postgres/migrations"
+	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
 )
 
 func TestMigrationNamesStartWithTimestamp(t *testing.T) {
-	entries, err := os.ReadDir("migrations")
+	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,8 +29,8 @@ func TestMigrationNamesStartWithTimestamp(t *testing.T) {
 }
 
 func TestMigrationsCanBeRevertedAndReapplied(t *testing.T) {
-	dsn := createDatabase(t, "roundtrip")
-	provider, db, err := newMigrator(dsn)
+	dsn := pgtest.CreateDatabase(t, "roundtrip")
+	provider, db, err := pgtest.NewMigrator(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +42,7 @@ func TestMigrationsCanBeRevertedAndReapplied(t *testing.T) {
 	if _, err := provider.DownTo(t.Context(), 0); err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	left := count(t, connect(t, dsn),
+	left := count(t, pgtest.Connect(t, dsn),
 		"SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version'")
 	if left != 0 {
 		t.Errorf("%d tables left after reverting", left)
@@ -50,18 +53,18 @@ func TestMigrationsCanBeRevertedAndReapplied(t *testing.T) {
 }
 
 func TestMigrationsRejectPrivilegedExistingRole(t *testing.T) {
-	admin := connectAsAdmin(t)
-	dsn := createDatabase(t, "privileged_role")
+	admin := pgtest.ConnectAsAdmin(t)
+	dsn := pgtest.CreateDatabase(t, "privileged_role")
 	exec(t, admin, "ALTER ROLE b3core_app BYPASSRLS")
 	defer exec(t, admin, "ALTER ROLE b3core_app NOBYPASSRLS")
 
-	if err := migrateUp(t.Context(), dsn); err == nil {
+	if err := pgtest.MigrateUp(t.Context(), dsn); err == nil {
 		t.Error("migrations accepted an app role that bypasses RLS")
 	}
 }
 
 func TestSystemTenantExists(t *testing.T) {
-	n := count(t, connectAsAdmin(t),
+	n := count(t, pgtest.ConnectAsAdmin(t),
 		"SELECT count(*) FROM tenants WHERE id = '00000000-0000-0000-0000-000000000001'")
 	if n != 1 {
 		t.Errorf("system tenants = %d, want 1", n)
