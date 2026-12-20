@@ -10,6 +10,7 @@ Multi-tenant platform for analysing B3 (Brazilian exchange) equities and options
 
 - `make check`: formatting, module tidiness, vet and tests. CI runs the same command, so run it before every commit.
 - `go test ./internal/archtest`: layer import rules only.
+- `go run ./cmd/eventcatalog`: regenerate `docs/events.md` after changing events. A test fails when it is stale.
 
 ## Workflow (mandatory)
 
