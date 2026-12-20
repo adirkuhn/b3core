@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -46,6 +49,9 @@ type assetView struct {
 	Class   string  `json:"class"`
 	Kind    string  `json:"kind"`
 	LastBar barView `json:"last_bar"`
+	// Only lists fill these.
+	Change *float64  `json:"change,omitempty"`
+	Closes []float64 `json:"closes,omitempty"`
 }
 
 type delayedQuoteView struct {
@@ -181,7 +187,7 @@ func viewBar(b market.AssetBar) barView {
 
 func viewAsset(a market.AssetBar) assetView {
 	return assetView{Ticker: a.Ticker, URI: market.AssetURI(a.Ticker), ISIN: a.ISIN, Name: a.Name, Class: a.Class,
-		Kind: string(a.Kind), LastBar: viewBar(a)}
+		Kind: string(a.Kind), LastBar: viewBar(a), Change: a.Change, Closes: a.Closes}
 }
 
 func viewOption(o market.OptionQuote) optionView {
@@ -231,12 +237,17 @@ func (d API) listAssets(c *gin.Context) {
 	if !ok {
 		return
 	}
-	filter := market.AssetFilter{Search: c.Query("search"), Kind: market.AssetKind(c.Query("kind")), After: c.Query("cursor"), Limit: limit + 1}
+	filter := market.AssetFilter{Search: c.Query("search"), Kind: market.AssetKind(c.Query("kind")),
+		Order: market.AssetOrder(c.DefaultQuery("sort", string(market.ByTicker))), Limit: limit + 1}
 	if !slices.Contains([]market.AssetKind{"", market.Stock, market.Fund, market.BDR, market.Index}, filter.Kind) {
 		invalidParameter(c, "kind")
 		return
 	}
-	if filter.After != "" && !tickerPattern.MatchString(filter.After) {
+	if !slices.Contains(market.AssetOrders(), filter.Order) {
+		invalidParameter(c, "sort")
+		return
+	}
+	if !readAssetCursor(c.Query("cursor"), &filter) {
 		invalidParameter(c, "cursor")
 		return
 	}
@@ -253,8 +264,34 @@ func (d API) listAssets(c *gin.Context) {
 	if len(found) > limit { // the extra asset shows that another page follows
 		found = found[:limit]
 		next = found[limit-1].Ticker
+		if filter.Order != market.ByTicker {
+			next = fmt.Sprintf("%s:%d", filter.Order, filter.Offset+limit)
+		}
 	}
 	c.JSON(http.StatusOK, list[assetView]{Items: mapped(found, viewAsset), NextCursor: next})
+}
+
+// maxAssetOffset is far more than the assets of B3.
+const maxAssetOffset = 100000
+
+// readAssetCursor reads the ticker after which the order by ticker goes on,
+// or the order and position of another order. A cursor of another order is
+// invalid.
+func readAssetCursor(cursor string, filter *market.AssetFilter) bool {
+	if cursor == "" {
+		return true
+	}
+	if filter.Order == market.ByTicker {
+		filter.After = cursor
+		return tickerPattern.MatchString(cursor)
+	}
+	order, position, found := strings.Cut(cursor, ":")
+	offset, err := strconv.Atoi(position)
+	if !found || order != string(filter.Order) || err != nil || offset < 0 || offset > maxAssetOffset {
+		return false
+	}
+	filter.Offset = offset
+	return true
 }
 
 func (d API) getAsset(c *gin.Context) {

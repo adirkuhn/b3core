@@ -25,14 +25,32 @@ type Writer interface {
 	FileSessionsSince(ctx context.Context, file ReferenceFile, from time.Time) ([]time.Time, error)
 }
 
-// AssetFilter selects a page of assets, ordered by ticker.
+// AssetOrder is the order of a list of assets.
+type AssetOrder string
+
+// The orders. All but ByTicker list only the assets of the last session.
+const (
+	ByTicker   AssetOrder = "ticker"
+	ByTurnover AssetOrder = "turnover"
+	ByGain     AssetOrder = "gain"
+	ByLoss     AssetOrder = "loss"
+)
+
+// AssetOrders returns the known orders.
+func AssetOrders() []AssetOrder { return []AssetOrder{ByTicker, ByTurnover, ByGain, ByLoss} }
+
+// AssetFilter selects a page of assets.
 type AssetFilter struct {
 	// Search matches the start of the ticker or a part of the name.
 	Search string
 	Kind   AssetKind
-	// After is the last ticker of the previous page.
+	// Order is ByTicker when empty.
+	Order AssetOrder
+	// After is the last ticker of the previous page, in the order by ticker.
 	After string
-	Limit int
+	// Offset is the number of assets before the page, in the other orders.
+	Offset int
+	Limit  int
 }
 
 // Reader finds market data in the active transaction.

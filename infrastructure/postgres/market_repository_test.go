@@ -407,3 +407,60 @@ func TestEveryJobCanBeQueued(t *testing.T) {
 		})
 	}
 }
+
+func TestAssetOrders(t *testing.T) {
+	resetMarket(t)
+	write, read := asSystem(t, pgtest.IngestRole), asSystem(t, pgtest.AppRole)
+	var r postgres.MarketRepository
+	day := func(date time.Time, closes map[string]float64, volumes map[string]float64) market.Day {
+		d := market.Day{Date: date}
+		for _, ticker := range []string{"AAAA3", "BBBB3", "CCCC3", "OLDD3"} {
+			c, ok := closes[ticker]
+			if !ok {
+				continue
+			}
+			d.Assets = append(d.Assets, market.AssetBar{Asset: market.Asset{Ticker: ticker, ISIN: "BR" + ticker, Name: ticker, Class: "ON", Kind: market.Stock},
+				Bar: chart.Bar{Date: date, Open: c, High: c, Low: c, Close: c, Volume: volumes[ticker]}, Average: c, Trades: 1, Quantity: 1})
+		}
+		return d
+	}
+	wednesday := thursday.AddDate(0, 0, -1)
+	write(func(ctx context.Context) error {
+		return errors.Join(
+			// OLDD3 was traded only on Wednesday, so it is not in the orders of the last session.
+			r.SaveDay(ctx, day(wednesday, map[string]float64{"AAAA3": 9, "BBBB3": 10, "CCCC3": 10, "OLDD3": 5}, map[string]float64{"OLDD3": 1e9})),
+			r.SaveDay(ctx, day(thursday, map[string]float64{"AAAA3": 10, "BBBB3": 10, "CCCC3": 10}, nil)),
+			r.SaveDay(ctx, day(friday, map[string]float64{"AAAA3": 11, "BBBB3": 9, "CCCC3": 10},
+				map[string]float64{"AAAA3": 100, "BBBB3": 300, "CCCC3": 200})))
+	})
+	tickers := func(assets []market.AssetBar) []string {
+		var out []string
+		for _, a := range assets {
+			out = append(out, a.Ticker)
+		}
+		return out
+	}
+	read(func(ctx context.Context) error {
+		for _, tt := range []struct {
+			filter market.AssetFilter
+			want   []string
+		}{
+			{market.AssetFilter{Limit: 9}, []string{"AAAA3", "BBBB3", "CCCC3", "OLDD3"}},
+			{market.AssetFilter{Limit: 9, Order: market.ByTurnover}, []string{"BBBB3", "CCCC3", "AAAA3"}},
+			{market.AssetFilter{Limit: 2, Order: market.ByTurnover, Offset: 1}, []string{"CCCC3", "AAAA3"}},
+			{market.AssetFilter{Limit: 9, Order: market.ByGain}, []string{"AAAA3", "CCCC3", "BBBB3"}},
+			{market.AssetFilter{Limit: 9, Order: market.ByLoss}, []string{"BBBB3", "CCCC3", "AAAA3"}},
+			{market.AssetFilter{Limit: 9, Order: market.ByTurnover, Search: "cc"}, []string{"CCCC3"}},
+		} {
+			got, err := r.Assets(ctx, tt.filter)
+			if err != nil || !slices.Equal(tickers(got), tt.want) {
+				t.Errorf("Assets(%+v) = %v, %v, want %v", tt.filter, tickers(got), err, tt.want)
+			}
+		}
+		got, err := r.Assets(ctx, market.AssetFilter{Limit: 1, Order: market.ByGain})
+		if len(got) != 1 || got[0].Change == nil || math.Abs(*got[0].Change-0.1) > 1e-12 || !slices.Equal(got[0].Closes, []float64{9, 10, 11}) {
+			t.Errorf("AAAA3 = %+v", got)
+		}
+		return err
+	})
+}

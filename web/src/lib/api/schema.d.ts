@@ -124,7 +124,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search equities, ordered by ticker */
+        /**
+         * Search equities, ordered by ticker or by the last session
+         * @description Every order but ticker lists only the assets traded in the last session. The cursor belongs to its order, and a cursor of another order is rejected.
+         */
         get: operations["listAssets"];
         put?: never;
         post?: never;
@@ -847,7 +850,25 @@ export interface components {
             class: string;
             kind: components["schemas"]["AssetKind"];
             last_bar: components["schemas"]["Bar"];
+            /**
+             * @description Change of the last close since the previous one, such as 0.01 for 1%. Only in lists, and absent for a first session.
+             * @example -0.0123
+             */
+            change?: number;
+            /**
+             * @description The last closes, oldest first. Only in lists.
+             * @example [
+             *       40.12,
+             *       40.69
+             *     ]
+             */
+            closes?: number[];
         };
+        /**
+         * @default ticker
+         * @enum {string}
+         */
+        AssetOrder: "ticker" | "turnover" | "gain" | "loss";
         AssetPage: {
             items: components["schemas"]["Asset"][];
             /** @description Absent on the last page */
@@ -1603,6 +1624,8 @@ export interface operations {
                 /** @description Start of the ticker or a part of the name */
                 search?: components["parameters"]["Search"];
                 kind?: components["parameters"]["AssetKindFilter"];
+                /** @description ticker; turnover, highest first; gain and loss, by the change since the previous close */
+                sort?: components["schemas"]["AssetOrder"];
                 /** @description The next_cursor of the previous page */
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];

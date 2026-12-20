@@ -12,8 +12,23 @@
 	import type { Schemas } from '#lib/api/client.ts';
 	import { formatDay, formatPrice } from './format.ts';
 	import { levelLines, movingAverage } from './series.ts';
+	import { mergeRows, type PlacedStrike, type StrikeInterest } from './workspace.ts';
 
-	let { bars, levels }: { bars: Schemas['Bar'][]; levels?: Schemas['Levels'] | undefined } = $props();
+	let {
+		bars,
+		levels,
+		strikes = []
+	}: {
+		bars: Schemas['Bar'][];
+		levels?: Schemas['Levels'] | undefined;
+		strikes?: StrikeInterest[];
+	} = $props();
+
+	// Open interest beside the chart, at the height of each strike.
+	let placed = $state<PlacedStrike[]>([]);
+	let place = $state.raw<() => void>();
+	const most = $derived(Math.max(1, ...placed.map((s) => Math.max(s.calls, s.puts))));
+	const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
 	const averages = [
 		{ length: 20, color: '--average-1' },
@@ -84,10 +99,36 @@
 		const drawn = { series, removed: false };
 		candles = drawn;
 		chart.subscribeCrosshairMove(({ time }) => (hovered = time?.toString()));
+		// The price scale follows the visible range, so the strikes move with it.
+		let frame = 0;
+		const placeNow = () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => {
+				const height = box.clientHeight;
+				placed = mergeRows(
+					strikes.flatMap((s) => {
+						const y = series.priceToCoordinate(s.strike);
+						return y === null || y < 0 || y > height ? [] : [{ ...s, y }];
+					}),
+					14
+				);
+			});
+		};
+		chart.timeScale().subscribeVisibleLogicalRangeChange(placeNow);
+		const resized = new ResizeObserver(placeNow);
+		resized.observe(box);
+		place = placeNow;
 		return () => {
 			drawn.removed = true;
+			cancelAnimationFrame(frame);
+			resized.disconnect();
 			chart.remove();
 		};
+	});
+
+	$effect(() => {
+		void strikes; // Another expiry has other strikes.
+		place?.();
 	});
 
 	$effect(() => {
@@ -138,12 +179,30 @@
 			<span class="key" style:--key="var({name})">{length}-day average</span>
 		{/each}
 	</figcaption>
-	<div
-		class="chart"
-		bind:this={box}
-		role="img"
-		aria-label="Daily prices. The history table below has the same values."
-	></div>
+	<div class="pane">
+		<div
+			class="chart"
+			bind:this={box}
+			role="img"
+			aria-label="Daily prices. The history table below has the same values."
+		></div>
+		{#if strikes.length}
+			<!-- The option table has the same numbers as text. -->
+			<div class="ladder" aria-hidden="true">
+				<span class="ladder-key"><i class="calls"></i>calls <i class="puts"></i>puts open</span>
+				{#each placed as s (s.strike)}
+					<div class="strike" style:top="{s.y}px">
+						<span class="price">{formatPrice(s.strike)}</span>
+						<span class="bars">
+							<i class="calls" style:width="{(s.calls / most) * 100}%"></i>
+							<i class="puts" style:width="{(s.puts / most) * 100}%"></i>
+						</span>
+						<span class="count">{compact.format(s.calls + s.puts)}</span>
+					</div>
+				{/each}
+			</div>
+		{/if}
+	</div>
 </figure>
 
 <style>
@@ -171,7 +230,70 @@
 		vertical-align: middle;
 		border-top: 2px solid var(--key);
 	}
+	.pane {
+		display: flex;
+	}
 	.chart {
-		height: clamp(18rem, 55vh, 32rem);
+		flex: 1;
+		min-width: 0;
+		height: var(--chart-height, clamp(18rem, 55vh, 32rem));
+	}
+	.ladder {
+		position: relative;
+		flex: 0 0 12rem;
+		border-left: 1px solid var(--line);
+		font-size: 0.75rem;
+		overflow: hidden;
+	}
+	.ladder-key {
+		position: absolute;
+		bottom: 0.4rem;
+		left: 0.5rem;
+		color: var(--muted);
+	}
+	.ladder-key i {
+		display: inline-block;
+		width: 0.6rem;
+		height: 0.6rem;
+		margin: 0 0.25rem 0 0.4rem;
+	}
+	.strike {
+		position: absolute;
+		left: 0;
+		right: 0;
+		display: grid;
+		grid-template-columns: 3.2rem 1fr 2.6rem;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0 0.4rem;
+		transform: translateY(-50%);
+		line-height: 1;
+	}
+	.price {
+		color: var(--muted);
+	}
+	.count {
+		text-align: right;
+	}
+	.bars {
+		display: grid;
+		gap: 1px;
+	}
+	.bars i {
+		display: block;
+		height: 4px;
+		border-radius: 0 2px 2px 0;
+	}
+	i.calls {
+		background: var(--rise);
+	}
+	/* Puts are hatched, so that the two do not differ by colour alone. */
+	i.puts {
+		background: repeating-linear-gradient(135deg, var(--fall) 0 2px, transparent 2px 3px);
+	}
+	@media (max-width: 45rem) {
+		.ladder {
+			display: none;
+		}
 	}
 </style>

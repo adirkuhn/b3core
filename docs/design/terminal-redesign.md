@@ -1,6 +1,6 @@
 # Redesign of the terminal
 
-**Status: proposal. No code before the user approves it.**
+**Status: approved. Building; see Progress.**
 
 ## What is wrong
 
@@ -27,7 +27,7 @@
 
 ## Contract
 
-`GET /api/v1/assets` gets `sort` (`ticker`, `turnover`, `gain`, `loss`, `volatility_rank`; `ticker` stays the default) and returns `change` and `closes`, the last 30 closing prices. The cursor belongs to its order, and a cursor of another order gets `400`. No other endpoint changes.
+`GET /api/v1/assets` gets `sort` (`ticker`, `turnover`, `gain`, `loss`; `ticker` stays the default) and returns `change` and `closes`, the last 30 closing prices. The cursor belongs to its order, and a cursor of another order gets `400`. No other endpoint changes.
 
 ## Acceptance criteria
 
@@ -35,3 +35,10 @@
 2. At 1440 by 900 the chart, the ideas and the start of the options are visible without scrolling.
 3. A user who is no platform admin sees no administration.
 4. Everything works with the keyboard, at a width of 390, and in light and dark.
+
+## Progress
+
+- Built: the asset list contract, the workspace (list, chart with open interest per strike, options, ideas), the sentence, the menu with administration apart, and `/` search. Checked at 1440 by 900, at 390 wide, and in light and dark.
+- Search ranks the ticker typed first. The API orders matches by ticker, so the page asks for 20 and ranks them.
+- Left out: the order by cheapest volatility. The IV Rank is computed in Go when it is read, so sorting by it needs it stored at import.
+- Next: ideas calculated for the 30 most traded assets after each import, so that criterion 1 holds without a click. Until then the ideas column has a button.

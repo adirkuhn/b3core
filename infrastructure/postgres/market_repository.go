@@ -52,14 +52,22 @@ type barRow struct {
 	Volume       float64
 	Volatility   *float64
 	Distribution int
+	// Change and Closes are read only by lists. Closes is a JSON array.
+	Change *float64
+	Closes *string
 }
 
 func (r barRow) toDomain() market.AssetBar {
-	return market.AssetBar{
+	bar := market.AssetBar{
 		Asset:   market.Asset{Ticker: r.Ticker, ISIN: r.ISIN, Name: r.Name, Class: r.Class, Kind: market.AssetKind(r.Kind)},
 		Bar:     chart.Bar{Date: r.Date, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Volume: r.Volume, Distribution: r.Distribution},
-		Average: r.Average, Trades: r.Trades, Quantity: r.Quantity, Volatility: r.Volatility,
+		Average: r.Average, Trades: r.Trades, Quantity: r.Quantity, Volatility: r.Volatility, Change: r.Change,
 	}
+	if r.Closes != nil {
+		// Written by PostgreSQL from numbers, so it always parses.
+		_ = json.Unmarshal([]byte(*r.Closes), &bar.Closes)
+	}
+	return bar
 }
 
 type optionRow struct {
@@ -369,16 +377,47 @@ const lastBar = `SELECT a.ticker, a.isin, a.name, a.class, a.kind, b.date, b.ope
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
+// assetOrders are the only texts that enter the ORDER BY of Assets. They name
+// columns of its result.
+var assetOrders = map[market.AssetOrder]string{
+	market.ByTicker:   "ticker",
+	market.ByTurnover: "volume DESC, ticker",
+	market.ByGain:     "change DESC NULLS LAST, ticker",
+	market.ByLoss:     "change ASC NULLS LAST, ticker",
+}
+
+// lastCloses is the number of closes in a list of assets.
+const lastCloses = 30
+
 // Assets implements market.Reader.
 func (MarketRepository) Assets(ctx context.Context, f market.AssetFilter) ([]market.AssetBar, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
+	order, ok := assetOrders[f.Order]
+	if f.Order == "" {
+		order, ok, f.Order = assetOrders[market.ByTicker], true, market.ByTicker
+	}
+	if !ok {
+		return nil, fmt.Errorf("unknown order %q", f.Order)
+	}
 	search := likeEscaper.Replace(strings.ToUpper(f.Search))
 	var rows []barRow
-	err = tx.Raw(lastBar+`WHERE a.ticker > ? AND (? = '' OR a.kind = ?) AND (a.ticker LIKE ? OR upper(a.name) LIKE ?)
-		ORDER BY a.ticker LIMIT ?`, f.After, f.Kind, f.Kind, search+"%", "%"+search+"%", f.Limit).Scan(&rows).Error
+	// The closes are read only for the page, after it is chosen.
+	err = tx.Raw(`SELECT page.*, closes.closes FROM (
+			SELECT a.ticker, a.isin, a.name, a.class, a.kind, b.date, b.open, b.high, b.low, b.close, b.average,
+				b.trades, b.quantity, b.volume, b.volatility, b.distribution, b.close / NULLIF(previous.close, 0) - 1 AS change
+			FROM assets a
+			CROSS JOIN LATERAL (SELECT * FROM daily_bars WHERE ticker = a.ticker ORDER BY date DESC LIMIT 1) b
+			LEFT JOIN LATERAL (SELECT close FROM daily_bars WHERE ticker = a.ticker AND date < b.date ORDER BY date DESC LIMIT 1) previous ON true
+			WHERE (? = '' OR a.kind = ?) AND (a.ticker LIKE ? OR upper(a.name) LIKE ?)
+				AND (?::text = 'ticker' AND a.ticker > ? OR ?::text <> 'ticker' AND b.date = (SELECT max(date) FROM daily_bars))
+			ORDER BY `+order+` LIMIT ? OFFSET ?) page
+		CROSS JOIN LATERAL (SELECT array_to_json(array_agg(close ORDER BY date))::text AS closes FROM (
+			SELECT date, close FROM daily_bars WHERE ticker = page.ticker ORDER BY date DESC LIMIT ?) last) closes
+		ORDER BY `+order, f.Kind, f.Kind, search+"%", "%"+search+"%", string(f.Order), f.After, string(f.Order), f.Limit, f.Offset,
+		lastCloses).Scan(&rows).Error
 	return toBars(rows), err
 }
 

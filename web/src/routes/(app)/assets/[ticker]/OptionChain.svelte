@@ -10,28 +10,38 @@
 {#snippet side(option: Schemas['OptionQuote'] | undefined, itm: boolean)}
 	<td class={{ itm }}>{option?.ticker ?? ''}</td>
 	<td class={['number', { itm }]}>{option ? formatPrice(option.close) : ''}</td>
-	<td class={['number', { itm }]}>{option ? formatWhole(option.trades) : ''}</td>
+	<td class={['number', { itm }]}>{option?.bid === undefined ? '' : formatPrice(option.bid)}</td>
+	<td class={['number', { itm }]}>{option?.ask === undefined ? '' : formatPrice(option.ask)}</td>
+	<td class={['number', { itm }]}>
+		{option?.open_interest === undefined ? '' : formatWhole(option.open_interest)}
+	</td>
 	<td class={['number', { itm }]}>
 		{option?.volatility === undefined ? '' : formatPercent(option.volatility)}
 	</td>
+	<td class={['number', { itm }]}>
+		{option?.reference_volatility === undefined ? '' : formatPercent(option.reference_volatility)}
+	</td>
 	<td class={['number', { itm }]}>{option?.greeks?.delta.toFixed(2) ?? ''}</td>
-	<td class={['number', { itm }]}>{option?.greeks?.theta.toFixed(3) ?? ''}</td>
-	<td class={['number', { itm }]}>{option?.greeks?.vega.toFixed(3) ?? ''}</td>
 {/snippet}
 
 {#snippet heads()}
-	<th>Ticker</th><th class="number">Last</th><th class="number">Trades</th><th class="number">IV</th>
-	<th class="number">Delta</th><th class="number">Theta</th><th class="number">Vega</th>
+	<th>Ticker</th><th class="number">Last</th><th class="number">Bid</th><th class="number">Ask</th>
+	<th class="number">Open</th><th class="number">IV</th><th class="number">B3 IV</th><th class="number">
+		Delta
+	</th>
 {/snippet}
 
-<p class="hint">Shaded options are in the money. Theta is per session and vega per percentage point.</p>
+<p class="hint">
+	Shaded options are in the money. Open is the number of open contracts. IV is the volatility that explains
+	the last trade, and B3 IV the one that B3 uses for margins.
+</p>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="scroll" role="region" aria-label="Option chain" tabindex="0">
 	<table>
 		<thead>
 			<tr>
-				<th colspan="7" scope="colgroup">Calls</th><th class="number">Strike</th><th
-					colspan="7"
+				<th colspan="8" scope="colgroup">Calls</th><th class="number">Strike</th><th
+					colspan="8"
 					scope="colgroup"
 				>
 					Puts

@@ -1,0 +1,113 @@
+import type { Schemas } from '#lib/api/client.ts';
+import { formatPrice } from './format.ts';
+
+/** The orders of the asset list. */
+export const orders = [
+	{ value: 'turnover', label: 'Most traded' },
+	{ value: 'gain', label: 'Biggest gains' },
+	{ value: 'loss', label: 'Biggest losses' }
+] as const satisfies { value: Schemas['AssetOrder']; label: string }[];
+
+export type Order = (typeof orders)[number]['value'];
+
+const directions: Record<Schemas['Regime'], string> = {
+	uptrend: 'In an uptrend',
+	downtrend: 'In a downtrend',
+	range: 'Moving sideways',
+	bullish_reversal: 'May be turning up',
+	bearish_reversal: 'May be turning down'
+};
+
+/** What the chart and the volatility say, in one or two plain sentences. */
+export function summary(analysis: Schemas['Analysis']): string {
+	const chart = analysis.chart;
+	if (!chart) return 'Too few sessions since the last corporate action to read the chart.';
+	let text = `${directions[chart.regime]}, between support at ${formatPrice(chart.support)} and resistance at ${formatPrice(chart.resistance)}.`;
+	const rank = analysis.volatility_rank;
+	if (rank) {
+		const cost = rank.value < 0.3 ? 'cheap' : rank.value > 0.6 ? 'expensive' : 'fairly priced';
+		text += ` Options are ${cost} compared with the last ${rank.sessions} sessions.`;
+	}
+	return text;
+}
+
+export type StrikeInterest = { strike: number; calls: number; puts: number };
+
+/** Open contracts per strike within a share of the price, highest strike first. */
+export function strikeInterest(
+	options: Schemas['OptionQuote'][],
+	spot: number,
+	within = 0.1
+): StrikeInterest[] {
+	const rows = new Map<number, StrikeInterest>();
+	for (const o of options) {
+		if (Math.abs(o.strike / spot - 1) > within) continue;
+		const row = rows.get(o.strike) ?? { strike: o.strike, calls: 0, puts: 0 };
+		row[o.kind === 'call' ? 'calls' : 'puts'] += o.open_interest ?? 0;
+		rows.set(o.strike, row);
+	}
+	return [...rows.values()].sort((a, b) => b.strike - a.strike);
+}
+
+const change = new Intl.NumberFormat('en', {
+	style: 'percent',
+	minimumFractionDigits: 1,
+	maximumFractionDigits: 1
+});
+
+/** A change with its sign, so that a fall is not told by colour alone. */
+export function formatChange(n: number): string {
+	const text = change.format(Math.abs(n));
+	if (text === change.format(0)) return text;
+	return `${n > 0 ? '+' : '−'}${text}`;
+}
+
+/** Points of a line through the closes, scaled to a box. */
+export function sparkline(closes: number[], width: number, height: number): string {
+	if (closes.length < 2) return '';
+	const low = Math.min(...closes);
+	const span = Math.max(...closes) - low;
+	const step = width / (closes.length - 1);
+	return closes
+		.map((c, i) => `${round(i * step)},${round(span ? height - ((c - low) / span) * height : height / 2)}`)
+		.join(' ');
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * Orders search results: the ticker typed, then tickers that start with it, then
+ * companies whose name contains it. The API orders them by ticker only.
+ */
+export function rankMatches(found: Schemas['Asset'][], query: string, limit = 8): Schemas['Asset'][] {
+	const text = query.trim().toUpperCase();
+	const rank = (a: Schemas['Asset']) => (a.ticker === text ? 0 : a.ticker.startsWith(text) ? 1 : 2);
+	return found
+		.map((asset, i) => ({ asset, i, rank: rank(asset) }))
+		.sort((a, b) => a.rank - b.rank || a.i - b.i)
+		.slice(0, limit)
+		.map((r) => r.asset);
+}
+
+export type PlacedStrike = StrikeInterest & { y: number };
+
+/**
+ * Merges strikes drawn too close to read. A merged row adds the contracts and
+ * stands at the strike that has most of them, so that every row is a real strike.
+ */
+export function mergeRows(rows: PlacedStrike[], gap: number): PlacedStrike[] {
+	const merged: (PlacedStrike & { most: number })[] = [];
+	for (const row of rows.toSorted((a, b) => a.y - b.y)) {
+		const last = merged.at(-1);
+		const size = row.calls + row.puts;
+		if (!last || row.y - last.y >= gap) {
+			merged.push({ ...row, most: size });
+			continue;
+		}
+		last.calls += row.calls;
+		last.puts += row.puts;
+		// Rows come from the top, so a group only moves down and keeps its distance.
+		if (size > last.most) Object.assign(last, { strike: row.strike, y: row.y, most: size });
+	}
+	return merged.map(({ most: _, ...row }) => row);
+}

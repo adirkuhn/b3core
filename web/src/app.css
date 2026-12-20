@@ -234,3 +234,13 @@ dd {
 		margin-bottom: 0.6rem;
 	}
 }
+
+/* Read by screen readers, not shown. */
+.reader {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

@@ -69,6 +69,10 @@ type AssetBar struct {
 	Quantity int64
 	// Volatility is the implied volatility at the money, if known.
 	Volatility *float64
+	// Change since the previous close, such as 0.01 for 1%, and the last
+	// closes, oldest first. Only lists of assets fill them.
+	Change *float64
+	Closes []float64
 }
 
 // Valuation is what the pricing model says about an option.

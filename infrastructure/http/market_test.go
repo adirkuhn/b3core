@@ -47,9 +47,10 @@ func sampleOption() market.OptionQuote {
 
 func (f *fakeMarket) Assets(_ context.Context, filter market.AssetFilter) ([]market.AssetBar, error) {
 	f.filter = filter
-	other := sampleAsset()
+	first, other := sampleAsset(), sampleAsset()
+	first.Change, first.Closes = new(0.1), []float64{10, 11}
 	other.Ticker, other.Volatility = "XYZW3", nil
-	return []market.AssetBar{sampleAsset(), other}, f.err
+	return []market.AssetBar{first, other}, f.err
 }
 func (f *fakeMarket) Asset(context.Context, string) (appmarket.AssetDetail, error) {
 	return appmarket.AssetDetail{AssetBar: sampleAsset(), Quote: &market.DelayedQuote{Price: 11, FetchedAt: time.Now()}}, f.err
@@ -114,7 +115,7 @@ func TestMarketResponsesMatchTheContract(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	for _, path := range []string{"/assets", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/analysis", "/assets/ABCD3/options",
+	for _, path := range []string{"/assets", "/assets?sort=turnover", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/analysis", "/assets/ABCD3/options",
 		"/options/ABCDA110?expiry=2027-01-15", "/calendar/2026-12-18"} {
 		for name, tt := range map[string]struct {
 			err    error
@@ -152,7 +153,9 @@ func TestMarketResponsesMatchTheContract(t *testing.T) {
 }
 
 func TestMarketParameters(t *testing.T) {
-	for _, path := range []string{"/assets?limit=101", "/assets?kind=x", "/assets?cursor=abc", "/assets?search=" + strings.Repeat("x", 51), "/assets/petr4", "/assets/ABCD3/bars?limit=1301",
+	for _, path := range []string{"/assets?limit=101", "/assets?kind=x", "/assets?cursor=abc",
+		"/assets?sort=nope", "/assets?sort=turnover&cursor=ABCD3", "/assets?sort=gain&cursor=turnover:5", "/assets?cursor=turnover:5",
+		"/assets?sort=loss&cursor=loss:-1", "/assets?sort=loss&cursor=loss:9999999", "/assets?search=" + strings.Repeat("x", 51), "/assets/petr4", "/assets/ABCD3/bars?limit=1301",
 		"/assets/ABCD3/bars?to=x", "/assets/ABCD3/analysis?to=2026-13-01", "/assets/ABCD3/options?expiry=x", "/options/ABCDA110", "/options/a%27b?expiry=2027-01-15",
 		"/calendar/x", "/calendar/0001-01-01"} {
 		w := httptest.NewRecorder()
@@ -167,15 +170,22 @@ func TestMarketParameters(t *testing.T) {
 		f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1"+path, "")))
 		return w.Body.String()
 	}
-	if body := get("/assets?search=ab&kind=stock&cursor=ABCD3&limit=1"); f.market.filter != (market.AssetFilter{Search: "ab", Kind: market.Stock, After: "ABCD3", Limit: 2}) ||
+	if body := get("/assets?search=ab&kind=stock&cursor=ABCD3&limit=1"); f.market.filter != (market.AssetFilter{Search: "ab", Kind: market.Stock, Order: market.ByTicker, After: "ABCD3", Limit: 2}) ||
 		!strings.Contains(body, `"next_cursor":"ABCD3"`) || strings.Contains(body, "XYZW3") {
 		t.Errorf("filter = %+v, body = %s", f.market.filter, body)
+	}
+	body := get("/assets?sort=turnover&cursor=turnover:50&limit=1")
+	if f.market.filter != (market.AssetFilter{Order: market.ByTurnover, Offset: 50, Limit: 2}) || !strings.Contains(body, `"next_cursor":"turnover:51"`) {
+		t.Errorf("filter = %+v, body = %s", f.market.filter, body)
+	}
+	if !strings.Contains(body, `"change":0.1,"closes":[10,11]`) {
+		t.Errorf("assets without change and closes: %s", body)
 	}
 	get("/assets/ABCD3/bars?to=2026-12-18&limit=3")
 	if !f.market.to.Equal(friday) || f.market.limit != 3 {
 		t.Errorf("to = %v, limit = %d", f.market.to, f.market.limit)
 	}
-	body := get("/assets/ABCD3/options?expiry=2027-01-15")
+	body = get("/assets/ABCD3/options?expiry=2027-01-15")
 	if !f.market.expiry.Equal(january) {
 		t.Errorf("expiry = %v", f.market.expiry)
 	}

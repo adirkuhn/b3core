@@ -4,32 +4,26 @@
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
+	import AssetSearch from '#lib/market/AssetSearch.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 	const action = new Action();
 
-	const links = $derived([
+	const places = [
 		{ href: '/assets', label: 'Market' },
-		{ href: '/suggestions', label: 'Suggestions' },
-		{ href: '/journal', label: 'Journal' },
-		...(data.user.platform_admin
-			? [
-					{ href: '/admin', label: 'Overview' },
-					{ href: '/admin/events', label: 'Events' },
-					{ href: '/admin/dead-letters', label: 'Failures' },
-					{ href: '/admin/jobs', label: 'Jobs' },
-					{ href: '/admin/event-types', label: 'Routing' },
-					{ href: '/admin/tenants', label: 'Tenants' },
-					{ href: '/admin/settings', label: 'Settings' }
-				]
-			: []),
+		{ href: '/suggestions', label: 'Ideas' },
+		{ href: '/journal', label: 'Journal' }
+	];
+	// Hiding the link is no authorisation: the API checks every request.
+	const tools = $derived([
+		...(data.user.platform_admin ? [{ href: '/admin', label: 'Admin' }] : []),
 		{ href: '/account', label: 'Account' }
 	]);
 
 	function isCurrent(href: string): boolean {
 		const path = page.url.pathname;
-		return path === href || (href !== '/admin' && path.startsWith(`${href}/`));
+		return path === href || path.startsWith(`${href}/`);
 	}
 
 	const logOut = () =>
@@ -42,13 +36,19 @@
 <header>
 	<a class="name" href="/">b3core</a>
 	<nav aria-label="Main">
-		{#each links as { href, label } (href)}
+		{#each places as { href, label } (href)}
 			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
 		{/each}
 	</nav>
-	<button type="button" onclick={logOut} disabled={action.busy}>Log out</button>
+	<AssetSearch />
+	<nav class="tools" aria-label="Account">
+		{#each tools as { href, label } (href)}
+			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
+		{/each}
+		<button type="button" class="quiet" onclick={logOut} disabled={action.busy}>Log out</button>
+	</nav>
 </header>
-<main class="stack">
+<main class={['stack', { workspace: page.url.pathname.startsWith('/assets') }]}>
 	<Notice error={action.error} />
 	{@render children()}
 </main>
@@ -59,24 +59,26 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.25rem 2rem;
-		padding: 0.5rem clamp(1rem, 4vw, 3rem);
+		padding: 0.35rem clamp(1rem, 2vw, 1.5rem);
 		background: var(--surface);
 		border-bottom: 1px solid var(--line);
 	}
 	.name {
-		font-size: 1.25rem;
+		font-size: 1.2rem;
 		font-weight: 700;
 		font-stretch: 115%;
 		text-decoration: none;
 	}
 	nav {
 		display: flex;
-		flex: 1;
+		align-items: center;
 		gap: 1.25rem;
-		overflow-x: auto;
+	}
+	.tools {
+		margin-left: auto;
 	}
 	nav a {
-		padding: 0.6rem 0;
+		padding: 0.5rem 0;
 		border-bottom: 3px solid transparent;
 		color: var(--ink);
 		text-decoration: none;
@@ -88,17 +90,27 @@
 		border-color: var(--accent);
 		font-weight: 600;
 	}
+	.quiet {
+		border: 1px solid var(--line);
+		background: none;
+		color: var(--ink);
+	}
 	main {
 		padding: 2rem clamp(1rem, 4vw, 3rem) 4rem;
 		max-width: 90rem;
 	}
+	/* The market fills the screen like a work tool. */
+	main.workspace {
+		display: block;
+		padding: 0;
+		max-width: none;
+	}
 	@media (max-width: 45rem) {
-		nav {
-			order: 1;
-			flex-basis: 100%;
-		}
 		header {
-			justify-content: space-between;
+			gap: 0.5rem 1rem;
+		}
+		.tools {
+			margin-left: 0;
 		}
 	}
 </style>

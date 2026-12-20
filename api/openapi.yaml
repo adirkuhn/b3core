@@ -184,11 +184,18 @@ paths:
     get:
       tags: [market]
       operationId: listAssets
-      summary: Search equities, ordered by ticker
+      summary: Search equities, ordered by ticker or by the last session
+      description: >-
+        Every order but ticker lists only the assets traded in the last session. The cursor belongs to its order,
+        and a cursor of another order is rejected.
       security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Search"
         - $ref: "#/components/parameters/AssetKindFilter"
+        - name: sort
+          in: query
+          description: "ticker; turnover, highest first; gain and loss, by the change since the previous close"
+          schema: { $ref: "#/components/schemas/AssetOrder" }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -1152,6 +1159,20 @@ components:
         class: { type: string, maxLength: 50 }
         kind: { $ref: "#/components/schemas/AssetKind" }
         last_bar: { $ref: "#/components/schemas/Bar" }
+        change:
+          type: number
+          description: Change of the last close since the previous one, such as 0.01 for 1%. Only in lists, and absent for a first session.
+          example: -0.0123
+        closes:
+          type: array
+          maxItems: 30
+          description: The last closes, oldest first. Only in lists.
+          items: { type: number, minimum: 0 }
+          example: [40.12, 40.69]
+    AssetOrder:
+      type: string
+      enum: [ticker, turnover, gain, loss]
+      default: ticker
     AssetPage:
       type: object
       additionalProperties: false

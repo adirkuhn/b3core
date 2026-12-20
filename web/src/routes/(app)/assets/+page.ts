@@ -1,12 +1,9 @@
-import { api } from '#lib/api/client.ts';
-import { loaded } from '#lib/api/load.ts';
+import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, url }) => {
-	const search = url.searchParams.get('search') ?? '';
-	const cursor = url.searchParams.get('cursor') || undefined;
-	const page = await loaded(
-		api.GET('/api/v1/assets', { fetch, params: { query: { search: search || undefined, cursor } } })
-	);
-	return { search, page };
+/** The market opens on the first asset of the list, the most traded by default. */
+export const load: PageLoad = async ({ parent, url }) => {
+	const { assets } = await parent();
+	if (assets[0]) redirect(307, `/assets/${assets[0].ticker}${url.search}`);
+	return {};
 };
