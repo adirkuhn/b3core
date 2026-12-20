@@ -41,7 +41,8 @@ func sampleAsset() market.AssetBar {
 
 func sampleOption() market.OptionQuote {
 	return market.OptionQuote{Ticker: "ABCDA110", Expiry: january, Date: friday, Underlying: "ABCD3", Kind: pricing.Call, Style: market.European,
-		Strike: 11, Close: 1, Spot: 11, Bid: new(0.9), Valuation: &market.Valuation{Volatility: 0.3, Greeks: pricing.Greeks{Delta: 0.5}}}
+		Strike: 11, Close: 1, Spot: 11, Bid: new(0.9), Valuation: &market.Valuation{Volatility: 0.3, Greeks: pricing.Greeks{Delta: 0.5}},
+		OpenInterest: new(int64(400)), ReferencePremium: new(1.05), ReferenceVolatility: new(0.31)}
 }
 
 func (f *fakeMarket) Assets(_ context.Context, filter market.AssetFilter) ([]market.AssetBar, error) {
@@ -174,9 +175,12 @@ func TestMarketParameters(t *testing.T) {
 	if !f.market.to.Equal(friday) || f.market.limit != 3 {
 		t.Errorf("to = %v, limit = %d", f.market.to, f.market.limit)
 	}
-	get("/assets/ABCD3/options?expiry=2027-01-15")
+	body := get("/assets/ABCD3/options?expiry=2027-01-15")
 	if !f.market.expiry.Equal(january) {
 		t.Errorf("expiry = %v", f.market.expiry)
+	}
+	if !strings.Contains(body, `"open_interest":400,"reference_premium":1.05,"reference_volatility":0.31`) {
+		t.Errorf("options without the data of B3: %s", body)
 	}
 }
 

@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	errDamaged = errors.New("b3: damaged COTAHIST file")
+	errDamaged = errors.New("b3: damaged file")
 
 	validTicker = regexp.MustCompile(`^[A-Z0-9]{5,12}$`)
 

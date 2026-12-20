@@ -17,6 +17,12 @@ type Writer interface {
 	RateOn(ctx context.Context, date time.Time) (Rate, error)
 	// SessionsSince returns the imported sessions from a date on.
 	SessionsSince(ctx context.Context, from time.Time) ([]time.Time, error)
+	// SaveReferences adds what a file says to the options already known, and
+	// returns how many it matched. Options that were not traded get a row
+	// without trades. The session counts as imported for the file.
+	SaveReferences(ctx context.Context, file ReferenceFile, date time.Time, refs []OptionReference, versions int) (int, error)
+	// FileSessionsSince returns the sessions of a file imported from a date on.
+	FileSessionsSince(ctx context.Context, file ReferenceFile, from time.Time) ([]time.Time, error)
 }
 
 // AssetFilter selects a page of assets, ordered by ticker.

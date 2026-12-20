@@ -151,6 +151,10 @@ type optionView struct {
 	Spot       float64     `json:"spot"`
 	Volatility *float64    `json:"volatility,omitempty"`
 	Greeks     *greeksView `json:"greeks,omitempty"`
+	// From the files PR and PE of B3.
+	OpenInterest        *int64   `json:"open_interest,omitempty"`
+	ReferencePremium    *float64 `json:"reference_premium,omitempty"`
+	ReferenceVolatility *float64 `json:"reference_volatility,omitempty"`
 }
 
 type chainView struct {
@@ -186,6 +190,7 @@ func viewOption(o market.OptionQuote) optionView {
 		Date: formatDate(o.Date), Kind: string(o.Kind), Style: string(o.Style), Strike: o.Strike,
 		Open: o.Open, High: o.High, Low: o.Low, Close: o.Close, Bid: o.Bid, Ask: o.Ask,
 		Trades: o.Trades, Quantity: o.Quantity, Volume: o.Volume, Spot: o.Spot,
+		OpenInterest: o.OpenInterest, ReferencePremium: o.ReferencePremium, ReferenceVolatility: o.ReferenceVolatility,
 	}
 	if v := o.Valuation; v != nil {
 		view.Volatility, view.Greeks = &v.Volatility, new(greeksView(v.Greeks))

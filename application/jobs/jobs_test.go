@@ -113,12 +113,14 @@ func TestInterruptedRunIsNotAFailure(t *testing.T) {
 }
 
 func TestPlanRuns(t *testing.T) {
-	w := &world{} // 10:00 in São Paulo, so only the rates are due
+	w := &world{} // 10:00 in São Paulo, so the morning runs are due
 	if err := app.NewPlanRuns(w, stored{}, w, w).Execute(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.added) != 1 || w.added[0].Job != jobs.Rates || w.added[0].Trigger != jobs.BySchedule || !w.added[0].ReferenceDate.Equal(monday) ||
-		!w.added[0].ScheduledFor.Equal(time.Date(2026, 12, 21, 12, 30, 0, 0, time.UTC)) {
+	morning := time.Date(2026, 12, 21, 12, 30, 0, 0, time.UTC)
+	if len(w.added) != 2 || w.added[0].Job != jobs.Rates || w.added[0].Trigger != jobs.BySchedule || !w.added[0].ReferenceDate.Equal(monday) ||
+		!w.added[0].ScheduledFor.Equal(morning) ||
+		w.added[1].Job != jobs.B3PriceReport || !w.added[1].ReferenceDate.Equal(monday.AddDate(0, 0, -3)) || !w.added[1].ScheduledFor.Equal(morning) {
 		t.Errorf("added = %+v", w.added)
 	}
 }

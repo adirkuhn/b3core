@@ -138,6 +138,20 @@ A user executed a suggestion.
 | `trade_id` | uuid | The trade |
 | `suggestion_id` | uuid | The suggestion that was executed |
 
+## `market.b3_file.imported`
+
+A file of B3 was imported for a session.
+
+- Subject: `b3lab.events.market.b3_file.imported`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `file` | string | Code of the file, such as PE |
+| `date` | string | The session, as YYYY-MM-DD |
+| `records` | integer | Number of records stored |
+| `versions` | integer | Number of versions that B3 published and that were merged |
+
 ## `market.daily_prices.imported`
 
 The prices of one session were stored.

@@ -101,6 +101,11 @@ type OptionQuote struct {
 	Spot float64
 	// Valuation is nil when no volatility explains the price.
 	Valuation *Valuation
+	// OpenInterest, ReferencePremium and ReferenceVolatility come from the
+	// files of B3, and are nil until those are imported.
+	OpenInterest        *int64
+	ReferencePremium    *float64
+	ReferenceVolatility *float64
 }
 
 // Day is everything that was traded in one session.
@@ -127,4 +132,36 @@ type DelayedQuote struct {
 	// Change is relative to the previous close, such as 0.01 for 1%.
 	Change    float64
 	FetchedAt time.Time
+}
+
+// ReferenceFile is a file of B3 that reports on options besides their trades.
+type ReferenceFile string
+
+const (
+	// PremiumFile (PE) has the reference premium and volatility of equity
+	// options, also of those that were not traded.
+	PremiumFile ReferenceFile = "PE"
+	// PriceReport (PR) has the open interest and the best offers of every
+	// instrument.
+	PriceReport ReferenceFile = "PR"
+)
+
+// OptionReference is what one file of B3 reports about an option in a
+// session. Each file fills only some fields, and the others stay empty.
+type OptionReference struct {
+	Ticker string
+	// Expiry, Kind, Style and Strike are zero when the file does not name them.
+	Expiry time.Time
+	Kind   pricing.Kind
+	Style  Style
+	Strike float64
+	// OpenInterest is the number of open contracts.
+	OpenInterest *int64
+	Bid          *float64
+	Ask          *float64
+	// ReferencePremium and ReferenceVolatility are what B3 uses for margins,
+	// also for options that were not traded. The volatility is a fraction per
+	// year, such as 0.3 for 30%.
+	ReferencePremium    *float64
+	ReferenceVolatility *float64
 }

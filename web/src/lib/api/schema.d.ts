@@ -977,6 +977,21 @@ export interface components {
             /** @description Absent when no volatility explains the price */
             volatility?: number;
             greeks?: components["schemas"]["Greeks"];
+            /**
+             * @description Open contracts at the end of the session, from the price report (PR) of B3. Absent until it is imported.
+             * @example 400
+             */
+            open_interest?: number;
+            /**
+             * @description Premium that B3 uses for margins, from its file PE. Absent until it is imported.
+             * @example 1.05
+             */
+            reference_premium?: number;
+            /**
+             * @description Volatility per year that B3 uses for margins, as a fraction, such as 0.31 for 31%. From its file PE.
+             * @example 0.31
+             */
+            reference_volatility?: number;
         };
         OptionChain: {
             asset: components["schemas"]["Asset"];

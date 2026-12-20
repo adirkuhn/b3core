@@ -1,6 +1,6 @@
 # Phase 6: all files of B3
 
-**Status: proposal. No code before the user approves it.** The [file reference](../reference/b3-files.md) describes each file and how it was checked.
+**Status: approved. PE and PR are imported into the options (see "Progress").** The [file reference](../reference/b3-files.md) describes each file and how it was checked.
 
 ## Goal
 
@@ -126,10 +126,20 @@ Built before the rest of this phase, because a longer history multiplies every b
 
 Expected size of two years with this phase: about 12,700 traded options and 28,100 untraded ones with open interest per session. Untraded rows have no trade prices, so about 100 bytes instead of 160: 2 to 2.5 GB in all.
 
+## Progress
+
+PE and PR are built, before the catalogue, because the redesign needs their data and they have their own mapping:
+
+- Jobs `b3_pe` at the time of the daily prices, and `b3_pr` the next morning at the time of the rates, because the last version of PR appears after midnight and the third had the most records. The history job plans both for missing sessions.
+- `option_prices` got `open_interest`, `reference_premium` and `reference_volatility`. Options that were not traded but are known from an earlier trade get a row without trade prices. Options never traded in the imported history wait for IN.
+- PR names no expiry, so its ticker means the option alive on the date with the nearest expiry. Records dated another session are skipped: 11 futures carry the next session in every version.
+- `b3_file_sessions` records each imported file and session, for the history and the file API.
+- Measured on 2026-12-18: PE matched 40,865 options in 14 s and PR 39,617 in 19 s with 155 MB of memory. 12,669 rows had trades and 28,196 did not.
+
 ## Build order
 
-1. Catalogue, generated reference, parsers, and measured storage.
-2. PE and PR. The chain shows open interest and the volatility of B3.
+1. ~~PE and PR. The chain shows open interest and the volatility of B3.~~ Done.
+2. Catalogue, generated reference and parsers for records, measured storage.
 3. IN, TS and IR.
 4. Dividends and minute prices.
 5. Remaining files as records, with their API and admin page.

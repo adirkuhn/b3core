@@ -6,6 +6,7 @@ import (
 
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/settings"
 )
 
@@ -22,48 +23,76 @@ func NewImportHistory(rates *ImportRates, runs jobs.Repository, store Store) *Im
 	return &ImportHistory{rates, runs, store}
 }
 
-// Execute returns the number of planned sessions. Today is left to the daily
-// import. The schedule calls it every session, so with nothing missing it
+// historyFiles are the files of B3 that the history completes besides the
+// daily prices.
+var historyFiles = []struct {
+	job  jobs.Name
+	file market.ReferenceFile
+}{{jobs.B3Premiums, market.PremiumFile}, {jobs.B3PriceReport, market.PriceReport}}
+
+// Execute returns the number of planned runs. Today is left to the daily
+// imports. The schedule calls it every session, so with nothing missing it
 // downloads nothing.
 func (uc *ImportHistory) Execute(ctx context.Context, input ImportInput) (int, error) {
 	now := uc.store.Clock.Now()
 	today := calendar.Today(now)
-	var missing []time.Time
+	missing := map[jobs.Name][]time.Time{}
 	err := uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
 		sessions, err := uc.store.Writer.SessionsSince(ctx, input.Date)
 		if err != nil {
 			return err
 		}
-		imported := make(map[time.Time]bool, len(sessions))
-		for _, date := range sessions {
-			imported[date] = true
-		}
-		for date := input.Date; date.Before(today); date = date.AddDate(0, 0, 1) {
-			if !imported[date] && calendar.IsSession(date) {
-				missing = append(missing, date)
-			}
-		}
-		return nil
-	})
-	if err != nil || len(missing) == 0 {
-		return 0, err
-	}
-	// The first missing session needs a rate too.
-	if _, err := uc.rates.importPeriod(ctx, missing[0].AddDate(0, 0, -rateDays), today, input.Origin); err != nil {
-		return 0, err
-	}
-	planned := 0
-	err = uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
-		for _, date := range missing {
-			added, err := uc.runs.Add(ctx, jobs.NewRun(jobs.DailyPrices, date, jobs.ByHistory, input.Origin.ActorURI, now))
+		missing[jobs.DailyPrices] = missingSessions(input.Date, today, sessions)
+		for _, f := range historyFiles {
+			sessions, err := uc.store.Writer.FileSessionsSince(ctx, f.file, input.Date)
 			if err != nil {
 				return err
 			}
-			if added {
-				planned++
+			missing[f.job] = missingSessions(input.Date, today, sessions)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	// Options are valued with the rate of their day, so the first missing
+	// prices need a rate too.
+	if prices := missing[jobs.DailyPrices]; len(prices) > 0 {
+		if _, err := uc.rates.importPeriod(ctx, prices[0].AddDate(0, 0, -rateDays), today, input.Origin); err != nil {
+			return 0, err
+		}
+	}
+	planned := 0
+	err = uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
+		// Prices first, because the files add to the options that they store.
+		for _, job := range []jobs.Name{jobs.DailyPrices, jobs.B3Premiums, jobs.B3PriceReport} {
+			for _, date := range missing[job] {
+				added, err := uc.runs.Add(ctx, jobs.NewRun(job, date, jobs.ByHistory, input.Origin.ActorURI, now))
+				if err != nil {
+					return err
+				}
+				if added {
+					planned++
+				}
 			}
 		}
 		return nil
 	})
 	return planned, err
+}
+
+// missingSessions returns the sessions from a date until before today that
+// are not imported.
+func missingSessions(from, today time.Time, imported []time.Time) []time.Time {
+	done := make(map[time.Time]bool, len(imported))
+	for _, date := range imported {
+		done[date] = true
+	}
+	var missing []time.Time
+	for date := from; date.Before(today); date = date.AddDate(0, 0, 1) {
+		if !done[date] && calendar.IsSession(date) {
+			missing = append(missing, date)
+		}
+	}
+	return missing
 }

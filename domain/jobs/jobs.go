@@ -32,6 +32,8 @@ const (
 	DelayedQuotes Name = "delayed_quotes"
 	History       Name = "history"
 	Scenarios     Name = "scenarios"
+	B3Premiums    Name = "b3_pe"
+	B3PriceReport Name = "b3_pr"
 )
 
 // Definition describes a job.
@@ -48,6 +50,8 @@ func Definitions() []Definition {
 		{DelayedQuotes, "Delayed prices of the current session from B3"},
 		{History, "Rates and daily prices from a date until today, where they are missing"},
 		{Scenarios, "What the engine would have suggested after past sessions, and how it ended"},
+		{B3Premiums, "Reference premium and volatility of equity options from B3 (PE)"},
+		{B3PriceReport, "Open interest and best offers of options from the price report of B3 (PR)"},
 	}
 }
 
@@ -133,7 +137,7 @@ const MaxHistoryYears = 5
 func CheckDate(job Name, date, today time.Time) error {
 	valid := !date.After(today)
 	switch job {
-	case DailyPrices:
+	case DailyPrices, B3Premiums, B3PriceReport:
 		valid = valid && calendar.IsSession(date)
 	case DelayedQuotes:
 		valid = date.Equal(today)

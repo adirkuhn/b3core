@@ -1287,6 +1287,21 @@ components:
         spot: { type: number, minimum: 0, description: Close of the underlying asset }
         volatility: { type: number, minimum: 0, description: Absent when no volatility explains the price }
         greeks: { $ref: "#/components/schemas/Greeks" }
+        open_interest:
+          type: integer
+          minimum: 0
+          description: Open contracts at the end of the session, from the price report (PR) of B3. Absent until it is imported.
+          example: 400
+        reference_premium:
+          type: number
+          minimum: 0
+          description: Premium that B3 uses for margins, from its file PE. Absent until it is imported.
+          example: 1.05
+        reference_volatility:
+          type: number
+          minimum: 0
+          description: Volatility per year that B3 uses for margins, as a fraction, such as 0.31 for 31%. From its file PE.
+          example: 0.31
     OptionChain:
       type: object
       additionalProperties: false

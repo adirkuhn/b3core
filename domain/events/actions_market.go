@@ -15,6 +15,14 @@ type DailyPricesPayload struct {
 	Options int    `json:"options" doc:"Number of options"`
 }
 
+// B3FilePayload summarises the import of a file of B3.
+type B3FilePayload struct {
+	File     string `json:"file" doc:"Code of the file, such as PE"`
+	Date     string `json:"date" doc:"The session, as YYYY-MM-DD"`
+	Records  int    `json:"records" doc:"Number of records stored"`
+	Versions int    `json:"versions" doc:"Number of versions that B3 published and that were merged"`
+}
+
 // RatesPayload summarises an import.
 type RatesPayload struct {
 	From  string `json:"from" doc:"First day of the period, as YYYY-MM-DD"`
@@ -46,6 +54,10 @@ var (
 		Type: "market.delayed_quotes.updated", SchemaVersion: 1,
 		Description: "Delayed quotes were stored.", Payload: QuotesPayload{},
 	})
+	b3FileImported = define(Definition{
+		Type: "market.b3_file.imported", SchemaVersion: 1,
+		Description: "A file of B3 was imported for a session.", Payload: B3FilePayload{},
+	})
 	jobRunRequested = define(Definition{
 		Type: "jobs.run.requested", SchemaVersion: 1,
 		Description: "A platform admin asked to run a job.", Payload: JobRunPayload{},
@@ -62,6 +74,13 @@ func sessionURI(date time.Time) string { return urn.Prefix + "session:" + date.F
 func NewDailyPricesImported(tenantID uuid.UUID, date time.Time, assets, options int, origin Origin, at time.Time) (Event, error) {
 	return newEvent(dailyPricesImported, tenantID, sessionURI(date), origin, at,
 		DailyPricesPayload{Date: date.Format(time.DateOnly), Assets: assets, Options: options})
+}
+
+// NewB3FileImported reports the import of a file of B3. Records counts what
+// was stored and versions what B3 published.
+func NewB3FileImported(tenantID uuid.UUID, file string, date time.Time, records, versions int, origin Origin, at time.Time) (Event, error) {
+	return newEvent(b3FileImported, tenantID, urn.Prefix+"b3-file:"+file, origin, at,
+		B3FilePayload{File: file, Date: date.Format(time.DateOnly), Records: records, Versions: versions})
 }
 
 // NewRatesImported reports the import of risk-free rates.

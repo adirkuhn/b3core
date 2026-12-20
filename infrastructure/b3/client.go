@@ -21,13 +21,14 @@ const (
 
 // Hosts are the origins that serve the data.
 type Hosts struct {
-	Files  string
-	Quotes string
+	Files    string
+	Quotes   string
+	Sessions string
 }
 
 // Public contains the real hosts. They are not configurable at runtime, so
 // that nobody can direct requests to an internal host.
-var Public = Hosts{Files: "https://bvmf.bmfbovespa.com.br", Quotes: "https://cotacao.b3.com.br"}
+var Public = Hosts{Files: "https://bvmf.bmfbovespa.com.br", Quotes: "https://cotacao.b3.com.br", Sessions: "https://www.b3.com.br"}
 
 // Client downloads market data.
 type Client struct {

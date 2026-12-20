@@ -2,7 +2,7 @@
 
 Every free file that B3 publishes per session, what it contains and how to read it. Checked on 2026-12-20 with the files of the session 2026-12-18, the [list of files](https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/boletins-diarios/pesquisa-por-pregao/pesquisa-por-pregao/) and the [official layouts](https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/boletins-diarios/pesquisa-por-pregao/layout-dos-arquivos/) of B3. Where a layout was not found, this page says so.
 
-Only COTAHIST is imported today. The plan for the others is in [phase 6](../design/phase-6.md).
+COTAHIST, PE and PR are imported today. The plan for the others is in [phase 6](../design/phase-6.md).
 
 ## How to download
 

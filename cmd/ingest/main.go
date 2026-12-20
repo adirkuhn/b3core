@@ -14,6 +14,7 @@ import (
 	"github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/domain/events"
 	domain "github.com/adirkuhn/b3core/domain/jobs"
+	marketdata "github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/infrastructure/b3"
 	"github.com/adirkuhn/b3core/infrastructure/bcb"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
@@ -64,6 +65,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.DailyPrices:   work(market.NewImportDailyPrices(exchange, store)),
 		domain.DelayedQuotes: work(market.NewUpdateQuotes(exchange, settings, store, quotePause)),
 		domain.History:       work(market.NewImportHistory(rates, runs, store)),
+		domain.B3Premiums:    work(market.NewImportOptionReferences(marketdata.PremiumFile, exchange, store)),
+		domain.B3PriceReport: work(market.NewImportOptionReferences(marketdata.PriceReport, exchange, store)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
 			settings, recorder, now)),
 	})

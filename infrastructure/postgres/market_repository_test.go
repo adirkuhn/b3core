@@ -45,7 +45,7 @@ func asSystem(t *testing.T, role string) func(func(context.Context) error) {
 
 func resetMarket(t *testing.T) {
 	t.Helper()
-	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, option_prices, options, risk_free_rates, delayed_quotes, job_runs, strategy_scenarios, suggestions, trades")
+	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, option_prices, options, b3_file_sessions, risk_free_rates, delayed_quotes, job_runs, strategy_scenarios, suggestions, trades")
 }
 
 var (
@@ -175,6 +175,72 @@ func TestMarketRepository(t *testing.T) {
 	})
 }
 
+func TestOptionReferences(t *testing.T) {
+	resetMarket(t)
+	write, read := asSystem(t, pgtest.IngestRole), asSystem(t, pgtest.AppRole)
+	var r postgres.MarketRepository
+	// ABCDA120 is traded on Thursday only.
+	old := sampleDay(thursday, "A")
+	only := old.Options[1]
+	only.Ticker, only.Strike = "ABCDA120", 12
+	old.Options = append(old.Options, only)
+	premiums := []market.OptionReference{
+		{Ticker: "ABCDA110", Expiry: january, Kind: pricing.Call, Style: market.European, Strike: 11, ReferencePremium: new(1.45), ReferenceVolatility: new(0.31)},
+		{Ticker: "ABCDA120", Expiry: january, Kind: pricing.Call, Style: market.European, Strike: 11.9, ReferencePremium: new(0.2)},
+		{Ticker: "NOPEA100", Expiry: january, Kind: pricing.Call, Style: market.European, Strike: 10, ReferencePremium: new(0.1)},
+	}
+	report := []market.OptionReference{
+		// PR names no expiry. Its bid fills a gap, but does not replace the bid of the trades.
+		{Ticker: "ABCDA110", OpenInterest: new(int64(300)), Bid: new(9.0)},
+		{Ticker: "ABCDA100", OpenInterest: new(int64(50)), Bid: new(1.3), Ask: new(9.0)},
+		{Ticker: "ABCDA120", OpenInterest: new(int64(9))},
+		{Ticker: "DIIV27F28", Bid: new(-0.065)},
+	}
+	write(func(ctx context.Context) error {
+		if err := errors.Join(r.SaveRates(ctx, []market.Rate{{Date: thursday, Selic: sampleSelic}}),
+			r.SaveDay(ctx, old), r.SaveDay(ctx, sampleDay(friday, "A"))); err != nil {
+			return err
+		}
+		pe, err := r.SaveReferences(ctx, market.PremiumFile, friday, premiums, 1)
+		if pe != 2 {
+			t.Errorf("PE matched %d, want 2", pe)
+		}
+		pr, prErr := r.SaveReferences(ctx, market.PriceReport, friday, report, 4)
+		if pr != 3 {
+			t.Errorf("PR matched %d, want 3", pr)
+		}
+		// Importing again gives the same rows.
+		_, againErr := r.SaveReferences(ctx, market.PriceReport, friday, report, 4)
+		return errors.Join(err, prErr, againErr)
+	})
+	read(func(ctx context.Context) error {
+		chain, err := r.Chain(ctx, "ABCD3", january)
+		if len(chain) != 2 {
+			t.Fatalf("Chain() = %+v, want only the traded options", chain)
+		}
+		a100, a110 := chain[0], chain[1]
+		if *a100.OpenInterest != 50 || *a100.Bid != 1.3 || *a100.Ask != 0.0151 || a100.ReferencePremium != nil {
+			t.Errorf("ABCDA100 = %+v", a100)
+		}
+		if *a110.OpenInterest != 300 || *a110.Bid != 1.4 || *a110.ReferencePremium != 1.45 || *a110.ReferenceVolatility != 0.31 {
+			t.Errorf("ABCDA110 = %+v", a110)
+		}
+		return err
+	})
+	admin := pgtest.ConnectAsAdmin(t)
+	if n := count(t, admin, `SELECT count(*) FROM option_quotes WHERE ticker = 'ABCDA120' AND date = $1 AND close IS NULL AND trades = 0
+		AND open_interest = 9 AND reference_premium = 0.2 AND strike = 11.9`, friday); n != 1 {
+		t.Errorf("rows without trades for ABCDA120 = %d, want 1", n)
+	}
+	write(func(ctx context.Context) error {
+		dates, err := r.FileSessionsSince(ctx, market.PriceReport, thursday)
+		if len(dates) != 1 || !dates[0].Equal(friday) {
+			t.Errorf("FileSessionsSince() = %v", dates)
+		}
+		return err
+	})
+}
+
 func TestRatesAndQuotes(t *testing.T) {
 	resetMarket(t)
 	write := asSystem(t, pgtest.IngestRole)
@@ -217,7 +283,7 @@ func TestOnlyIngestWritesMarketData(t *testing.T) {
 		conn := connectAs(t, role)
 		for _, query := range []string{
 			"INSERT INTO risk_free_rates (date, selic) VALUES ('2020-01-01', 0.1)",
-			"UPDATE daily_bars SET close = 1", "DELETE FROM option_prices", "UPDATE options SET kind = 'put'", "UPDATE delayed_quotes SET price = 1",
+			"UPDATE daily_bars SET close = 1", "DELETE FROM option_prices", "UPDATE options SET kind = 'put'", "INSERT INTO b3_file_sessions (file, date, records, versions) VALUES ('PE', '2026-12-18', 1, 1)", "UPDATE delayed_quotes SET price = 1",
 			"UPDATE assets SET name = 'x'", "UPDATE job_runs SET status = 'waiting'",
 		} {
 			if _, err := conn.Exec(t.Context(), query); err == nil {
@@ -324,5 +390,20 @@ func TestIngestHasNoOtherAccess(t *testing.T) {
 		if _, err := conn.Exec(t.Context(), query); err == nil {
 			t.Errorf("ingest may %s", query)
 		}
+	}
+}
+
+func TestEveryJobCanBeQueued(t *testing.T) {
+	resetMarket(t)
+	write := asSystem(t, pgtest.IngestRole)
+	var r postgres.JobRepository
+	for _, d := range jobs.Definitions() {
+		write(func(ctx context.Context) error {
+			_, err := r.Add(ctx, jobs.NewRun(d.Name, friday, jobs.ByHand, "urn:b3lab:system", time.Now().UTC()))
+			if err != nil {
+				t.Errorf("%s: %v", d.Name, err)
+			}
+			return nil
+		})
 	}
 }

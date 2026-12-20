@@ -83,7 +83,10 @@ type optionRow struct {
 	Spot       float64   `json:"-"`
 	Volatility *float64  `json:"volatility"`
 	// Selic is the last rate known on the day, from which the Greeks follow.
-	Selic *float64 `json:"-"`
+	Selic               *float64 `json:"-"`
+	OpenInterest        *int64   `json:"-"`
+	ReferencePremium    *float64 `json:"-"`
+	ReferenceVolatility *float64 `json:"-"`
 }
 
 func newOptionRow(o market.OptionQuote) optionRow {
@@ -103,6 +106,7 @@ func (r optionRow) toDomain() market.OptionQuote {
 		Ticker: r.Ticker, Expiry: r.Expiry, Date: r.Date, Underlying: r.Underlying, Kind: pricing.Kind(r.Kind), Style: market.Style(r.Style),
 		Strike: r.Strike, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Bid: r.Bid, Ask: r.Ask,
 		Trades: r.Trades, Quantity: r.Quantity, Volume: r.Volume, Spot: r.Spot,
+		OpenInterest: r.OpenInterest, ReferencePremium: r.ReferencePremium, ReferenceVolatility: r.ReferenceVolatility,
 	}
 	// Every imported session had a rate, so a missing one leaves no Greeks.
 	if r.Volatility != nil && r.Selic != nil {
@@ -202,6 +206,83 @@ func (MarketRepository) SaveDay(ctx context.Context, day market.Day) error {
 		return fmt.Errorf("save option prices: %w", err)
 	}
 	return nil
+}
+
+// SaveReferences implements market.Writer. PE names the expiry of each
+// option. PR does not, so a ticker means the option alive on the date with the
+// nearest expiry, because B3 reuses tickers after expiry. A row without trades
+// takes the strike of PE, or else the nearest one known.
+func (MarketRepository) SaveReferences(ctx context.Context, file market.ReferenceFile, date time.Time, refs []market.OptionReference,
+	versions int) (int, error) {
+	type referenceRow struct {
+		Ticker              string   `json:"ticker"`
+		Expiry              *isoDate `json:"expiry"`
+		Strike              *float64 `json:"strike"`
+		OpenInterest        *int64   `json:"open_interest"`
+		Bid                 *float64 `json:"bid"`
+		Ask                 *float64 `json:"ask"`
+		ReferencePremium    *float64 `json:"reference_premium"`
+		ReferenceVolatility *float64 `json:"reference_volatility"`
+	}
+	rows := make([]referenceRow, len(refs))
+	for i, r := range refs {
+		rows[i] = referenceRow{Ticker: r.Ticker, OpenInterest: r.OpenInterest, Bid: r.Bid, Ask: r.Ask,
+			ReferencePremium: r.ReferencePremium, ReferenceVolatility: r.ReferenceVolatility}
+		if !r.Expiry.IsZero() {
+			rows[i].Expiry = new(isoDate(r.Expiry))
+		}
+		if r.Strike > 0 {
+			rows[i].Strike = &r.Strike
+		}
+	}
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	encoded, err := json.Marshal(rows)
+	if err != nil {
+		return 0, err
+	}
+	day := date.Format(time.DateOnly)
+	// Prices are stored in units of 0.0001. See the migration compact_option_prices.
+	saved := tx.Exec(`WITH r AS (
+			SELECT * FROM json_to_recordset(?::json) AS r(ticker text, expiry date, strike float8, open_interest bigint,
+				bid float8, ask float8, reference_premium float8, reference_volatility float8)),
+		matched AS (
+			SELECT o.id AS option_id, r.* FROM r
+			JOIN LATERAL (SELECT id FROM options o
+				WHERE o.ticker = r.ticker AND (o.expiry = r.expiry OR r.expiry IS NULL AND o.expiry >= ?::date)
+				ORDER BY o.expiry LIMIT 1) o ON true)
+		INSERT INTO option_prices (option_id, date, strike, open_interest, bid, ask, reference_premium, reference_volatility)
+		SELECT m.option_id, ?::date,
+			coalesce(round(m.strike * 10000), (SELECT p.strike FROM option_prices p WHERE p.option_id = m.option_id
+				ORDER BY abs(p.date - ?::date), p.date DESC LIMIT 1)),
+			m.open_interest, round(m.bid * 10000), round(m.ask * 10000), round(m.reference_premium * 10000), m.reference_volatility
+		FROM matched m
+		ON CONFLICT (option_id, date) DO UPDATE SET
+			open_interest = coalesce(excluded.open_interest, option_prices.open_interest),
+			bid = coalesce(option_prices.bid, excluded.bid),
+			ask = coalesce(option_prices.ask, excluded.ask),
+			reference_premium = coalesce(excluded.reference_premium, option_prices.reference_premium),
+			reference_volatility = coalesce(excluded.reference_volatility, option_prices.reference_volatility)`,
+		string(encoded), day, day, day)
+	if saved.Error != nil {
+		return 0, fmt.Errorf("save %s: %w", file, saved.Error)
+	}
+	err = tx.Exec(`INSERT INTO b3_file_sessions (file, date, records, versions) VALUES (?, ?, ?, ?)
+		ON CONFLICT (file, date) DO UPDATE SET records = excluded.records, versions = excluded.versions, imported_at = now()`,
+		string(file), day, saved.RowsAffected, versions).Error
+	return int(saved.RowsAffected), err
+}
+
+// FileSessionsSince implements market.Writer.
+func (MarketRepository) FileSessionsSince(ctx context.Context, file market.ReferenceFile, from time.Time) ([]time.Time, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var dates []time.Time
+	return dates, tx.Raw("SELECT date FROM b3_file_sessions WHERE file = ? AND date >= ? ORDER BY date", string(file), from).Scan(&dates).Error
 }
 
 // SaveRates implements market.Writer.
@@ -357,7 +438,7 @@ func (MarketRepository) Bars(ctx context.Context, ticker string, to time.Time, l
 func optionsOf(tx *gorm.DB, ticker string, date time.Time, expiry *time.Time) ([]market.OptionQuote, error) {
 	var rows []optionRow
 	err := tx.Raw(`SELECT * FROM option_quotes WHERE underlying = ? AND date = ? AND first_date <= ? AND last_date >= ?
-		AND (?::date IS NULL OR expiry = ?) ORDER BY expiry, strike, kind, ticker`, ticker, date, date, date, expiry, expiry).Scan(&rows).Error
+		AND (?::date IS NULL OR expiry = ?) AND close IS NOT NULL ORDER BY expiry, strike, kind, ticker`, ticker, date, date, date, expiry, expiry).Scan(&rows).Error
 	return toOptions(rows), err
 }
 
@@ -383,7 +464,7 @@ func (MarketRepository) Expiries(ctx context.Context, ticker string) ([]time.Tim
 	}
 	var dates []time.Time
 	return dates, tx.Raw(`SELECT DISTINCT expiry FROM options o JOIN option_prices p ON p.option_id = o.id AND p.date = ?
-		WHERE o.underlying = ? AND o.first_date <= ? AND o.last_date >= ? ORDER BY expiry`, date, ticker, date, date).Scan(&dates).Error
+		WHERE o.underlying = ? AND o.first_date <= ? AND o.last_date >= ? AND p.close IS NOT NULL ORDER BY expiry`, date, ticker, date, date).Scan(&dates).Error
 }
 
 // Chain implements market.Reader.

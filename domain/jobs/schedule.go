@@ -49,7 +49,13 @@ func (s Schedule) Due(now time.Time) []Slot {
 		}
 	}
 	add(Rates, s.RatesAt)
+	// The last version of PR appears after midnight, so the morning reads the
+	// report of the session before.
+	if slot := midnight.Add(s.RatesAt); !slot.After(now) {
+		due = append(due, Slot{B3PriceReport, calendar.PreviousSession(today), slot})
+	}
 	add(DailyPrices, s.PricesAt)
+	add(B3Premiums, s.PricesAt)
 	add(Scenarios, s.PricesAt+afterPrices)
 	if s.HistoryYears > 0 {
 		// The sessions it plans wait until all other runs are done.

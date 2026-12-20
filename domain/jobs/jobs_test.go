@@ -17,6 +17,9 @@ func TestDue(t *testing.T) {
 	schedule := jobs.Schedule{RatesAt: 9*time.Hour + 30*time.Minute, PricesAt: 21 * time.Hour, QuotesEvery: 15 * time.Minute, HistoryYears: 2}
 	friday := calendar.Date(2026, 12, 18)
 	rates := jobs.Slot{Job: jobs.Rates, Date: friday, At: at(18, 9, 30)}
+	// The last version of PR appears after midnight, so it is read in the morning.
+	report := jobs.Slot{Job: jobs.B3PriceReport, Date: calendar.Date(2026, 12, 17), At: at(18, 9, 30)}
+	premiums := jobs.Slot{Job: jobs.B3Premiums, Date: friday, At: at(18, 21, 0)}
 	prices := jobs.Slot{Job: jobs.DailyPrices, Date: friday, At: at(18, 21, 0)}
 	for name, tt := range map[string]struct {
 		now      time.Time
@@ -24,13 +27,13 @@ func TestDue(t *testing.T) {
 		want     []jobs.Slot
 	}{
 		"early":      {at(18, 9, 29), schedule, nil},
-		"morning":    {at(18, 9, 30), schedule, []jobs.Slot{rates}},
-		"trading":    {at(18, 14, 37), schedule, []jobs.Slot{rates, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
-		"quotes off": {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates}},
-		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, prices, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)},
+		"morning":    {at(18, 9, 30), schedule, []jobs.Slot{rates, report}},
+		"trading":    {at(18, 14, 37), schedule, []jobs.Slot{rates, report, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
+		"quotes off": {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates, report}},
+		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, report, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)},
 			{Job: jobs.History, Date: calendar.Date(2024, 12, 18), At: at(18, 21, 30)}}},
 		"history off": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt},
-			[]jobs.Slot{rates, prices, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}}},
+			[]jobs.Slot{rates, report, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}}},
 		"saturday": {at(19, 23, 0), schedule, nil},
 		"holiday":  {at(25, 23, 0), schedule, nil},
 	} {
@@ -77,6 +80,9 @@ func TestCheckDate(t *testing.T) {
 		{jobs.History, calendar.Date(2025, 12, 1), nil},
 		{jobs.History, today, jobs.ErrInvalidDate},
 		{jobs.History, calendar.Date(2021, 12, 17), jobs.ErrInvalidDate},
+		{jobs.B3Premiums, today, nil},
+		{jobs.B3PriceReport, calendar.Date(2026, 12, 13), jobs.ErrInvalidDate},
+		{jobs.B3PriceReport, calendar.Date(2026, 12, 21), jobs.ErrInvalidDate},
 		{"nope", today, jobs.ErrUnknownJob},
 	} {
 		if err := jobs.CheckDate(tt.job, tt.date, today); !errors.Is(err, tt.want) {
