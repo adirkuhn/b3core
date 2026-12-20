@@ -1,0 +1,125 @@
+// Package strategy contains the use cases around suggestions and scenarios.
+package strategy
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/adirkuhn/b3core/application"
+	appmarket "github.com/adirkuhn/b3core/application/market"
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/strategy"
+)
+
+// Analyser runs the quantitative engine.
+type Analyser interface {
+	Execute(ctx context.Context, ticker string, date time.Time) (appmarket.Analysis, error)
+}
+
+// MarketData provides the prices that suggestions are made of.
+type MarketData interface {
+	OptionsOn(ctx context.Context, ticker string, date time.Time) ([]market.OptionQuote, error)
+	RateOn(ctx context.Context, date time.Time) (market.Rate, error)
+}
+
+// SuggestInput names the asset and the logged in user.
+type SuggestInput struct {
+	User   identity.Identity
+	Ticker string
+	Origin events.Origin
+}
+
+// Suggest creates suggestions from the last session of an asset.
+type Suggest struct {
+	transactor  application.Transactor
+	analyser    Analyser
+	market      MarketData
+	suggestions strategy.Suggestions
+	recorder    events.Recorder
+	clock       application.Clock
+}
+
+// NewSuggest wires the use case.
+func NewSuggest(transactor application.Transactor, analyser Analyser, market MarketData, suggestions strategy.Suggestions,
+	recorder events.Recorder, clock application.Clock) *Suggest {
+	return &Suggest{transactor, analyser, market, suggestions, recorder, clock}
+}
+
+// Execute returns the suggestions of the last session, and creates them the
+// first time. The result is empty when nothing fits.
+func (uc *Suggest) Execute(ctx context.Context, input SuggestInput) ([]strategy.Suggestion, error) {
+	now := uc.clock.Now()
+	analysis, err := uc.analyser.Execute(ctx, input.Ticker, now)
+	if err != nil {
+		return nil, err
+	}
+	var found []strategy.Suggestion
+	err = uc.transactor.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {
+		found, err = uc.suggestions.OfDay(ctx, input.User.UserID, analysis.Ticker, analysis.Date)
+		if err != nil || len(found) > 0 {
+			return err
+		}
+		ideas, err := ideasFor(ctx, uc.market, analysis)
+		if err != nil {
+			return err
+		}
+		for _, idea := range ideas {
+			if err := uc.add(ctx, input, analysis, idea, now); err != nil {
+				return err
+			}
+		}
+		// Reading again also returns what a parallel request has added.
+		found, err = uc.suggestions.OfDay(ctx, input.User.UserID, analysis.Ticker, analysis.Date)
+		return err
+	})
+	return found, err
+}
+
+func (uc *Suggest) add(ctx context.Context, input SuggestInput, analysis appmarket.Analysis, idea strategy.Idea, now time.Time) error {
+	key := keyOf(analysis, idea.Structure)
+	histories, err := uc.suggestions.Histories(ctx, input.User.UserID, key)
+	if err != nil {
+		return err
+	}
+	s := strategy.Suggestion{ID: uuid.Must(uuid.NewV7()), UserID: input.User.UserID, Key: key, Date: analysis.Date, Idea: idea,
+		History: strategy.ChooseHistory(histories), Status: strategy.Open, CreatedAt: now}
+	added, err := uc.suggestions.Add(ctx, input.User.TenantID, s)
+	if err != nil || !added {
+		return err
+	}
+	event, err := events.NewSuggestionCreated(input.User.TenantID, payloadOf(s), input.Origin, now)
+	if err != nil {
+		return err
+	}
+	return uc.recorder.Record(ctx, event)
+}
+
+func payloadOf(s strategy.Suggestion) events.SuggestionPayload {
+	return events.SuggestionPayload{SuggestionID: s.ID, Underlying: s.Underlying, Structure: string(s.Key.Structure)}
+}
+
+// ideasFor returns nothing when the history or the options do not suffice.
+func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis) ([]strategy.Idea, error) {
+	if analysis.Chart == nil || analysis.Volatility == nil {
+		return nil, nil
+	}
+	options, err := data.OptionsOn(ctx, analysis.Ticker, analysis.Date)
+	if err != nil {
+		return nil, err
+	}
+	rate, err := data.RateOn(ctx, analysis.Date)
+	if err != nil {
+		return nil, err
+	}
+	return strategy.Suggest(strategy.Situation{Spot: analysis.Close, Chart: *analysis.Chart, Rank: analysis.VolatilityRank,
+		Volatility: *analysis.Volatility, Calendar: analysis.Calendar, Selic: rate.Selic, Options: options}), nil
+}
+
+func keyOf(analysis appmarket.Analysis, structure strategy.Structure) strategy.Key {
+	return strategy.Key{Underlying: analysis.Ticker, Structure: structure, Regime: analysis.Chart.Regime,
+		Bracket: strategy.BracketOf(analysis.VolatilityRank), Season: strategy.SeasonOf(analysis.Calendar)}
+}

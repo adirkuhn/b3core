@@ -11,6 +11,7 @@ import (
 
 	"github.com/adirkuhn/b3core/application/jobs"
 	"github.com/adirkuhn/b3core/application/market"
+	"github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/domain/events"
 	domain "github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/infrastructure/b3"
@@ -63,6 +64,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.DailyPrices:   work(market.NewImportDailyPrices(exchange, store)),
 		domain.DelayedQuotes: work(market.NewUpdateQuotes(exchange, settings, store, quotePause)),
 		domain.History:       work(market.NewImportHistory(rates, runs, store)),
+		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
+			settings, recorder, now)),
 	})
 	log.Info("ingest started")
 	for ctx.Err() == nil {

@@ -31,6 +31,7 @@ const (
 	DailyPrices   Name = "daily_prices"
 	DelayedQuotes Name = "delayed_quotes"
 	History       Name = "history"
+	Scenarios     Name = "scenarios"
 )
 
 // Definition describes a job.
@@ -46,6 +47,7 @@ func Definitions() []Definition {
 		{DailyPrices, "Prices of all equities and options of one session from B3"},
 		{DelayedQuotes, "Delayed prices of the current session from B3"},
 		{History, "Rates and daily prices from a date until today, where they are missing"},
+		{Scenarios, "What the engine would have suggested after past sessions, and how it ended"},
 	}
 }
 
@@ -137,7 +139,7 @@ func CheckDate(job Name, date, today time.Time) error {
 		valid = date.Equal(today)
 	case History:
 		valid = date.Before(today) && !date.Before(today.AddDate(-maxHistoryYears, 0, 0))
-	case Rates:
+	case Rates, Scenarios:
 	default:
 		return ErrUnknownJob
 	}

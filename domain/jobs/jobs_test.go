@@ -27,7 +27,7 @@ func TestDue(t *testing.T) {
 		"morning":      {at(18, 9, 30), schedule, []jobs.Slot{rates}},
 		"trading":      {at(18, 14, 37), schedule, []jobs.Slot{rates, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
 		"quotes off":   {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates}},
-		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, prices}},
+		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, prices, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}}},
 		"saturday":     {at(19, 23, 0), schedule, nil},
 		"holiday":      {at(25, 23, 0), schedule, nil},
 	} {

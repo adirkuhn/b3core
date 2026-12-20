@@ -362,11 +362,26 @@ func (MarketRepository) Chain(ctx context.Context, ticker string, expiry time.Ti
 	var rows []optionRow
 	err = tx.Raw("SELECT * FROM option_quotes WHERE underlying = ? AND expiry = ? AND date = "+lastOptionDate+" ORDER BY strike, kind, ticker",
 		ticker, expiry, ticker).Scan(&rows).Error
+	return toOptions(rows), err
+}
+
+// OptionsOn implements market.Reader.
+func (MarketRepository) OptionsOn(ctx context.Context, ticker string, date time.Time) ([]market.OptionQuote, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []optionRow
+	err = tx.Raw("SELECT * FROM option_quotes WHERE underlying = ? AND date = ? ORDER BY expiry, strike, kind, ticker", ticker, date).Scan(&rows).Error
+	return toOptions(rows), err
+}
+
+func toOptions(rows []optionRow) []market.OptionQuote {
 	options := make([]market.OptionQuote, len(rows))
 	for i, r := range rows {
 		options[i] = r.toDomain()
 	}
-	return options, err
+	return options
 }
 
 // Option implements market.Reader.

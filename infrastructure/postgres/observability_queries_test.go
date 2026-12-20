@@ -13,7 +13,7 @@ import (
 )
 
 func TestObservabilityQueries(t *testing.T) {
-	if _, err := pgtest.ConnectAsAdmin(t).Exec(t.Context(), "TRUNCATE tenants, domain_events, outbox, processed_events, dead_letters, users, sessions, system_configs"); err != nil {
+	if _, err := pgtest.ConnectAsAdmin(t).Exec(t.Context(), "TRUNCATE tenants, domain_events, outbox, processed_events, dead_letters, users, sessions, system_configs, suggestions, trades"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pgtest.ConnectAsAdmin(t).Exec(t.Context(), "INSERT INTO tenants (id, name) VALUES ($1, 'System')", systemTenant); err != nil {

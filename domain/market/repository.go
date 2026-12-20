@@ -44,6 +44,8 @@ type Reader interface {
 	// Chain returns the options of one expiry in the last session of the
 	// asset, ordered by strike.
 	Chain(ctx context.Context, ticker string, expiry time.Time) ([]OptionQuote, error)
+	// OptionsOn returns all options of an asset in one session.
+	OptionsOn(ctx context.Context, ticker string, date time.Time) ([]OptionQuote, error)
 	// Option returns the last quote of an option, or ErrOptionNotFound.
 	Option(ctx context.Context, ticker string, expiry time.Time) (OptionQuote, error)
 }

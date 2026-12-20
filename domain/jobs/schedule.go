@@ -12,6 +12,10 @@ const (
 	lastQuote  = 18*time.Hour + 15*time.Minute
 )
 
+// afterPrices is when scenarios start. Sessions that were not imported by then
+// follow on the next day.
+const afterPrices = 30 * time.Minute
+
 // Schedule tells when jobs run, in São Paulo time.
 type Schedule struct {
 	// RatesAt and PricesAt are the time since midnight.
@@ -44,6 +48,7 @@ func (s Schedule) Due(now time.Time) []Slot {
 	}
 	add(Rates, s.RatesAt)
 	add(DailyPrices, s.PricesAt)
+	add(Scenarios, s.PricesAt+afterPrices)
 	if elapsed := now.Sub(midnight); s.QuotesEvery > 0 && elapsed >= firstQuote && elapsed <= lastQuote {
 		add(DelayedQuotes, elapsed.Truncate(s.QuotesEvery)) // missed quotes are worthless
 	}

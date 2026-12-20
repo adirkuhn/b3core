@@ -70,6 +70,30 @@ A platform admin asked to run a job.
 | `job` | string | The name of the job |
 | `reference_date` | string | The day that the job is about, as YYYY-MM-DD |
 
+## `journal.trade.closed`
+
+A user closed a trade.
+
+- Subject: `b3lab.events.journal.trade.closed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `trade_id` | uuid | The trade |
+| `suggestion_id` | uuid | The suggestion that was executed |
+
+## `journal.trade.opened`
+
+A user executed a suggestion.
+
+- Subject: `b3lab.events.journal.trade.opened`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `trade_id` | uuid | The trade |
+| `suggestion_id` | uuid | The suggestion that was executed |
+
 ## `market.daily_prices.imported`
 
 The prices of one session were stored.
@@ -152,6 +176,44 @@ A platform admin removed the value of a setting.
 | Payload field | Type | Description |
 |---|---|---|
 | `key` | string | The setting. Its value is left out on purpose |
+
+## `strategy.scenarios.updated`
+
+Past scenarios were created or settled.
+
+- Subject: `b3lab.events.strategy.scenarios.updated`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `created` | integer | Number of new scenarios |
+| `settled` | integer | Number of scenarios that expired |
+
+## `strategy.suggestion.created`
+
+The engine suggested a position to a user.
+
+- Subject: `b3lab.events.strategy.suggestion.created`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `suggestion_id` | uuid | The suggestion |
+| `underlying` | string | Ticker of the share |
+| `structure` | string | Kind of position, such as bull_call_spread |
+
+## `strategy.suggestion.ignored`
+
+A user decided not to execute a suggestion.
+
+- Subject: `b3lab.events.strategy.suggestion.ignored`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `suggestion_id` | uuid | The suggestion |
+| `underlying` | string | Ticker of the share |
+| `structure` | string | Kind of position, such as bull_call_spread |
 
 ## `tenancy.tenant.created`
 

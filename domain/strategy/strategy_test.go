@@ -1,0 +1,194 @@
+package strategy_test
+
+import (
+	"math"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/strategy"
+)
+
+func option(side strategy.Side, kind strategy.Instrument, strike, price float64) strategy.Leg {
+	return strategy.Leg{Side: side, Instrument: kind, Strike: strike, Price: price}
+}
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func TestPayoff(t *testing.T) {
+	share := strategy.Leg{Side: strategy.Buy, Instrument: strategy.Stock, Price: 40}
+	unlimited := math.Inf(1)
+	for name, tt := range map[string]struct {
+		legs                  strategy.Position
+		cost, maxProfit, loss float64
+		breakevens            []float64
+	}{
+		"bull call spread": {strategy.Position{option("buy", "call", 40, 2), option("sell", "call", 44, 0.5)}, 1.5, 2.5, 1.5, []float64{41.5}},
+		"bull put spread":  {strategy.Position{option("sell", "put", 38, 1), option("buy", "put", 35, 0.3)}, -0.7, 0.7, 2.3, []float64{37.3}},
+		"iron condor": {strategy.Position{option("sell", "put", 38, 1), option("buy", "put", 36, 0.5), option("sell", "call", 42, 1),
+			option("buy", "call", 44, 0.5)}, -1, 1, 1, []float64{37, 43}},
+		"covered call": {strategy.Position{share, option("sell", "call", 42, 1)}, 39, 3, 39, []float64{39}},
+		"collar":       {strategy.Position{share, option("buy", "put", 38, 1), option("sell", "call", 43, 1)}, 40, 3, 2, []float64{40}},
+		"straddle":     {strategy.Position{option("buy", "call", 40, 2), option("buy", "put", 40, 1.5)}, 3.5, unlimited, 3.5, []float64{36.5, 43.5}},
+		"naked call":   {strategy.Position{option("sell", "call", 40, 2)}, -2, 2, unlimited, []float64{42}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			profit, limited := tt.legs.MaxProfit()
+			if limited == math.IsInf(tt.maxProfit, 1) || limited && !near(profit, tt.maxProfit) {
+				t.Errorf("max profit = %v, %v, want %v", profit, limited, tt.maxProfit)
+			}
+			loss, limited := tt.legs.MaxLoss()
+			if limited == math.IsInf(tt.loss, 1) || limited && !near(loss, tt.loss) {
+				t.Errorf("max loss = %v, %v, want %v", loss, limited, tt.loss)
+			}
+			if !near(tt.legs.Cost(), tt.cost) || !slices.EqualFunc(tt.legs.Breakevens(), tt.breakevens, near) {
+				t.Errorf("cost = %v, break-evens = %v", tt.legs.Cost(), tt.legs.Breakevens())
+			}
+		})
+	}
+}
+
+func TestProbabilityOfProfit(t *testing.T) {
+	prices := pricing.Distribution{Spot: 40, Years: 21.0 / 252, Rate: 0.13, Volatility: 0.3}
+	above := prices.ProbabilityAbove
+	straddle := strategy.Position{option("buy", "call", 40, 2), option("buy", "put", 40, 1.5)}
+	condor := strategy.Position{option("sell", "put", 38, 1), option("buy", "put", 36, 0.5), option("sell", "call", 42, 1), option("buy", "call", 44, 0.5)}
+	spread := strategy.Position{option("buy", "call", 40, 2), option("sell", "call", 44, 0.5)}
+	for name, tt := range map[string]struct {
+		legs strategy.Position
+		want float64
+	}{
+		"above one price": {spread, above(41.5)},
+		"outside two":     {straddle, 1 - above(36.5) + above(43.5)},
+		"between two":     {condor, above(37) - above(43)},
+		"certain loss":    {strategy.Position{option("buy", "call", 40, 1), option("sell", "call", 44, -4)}, 0},
+		"certain profit":  {strategy.Position{option("buy", "call", 40, 1), option("sell", "call", 44, 2)}, 1},
+	} {
+		if got := tt.legs.ProbabilityOfProfit(prices); !near(got, tt.want) {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
+var (
+	friday = calendar.Date(2026, 12, 18)
+)
+
+// situation has a chain with strikes from 30 to 50, priced at 30% volatility.
+func situation(regime chart.Regime, rank float64) strategy.Situation {
+	s := strategy.Situation{Spot: 40, Volatility: 0.3, Selic: 0.1365, Calendar: calendar.ContextOf(friday),
+		Rank:  &pricing.VolatilityRank{Value: rank, Sessions: 252},
+		Chart: chart.Analysis{Regime: regime, Score: 0.75, Support: 39, Resistance: 43, Indicators: chart.Indicators{ATR: new(0.8)}}}
+	for _, expiry := range []int{15, 22} {
+		e := calendar.Date(2027, 1, expiry)
+		years := float64(calendar.SessionsBetween(friday, e)) / 252
+		for strike := 30.0; strike <= 50; strike++ {
+			for _, kind := range []pricing.Kind{pricing.Call, pricing.Put} {
+				model := pricing.Option{Kind: kind, Spot: 40, Strike: strike, Years: years, Rate: pricing.ContinuousRate(0.1365)}
+				s.Options = append(s.Options, market.OptionQuote{Ticker: "ABCDX", Underlying: "ABCD4", Date: friday, Expiry: e, Kind: kind,
+					Strike: strike, Close: model.Price(0.3), Trades: 10, Valuation: &market.Valuation{Volatility: 0.3, Greeks: model.Greeks(0.3)}})
+			}
+		}
+	}
+	return s
+}
+
+func structures(ideas []strategy.Idea) (names []strategy.Structure) {
+	for _, i := range ideas {
+		names = append(names, i.Structure)
+	}
+	return names
+}
+
+func TestSuggestFollowsRegimeAndRank(t *testing.T) {
+	for _, tt := range []struct {
+		regime chart.Regime
+		rank   float64
+		want   []strategy.Structure
+	}{
+		{chart.Uptrend, 0.1, []strategy.Structure{strategy.BullCallSpread}},
+		{chart.BullishReversal, 0.5, []strategy.Structure{strategy.BullCallSpread, strategy.CoveredCall}},
+		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall}},
+		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.Collar}},
+		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar}},
+		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall}},
+		{chart.Range, 0.1, nil}, // the Copom meets after the expiry
+	} {
+		ideas := strategy.Suggest(situation(tt.regime, tt.rank))
+		if !slices.Equal(structures(ideas), tt.want) {
+			t.Errorf("%s at %v: %v, want %v", tt.regime, tt.rank, structures(ideas), tt.want)
+		}
+		for _, idea := range ideas {
+			loss, limited := idea.Legs.MaxLoss()
+			if !limited || loss <= 0 || idea.ProbChart != 0.75 || idea.ProbTheoretical <= 0 || idea.ProbTheoretical >= 1 {
+				t.Errorf("%s: loss = %v, idea = %+v", idea.Structure, loss, idea)
+			}
+			if !idea.Expiry.Equal(calendar.Date(2027, 1, 22)) {
+				t.Errorf("expiry = %s, want the one closest to 21 sessions", idea.Expiry)
+			}
+		}
+	}
+}
+
+func TestStraddleBeforeCopom(t *testing.T) {
+	s := situation(chart.Range, 0.1)
+	s.Calendar.SessionsToCopom = 10
+	ideas := strategy.Suggest(s)
+	if len(ideas) != 1 || ideas[0].Structure != strategy.LongStraddle || ideas[0].Legs[0].Strike != ideas[0].Legs[1].Strike ||
+		*ideas[0].Levels.TargetUpper <= 40 || ideas[0].Levels.StopLower != nil {
+		t.Errorf("ideas = %+v", ideas)
+	}
+}
+
+func TestLevels(t *testing.T) {
+	up := strategy.Suggest(situation(chart.Uptrend, 0.1))[0].Levels
+	if up.Entry != 40 || !near(*up.StopLower, 39) || !near(*up.TargetUpper, 42) || up.StopUpper != nil || up.TargetLower != nil {
+		t.Errorf("support is closer than two ATR: %+v", up)
+	}
+	down := strategy.Suggest(situation(chart.Downtrend, 0.1))[0].Levels
+	if !near(*down.StopUpper, 41.6) || !near(*down.TargetLower, 36.8) || down.StopLower != nil {
+		t.Errorf("two ATR are closer than the resistance: %+v", down)
+	}
+	condor := strategy.Suggest(situation(chart.Range, 0.9))[0].Levels
+	if !(*condor.StopLower < *condor.TargetLower && *condor.TargetLower < 40 && 40 < *condor.TargetUpper && *condor.TargetUpper < *condor.StopUpper) {
+		t.Errorf("condor: %+v", condor)
+	}
+}
+
+func TestSuggestNeedsUsableOptions(t *testing.T) {
+	for name, change := range map[string]func(*market.OptionQuote){
+		"few trades": func(o *market.OptionQuote) { o.Trades = 4 },
+		"no value":   func(o *market.OptionQuote) { o.Valuation = nil },
+		"too near":   func(o *market.OptionQuote) { o.Expiry = calendar.Date(2026, 12, 23) },
+		"same price": func(o *market.OptionQuote) { o.Close = 1 }, // a spread for nothing
+	} {
+		s := situation(chart.Uptrend, 0.1)
+		for i := range s.Options {
+			change(&s.Options[i])
+		}
+		if ideas := strategy.Suggest(s); len(ideas) != 0 {
+			t.Errorf("%s: %+v", name, ideas)
+		}
+	}
+}
+
+func TestBracketAndSeason(t *testing.T) {
+	for rank, want := range map[float64]strategy.Bracket{0: "low", 0.34: "middle", 0.67: "high", 1: "high"} {
+		if got := strategy.BracketOf(&pricing.VolatilityRank{Value: rank}); got != want {
+			t.Errorf("%v: %s, want %s", rank, got, want)
+		}
+	}
+	if strategy.BracketOf(nil) != strategy.Unknown {
+		t.Error("no rank has no bracket")
+	}
+	for date, want := range map[[3]int]strategy.Season{{2026, 12, 18}: "year_end", {2027, 2, 5}: "carnival", {2027, 3, 12}: "copom_week",
+		{2027, 5, 18}: "expiry_week", {2027, 5, 4}: "ordinary"} {
+		if got := strategy.SeasonOf(calendar.ContextOf(calendar.Date(date[0], time.Month(date[1]), date[2]))); got != want {
+			t.Errorf("%v: %s, want %s", date, got, want)
+		}
+	}
+}

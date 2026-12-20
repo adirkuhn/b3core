@@ -45,7 +45,7 @@ func asSystem(t *testing.T, role string) func(func(context.Context) error) {
 
 func resetMarket(t *testing.T) {
 	t.Helper()
-	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, option_quotes, risk_free_rates, delayed_quotes, job_runs")
+	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, option_quotes, risk_free_rates, delayed_quotes, job_runs, strategy_scenarios, suggestions, trades")
 }
 
 var (

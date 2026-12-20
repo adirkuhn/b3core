@@ -12,8 +12,8 @@ import (
 	"github.com/adirkuhn/b3core/domain/settings"
 )
 
-// analysedBars covers the longest average and the window of the IV Rank.
-const analysedBars = 300
+// AnalysedBars covers the longest average and the window of the IV Rank.
+const AnalysedBars = 300
 
 // Analysis is everything the engine says about an asset after a session.
 type Analysis struct {
@@ -47,7 +47,7 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 	var bars []market.AssetBar
 	var values map[string]string
 	err := uc.transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
-		if bars, err = uc.reader.Bars(ctx, ticker, date, analysedBars); err != nil {
+		if bars, err = uc.reader.Bars(ctx, ticker, date, AnalysedBars); err != nil {
 			return err
 		}
 		values, err = uc.settings.All(ctx)

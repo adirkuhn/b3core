@@ -1,0 +1,196 @@
+// Package strategy suggests option structures and measures their risk.
+package strategy
+
+import (
+	"math"
+	"slices"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/pricing"
+)
+
+// Side tells whether a leg is bought or sold.
+type Side string
+
+// The sides.
+const (
+	Buy  Side = "buy"
+	Sell Side = "sell"
+)
+
+// Instrument is what a leg consists of.
+type Instrument string
+
+// The instruments.
+const (
+	Stock Instrument = "stock"
+	Call  Instrument = "call"
+	Put   Instrument = "put"
+)
+
+// Leg is one unit of a share or an option.
+type Leg struct {
+	Side       Side
+	Instrument Instrument
+	Ticker     string
+	// Strike is zero for a share.
+	Strike float64
+	Price  float64
+}
+
+func (l Leg) sign() float64 {
+	if l.Side == Sell {
+		return -1
+	}
+	return 1
+}
+
+// valueAt returns what one bought unit is worth at expiry.
+func (l Leg) valueAt(spot float64) float64 {
+	switch l.Instrument {
+	case Call:
+		return math.Max(spot-l.Strike, 0)
+	case Put:
+		return math.Max(l.Strike-spot, 0)
+	default:
+		return spot
+	}
+}
+
+// Position is a set of legs that expire on the same day.
+type Position []Leg
+
+// Cost is the net price of a unit. It is negative when money is received.
+func (p Position) Cost() float64 {
+	var cost float64
+	for _, l := range p {
+		cost += l.sign() * l.Price
+	}
+	return cost
+}
+
+// ProfitAt returns the profit at expiry for a price of the share.
+func (p Position) ProfitAt(spot float64) float64 {
+	profit := -p.Cost()
+	for _, l := range p {
+		profit += l.sign() * l.valueAt(spot)
+	}
+	return profit
+}
+
+// slopeAbove is how much the profit grows per unit above the last strike.
+func (p Position) slopeAbove() float64 {
+	var slope float64
+	for _, l := range p {
+		if l.Instrument != Put {
+			slope += l.sign()
+		}
+	}
+	return slope
+}
+
+// corners are the prices between which the profit is a straight line.
+func (p Position) corners() []float64 {
+	corners := []float64{0}
+	for _, l := range p {
+		if l.Instrument != Stock {
+			corners = append(corners, l.Strike)
+		}
+	}
+	slices.Sort(corners)
+	return slices.Compact(corners)
+}
+
+// MaxProfit returns false when the profit has no limit.
+func (p Position) MaxProfit() (float64, bool) {
+	best := math.Inf(-1)
+	for _, corner := range p.corners() {
+		best = math.Max(best, p.ProfitAt(corner))
+	}
+	return best, p.slopeAbove() <= 0
+}
+
+// MaxLoss returns the loss as a positive number, or false when it has no limit.
+func (p Position) MaxLoss() (float64, bool) {
+	worst := math.Inf(1)
+	for _, corner := range p.corners() {
+		worst = math.Min(worst, p.ProfitAt(corner))
+	}
+	return -worst, p.slopeAbove() >= 0
+}
+
+// Breakevens returns the prices at which the result changes sign.
+func (p Position) Breakevens() []float64 {
+	var found []float64
+	corners := p.corners()
+	for i, low := range corners {
+		from := p.ProfitAt(low)
+		slope := p.slopeAbove()
+		high := math.Inf(1)
+		if i+1 < len(corners) {
+			high = corners[i+1]
+			slope = (p.ProfitAt(high) - from) / (high - low)
+		}
+		if slope == 0 {
+			continue
+		}
+		if at := low - from/slope; at > low && at <= high {
+			found = append(found, at)
+		}
+	}
+	return found
+}
+
+// ProbabilityOfProfit returns the chance of any profit at expiry.
+func (p Position) ProbabilityOfProfit(prices pricing.Distribution) float64 {
+	var probability float64
+	low, above := 0.0, 1.0
+	for _, high := range append(p.Breakevens(), math.Inf(1)) {
+		next := 0.0
+		middle := low + 1 // any price above the last break-even
+		if !math.IsInf(high, 1) {
+			next = prices.ProbabilityAbove(high)
+			middle = (low + high) / 2
+		}
+		if p.ProfitAt(middle) > 0 {
+			probability += above - next
+		}
+		low, above = high, next
+	}
+	return probability
+}
+
+// Structure is the name of a kind of position.
+type Structure string
+
+// The structures.
+const (
+	BullCallSpread Structure = "bull_call_spread"
+	BullPutSpread  Structure = "bull_put_spread"
+	BearPutSpread  Structure = "bear_put_spread"
+	BearCallSpread Structure = "bear_call_spread"
+	IronCondor     Structure = "iron_condor"
+	CoveredCall    Structure = "covered_call"
+	Collar         Structure = "collar"
+	LongStraddle   Structure = "long_straddle"
+)
+
+// Levels are prices of the share that matter for managing a position.
+type Levels struct {
+	Entry       float64
+	StopLower   *float64
+	StopUpper   *float64
+	TargetLower *float64
+	TargetUpper *float64
+}
+
+// Idea is a position that fits the situation of an asset.
+type Idea struct {
+	Structure Structure
+	Expiry    time.Time
+	Legs      Position
+	Levels    Levels
+	// ProbChart and ProbTheoretical are independent of each other.
+	ProbChart       float64
+	ProbTheoretical float64
+}

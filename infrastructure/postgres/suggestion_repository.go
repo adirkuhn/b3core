@@ -1,0 +1,198 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/strategy"
+	"github.com/adirkuhn/b3core/internal/txctx"
+)
+
+// SuggestionRepository implements strategy.Suggestions.
+type SuggestionRepository struct{}
+
+var _ strategy.Suggestions = SuggestionRepository{}
+
+type suggestionRow struct {
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	Underlying      string
+	Date            time.Time
+	Structure       string
+	Regime          string
+	IvBracket       string
+	Season          string
+	Expiry          time.Time
+	Legs            []byte
+	Levels          []byte
+	ProbChart       float64
+	ProbTheoretical float64
+	HistoryWins     *int
+	HistoryCases    *int
+	HistoryScope    *string
+	Status          string
+	CreatedAt       time.Time
+}
+
+func (r suggestionRow) toDomain() (strategy.Suggestion, error) {
+	legs, err := parseLegs(r.Legs)
+	if err != nil {
+		return strategy.Suggestion{}, err
+	}
+	var levels levelsRow
+	if err := json.Unmarshal(r.Levels, &levels); err != nil {
+		return strategy.Suggestion{}, fmt.Errorf("decode levels: %w", err)
+	}
+	s := strategy.Suggestion{
+		ID: r.ID, UserID: r.UserID, Date: r.Date, Status: strategy.Status(r.Status), CreatedAt: r.CreatedAt,
+		Key: strategy.Key{Underlying: r.Underlying, Structure: strategy.Structure(r.Structure), Regime: chart.Regime(r.Regime),
+			Bracket: strategy.Bracket(r.IvBracket), Season: strategy.Season(r.Season)},
+		Idea: strategy.Idea{Structure: strategy.Structure(r.Structure), Expiry: r.Expiry, Legs: legs, Levels: strategy.Levels(levels),
+			ProbChart: r.ProbChart, ProbTheoretical: r.ProbTheoretical},
+	}
+	if r.HistoryCases != nil {
+		s.History = &strategy.History{Wins: *r.HistoryWins, Cases: *r.HistoryCases, Scope: strategy.Scope(*r.HistoryScope)}
+	}
+	return s, nil
+}
+
+func toSuggestions(rows []suggestionRow) ([]strategy.Suggestion, error) {
+	found := make([]strategy.Suggestion, len(rows))
+	for i, r := range rows {
+		s, err := r.toDomain()
+		if err != nil {
+			return nil, err
+		}
+		found[i] = s
+	}
+	return found, nil
+}
+
+// Add implements strategy.Suggestions.
+func (SuggestionRepository) Add(ctx context.Context, tenantID uuid.UUID, s strategy.Suggestion) (bool, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	legs, err := json.Marshal(legRows(s.Legs))
+	if err != nil {
+		return false, err
+	}
+	levels, err := json.Marshal(levelsRow(s.Levels))
+	if err != nil {
+		return false, err
+	}
+	var wins, cases *int
+	var scope *string
+	if h := s.History; h != nil {
+		wins, cases, scope = &h.Wins, &h.Cases, new(string(h.Scope))
+	}
+	added := tx.Exec(`INSERT INTO suggestions (id, tenant_id, user_id, underlying, date, structure, regime, iv_bracket, season, expiry,
+			legs, levels, prob_chart, prob_theoretical, history_wins, history_cases, history_scope, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (user_id, underlying, date, structure) DO NOTHING`,
+		s.ID, tenantID, s.UserID, s.Underlying, s.Date, s.Key.Structure, s.Regime, s.Bracket, s.Season, s.Expiry,
+		string(legs), string(levels), s.ProbChart, s.ProbTheoretical, wins, cases, scope, s.CreatedAt)
+	if added.Error != nil {
+		return false, fmt.Errorf("add suggestion: %w", added.Error)
+	}
+	return added.RowsAffected == 1, nil
+}
+
+// OfDay implements strategy.Suggestions.
+func (SuggestionRepository) OfDay(ctx context.Context, userID uuid.UUID, underlying string, date time.Time) ([]strategy.Suggestion, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []suggestionRow
+	err = tx.Raw("SELECT * FROM suggestions WHERE user_id = ? AND underlying = ? AND date = ? ORDER BY id", userID, underlying, date).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return toSuggestions(rows)
+}
+
+// List implements strategy.Suggestions.
+func (SuggestionRepository) List(ctx context.Context, userID uuid.UUID, f strategy.Filter) ([]strategy.Suggestion, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query := tx.Table("suggestions").Where("user_id = ?", userID).Order("id DESC").Limit(f.Limit)
+	if f.Status != "" {
+		query = query.Where("status = ?", f.Status)
+	}
+	if f.Before.Valid {
+		query = query.Where("id < ?", f.Before.UUID)
+	}
+	var rows []suggestionRow
+	if err := query.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return toSuggestions(rows)
+}
+
+// Find implements strategy.Suggestions.
+func (SuggestionRepository) Find(ctx context.Context, userID, id uuid.UUID) (strategy.Suggestion, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return strategy.Suggestion{}, err
+	}
+	var row suggestionRow
+	found := tx.Raw("SELECT * FROM suggestions WHERE user_id = ? AND id = ?", userID, id).Scan(&row)
+	if found.Error != nil {
+		return strategy.Suggestion{}, found.Error
+	}
+	if found.RowsAffected == 0 {
+		return strategy.Suggestion{}, strategy.ErrNotFound
+	}
+	return row.toDomain()
+}
+
+// Decide implements strategy.Suggestions.
+func (SuggestionRepository) Decide(ctx context.Context, userID, id uuid.UUID, status strategy.Status) error {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	changed := tx.Exec("UPDATE suggestions SET status = ? WHERE user_id = ? AND id = ? AND status = 'open'", status, userID, id)
+	if changed.Error == nil && changed.RowsAffected == 0 {
+		return strategy.ErrNotOpen
+	}
+	return changed.Error
+}
+
+// Histories implements strategy.Suggestions.
+func (SuggestionRepository) Histories(ctx context.Context, userID uuid.UUID, key strategy.Key) ([]strategy.History, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row struct{ SameWins, Same, SeasonWins, Season, AssetWins, Asset int }
+	err = tx.Raw(`WITH cases AS (
+			SELECT underlying = @underlying AS same_asset, season = @season AS same_season, profit > 0 AS won FROM strategy_scenarios
+			WHERE structure = @structure AND regime = @regime AND iv_bracket = @bracket AND profit IS NOT NULL
+			UNION ALL
+			SELECT s.underlying = @underlying, s.season = @season, t.exit_price > t.entry_price
+			FROM trades t JOIN suggestions s ON s.id = t.suggestion_id
+			WHERE t.user_id = @user AND t.closed_on IS NOT NULL AND s.structure = @structure AND s.regime = @regime AND s.iv_bracket = @bracket)
+		SELECT count(*) FILTER (WHERE same_asset AND same_season AND won) AS same_wins, count(*) FILTER (WHERE same_asset AND same_season) AS same,
+			count(*) FILTER (WHERE same_asset AND won) AS season_wins, count(*) FILTER (WHERE same_asset) AS season,
+			count(*) FILTER (WHERE won) AS asset_wins, count(*) AS asset
+		FROM cases`, map[string]any{"underlying": key.Underlying, "season": key.Season, "structure": key.Structure,
+		"regime": key.Regime, "bracket": key.Bracket, "user": userID}).Scan(&row).Error
+	if err != nil {
+		return nil, fmt.Errorf("count cases: %w", err)
+	}
+	return []strategy.History{
+		{Wins: row.SameWins, Cases: row.Same, Scope: strategy.SameSituation},
+		{Wins: row.SeasonWins, Cases: row.Season, Scope: strategy.AnySeason},
+		{Wins: row.AssetWins, Cases: row.Asset, Scope: strategy.AnyAsset},
+	}, nil
+}

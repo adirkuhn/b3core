@@ -1,0 +1,220 @@
+package postgres_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	appjournal "github.com/adirkuhn/b3core/application/journal"
+	appmarket "github.com/adirkuhn/b3core/application/market"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/journal"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/strategy"
+	"github.com/adirkuhn/b3core/infrastructure/postgres"
+	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
+	"github.com/adirkuhn/b3core/internal/eventrecord"
+)
+
+func (u seededUser) identity() identity.Identity {
+	return identity.Identity{UserID: uuid.MustParse(u.id), TenantID: uuid.MustParse(u.tenant)}
+}
+
+type fixedClock struct{ time.Time }
+
+func (c fixedClock) Now() time.Time { return c.Time }
+
+// fillMarket stores a steady uptrend with a full chain on every session.
+func fillMarket(t *testing.T, sessions int) (dates []time.Time) {
+	t.Helper()
+	resetMarket(t)
+	exec(t, pgtest.ConnectAsAdmin(t), "DELETE FROM system_configs")
+	for d := calendar.Date(2026, 5, 4); len(dates) < sessions; d = calendar.NextSession(d) {
+		dates = append(dates, d)
+	}
+	write := asSystem(t, pgtest.IngestRole)
+	write(func(ctx context.Context) error {
+		var r postgres.MarketRepository
+		if err := r.SaveRates(ctx, []market.Rate{{Date: dates[0], Selic: 0.1365}}); err != nil {
+			return err
+		}
+		for i, date := range dates {
+			close := 40 + float64(i)*0.1
+			day := market.Day{Date: date, Assets: []market.AssetBar{{Asset: market.Asset{Ticker: "ABCD4", ISIN: "X", Kind: market.Stock},
+				Bar: chart.Bar{Open: close, High: close + 0.2, Low: close - 0.2, Close: close}}}}
+			expiry := calendar.NextExpiry(date.AddDate(0, 0, 25))
+			years := float64(calendar.SessionsBetween(date, expiry)) / 252
+			for strike := 30.0; strike <= 60; strike++ {
+				for prefix, kind := range map[string]pricing.Kind{"ABCDC": pricing.Call, "ABCDP": pricing.Put} {
+					model := pricing.Option{Kind: kind, Spot: close, Strike: strike, Years: years, Rate: pricing.ContinuousRate(0.1365)}
+					if price := model.Price(0.3); price > 0.01 {
+						day.Options = append(day.Options, market.OptionQuote{Ticker: prefix + time.Duration(strike).String()[:2] + "0", UnderlyingISIN: "X",
+							Expiry: expiry, Date: date, Kind: kind, Style: market.European, Strike: strike, Close: price, Trades: 9})
+					}
+				}
+			}
+			day.Value(0.1365)
+			if err := errors.Join(r.SaveDay(ctx, day), r.SaveRates(ctx, []market.Rate{{Date: date, Selic: 0.1365}})); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return dates
+}
+
+func TestFromScenariosToJournal(t *testing.T) {
+	dates := fillMarket(t, 120)
+	today := dates[len(dates)-1]
+	clock := fixedClock{today.Add(20 * time.Hour)}
+	var (
+		prices      postgres.MarketRepository
+		scenarios   postgres.ScenarioRepository
+		suggestions postgres.SuggestionRepository
+		trades      postgres.TradeRepository
+		recorder    eventrecord.Recorder
+		plain       = postgres.NewSettingsRepository(nil)
+		ingest      = postgres.NewTransactor(openAs(t, pgtest.IngestRole))
+		app         = postgres.NewTransactor(openAs(t, pgtest.AppRole))
+		system      = events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
+	)
+	update := appstrategy.NewUpdateScenarios(ingest, prices, scenarios, plain, recorder, clock)
+	n, err := update.Execute(t.Context(), appmarket.ImportInput{Date: today, Origin: system})
+	if err != nil || n < 61 {
+		t.Fatalf("created and settled %d, %v", n, err)
+	}
+	if n, err := update.Execute(t.Context(), appmarket.ImportInput{Date: today, Origin: system}); n != 0 || err != nil {
+		t.Errorf("again: %d, %v", n, err)
+	}
+	var created, won, settled int
+	if err := pgtest.ConnectAsAdmin(t).QueryRow(t.Context(), `SELECT count(*), count(*) FILTER (WHERE profit > 0), count(*) FILTER (WHERE settled)
+		FROM strategy_scenarios WHERE structure LIKE 'bull%'`).Scan(&created, &won, &settled); err != nil {
+		t.Fatal(err)
+	}
+	if created != 61 || settled < strategy.MinCases || won != settled {
+		t.Errorf("a bull spread in a steady uptrend wins: created %d, won %d of %d", created, won, settled)
+	}
+
+	ana, rui := seedUser(t), seedUser(t)
+	analyse := appmarket.NewAnalyseAsset(app, prices, plain)
+	suggest := appstrategy.NewSuggest(app, analyse, prices, suggestions, recorder, clock)
+	origin := events.Origin{ActorURI: identity.URI(ana.identity().UserID), CorrelationID: uuid.New()}
+	found, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin})
+	if err != nil || len(found) == 0 {
+		t.Fatalf("suggestions = %+v, %v", found, err)
+	}
+	first := found[0]
+	if first.Regime != chart.Uptrend || len(first.Legs) != 2 || first.Levels.StopLower == nil || first.History == nil || first.History.Rate() != 1 ||
+		!first.Date.Equal(today) || first.ProbTheoretical <= 0 {
+		t.Errorf("first = %+v, history = %+v", first, first.History)
+	}
+	again, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin})
+	if err != nil || !reflect.DeepEqual(again, found) {
+		t.Errorf("a second request returns the same: %+v, %v", again, err)
+	}
+
+	browse := appstrategy.NewBrowse(app, suggestions)
+	store := appjournal.Store{Transactor: app, Suggestions: suggestions, Trades: trades, Recorder: recorder, Clock: clock}
+	open, closeTrade, diary := appjournal.NewOpenTrade(store), appjournal.NewCloseTrade(store), appjournal.NewBrowse(app, trades)
+	entry := journal.Entry{Quantity: 100, Price: 1.5, Day: today, Notes: "it's a ? test"}
+
+	// Nobody else sees or changes it, not even a colleague of the same tenant.
+	colleague := ana.identity()
+	colleague.UserID = uuid.New()
+	for name, other := range map[string]identity.Identity{"other tenant": rui.identity(), "colleague": colleague} {
+		if _, err := browse.Find(t.Context(), other, first.ID); !errors.Is(err, strategy.ErrNotFound) {
+			t.Errorf("%s reads it: %v", name, err)
+		}
+		if _, err := open.Execute(t.Context(), appjournal.OpenTradeInput{User: other, SuggestionID: first.ID, Entry: entry, Origin: origin}); !errors.Is(err, strategy.ErrNotFound) {
+			t.Errorf("%s executes it: %v", name, err)
+		}
+		if err := appstrategy.NewIgnore(app, suggestions, recorder, clock).Execute(t.Context(), other, first.ID, origin); !errors.Is(err, strategy.ErrNotFound) {
+			t.Errorf("%s ignores it: %v", name, err)
+		}
+	}
+
+	trade, err := open.Execute(t.Context(), appjournal.OpenTradeInput{User: ana.identity(), SuggestionID: first.ID, Entry: entry, Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := open.Execute(t.Context(), appjournal.OpenTradeInput{User: ana.identity(), SuggestionID: first.ID, Entry: entry, Origin: origin}); !errors.Is(err, strategy.ErrNotOpen) {
+		t.Errorf("executed twice: %v", err)
+	}
+	if _, err := diary.Find(t.Context(), rui.identity(), trade.ID); !errors.Is(err, journal.ErrNotFound) {
+		t.Errorf("other tenant reads the trade: %v", err)
+	}
+	stored, err := diary.Find(t.Context(), ana.identity(), trade.ID)
+	if err != nil || stored.Notes != entry.Notes || stored.Underlying != "ABCD4" || stored.Structure != first.Key.Structure || stored.Exit != nil || !stored.OpenedOn.Equal(today) {
+		t.Errorf("stored = %+v, %v", stored, err)
+	}
+	exit := journal.Exit{Price: 2, Day: today, Reason: journal.Target}
+	if _, err := closeTrade.Execute(t.Context(), appjournal.CloseTradeInput{User: colleague, TradeID: trade.ID, Exit: exit, Origin: origin}); !errors.Is(err, journal.ErrNotFound) {
+		t.Errorf("colleague closes the trade: %v", err)
+	}
+	if _, err := closeTrade.Execute(t.Context(), appjournal.CloseTradeInput{User: ana.identity(), TradeID: trade.ID, Exit: exit, Origin: origin}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closeTrade.Execute(t.Context(), appjournal.CloseTradeInput{User: ana.identity(), TradeID: trade.ID, Exit: exit, Origin: origin}); !errors.Is(err, journal.ErrClosed) {
+		t.Errorf("closed twice: %v", err)
+	}
+	for _, tt := range []struct {
+		closed *bool
+		want   int
+	}{{nil, 1}, {new(true), 1}, {new(false), 0}} {
+		if got, err := diary.List(t.Context(), ana.identity(), journal.Filter{Closed: tt.closed, Limit: 9}); err != nil || len(got) != tt.want {
+			t.Errorf("closed %v: %d trades, %v", tt.closed, len(got), err)
+		}
+	}
+	summary, err := diary.Summary(t.Context(), ana.identity())
+	want := journal.Summary{Executed: 1, Results: []journal.Result{{Structure: first.Key.Structure, Trades: 1, Wins: 1, Profit: 50}}}
+	if err != nil || !reflect.DeepEqual(summary, want) {
+		t.Errorf("summary = %+v, %v", summary, err)
+	}
+
+	// The closed trade of the user now counts, and only for this user.
+	count := func(user identity.Identity) (cases int) {
+		if err := app.WithTenant(t.Context(), user.TenantID, func(ctx context.Context) error {
+			histories, err := suggestions.Histories(ctx, user.UserID, first.Key)
+			cases = histories[2].Cases
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return cases
+	}
+	if a, r := count(ana.identity()), count(rui.identity()); a != r+1 || r < strategy.MinCases {
+		t.Errorf("cases of Ana = %d, of Rui = %d", a, r)
+	}
+	open1, err := browse.List(t.Context(), ana.identity(), strategy.Filter{Status: strategy.Open, Limit: 9})
+	all, err2 := browse.List(t.Context(), ana.identity(), strategy.Filter{Limit: 9})
+	if err != nil || err2 != nil || len(all) != len(found) || len(open1) != len(found)-1 {
+		t.Errorf("open %d of %d, %v, %v", len(open1), len(all), err, err2)
+	}
+}
+
+func TestSplitMakesScenarioUnknown(t *testing.T) {
+	dates := fillMarket(t, 85)
+	owner := pgtest.ConnectAsAdmin(t)
+	exec(t, owner, "UPDATE daily_bars SET open = open / 2, high = high / 2, low = low / 2, close = close / 2, distribution = 1 WHERE date >= $1", dates[70])
+	update := appstrategy.NewUpdateScenarios(postgres.NewTransactor(openAs(t, pgtest.IngestRole)), postgres.MarketRepository{}, postgres.ScenarioRepository{},
+		postgres.NewSettingsRepository(nil), eventrecord.Recorder{}, fixedClock{dates[84]})
+	if _, err := update.Execute(t.Context(), appmarket.ImportInput{Date: dates[84], Origin: events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}}); err != nil {
+		t.Fatal(err)
+	}
+	var settled, known int
+	if err := owner.QueryRow(t.Context(), "SELECT count(*) FILTER (WHERE settled), count(profit) FROM strategy_scenarios WHERE date < $1 AND expiry >= $1", dates[70]).Scan(&settled, &known); err != nil {
+		t.Fatal(err)
+	}
+	if known != 0 {
+		t.Errorf("%d of %d settled scenarios have a profit across the split", known, settled)
+	}
+}

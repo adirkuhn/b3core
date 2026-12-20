@@ -18,7 +18,7 @@ const unprotectedTables = `
 	FROM pg_class c
 	WHERE c.relnamespace = 'public'::regnamespace
 	  AND c.relkind IN ('r', 'p')
-	  AND c.relname <> ALL (ARRAY['goose_db_version', 'assets', 'daily_bars', 'option_quotes', 'risk_free_rates', 'delayed_quotes', 'job_runs'])
+	  AND c.relname <> ALL (ARRAY['goose_db_version', 'assets', 'daily_bars', 'option_quotes', 'risk_free_rates', 'delayed_quotes', 'job_runs', 'strategy_scenarios'])
 	  AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
 	      SELECT 1 FROM pg_policy p
 	      WHERE p.polrelid = c.oid AND 'b3core_app'::regrole = ANY (p.polroles)))
