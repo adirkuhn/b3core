@@ -15,6 +15,8 @@ tags:
     description: Login and logout
   - name: setup
     description: First run of the platform, served by the admin process
+  - name: market
+    description: End-of-day prices, options and analysis. Source of the prices is B3
   - name: admin
     description: For platform admins, served by the admin process
 security: []
@@ -169,6 +171,198 @@ paths:
                 $ref: "#/components/schemas/SetUpResult"
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets:
+    get:
+      tags: [market]
+      operationId: listAssets
+      summary: Search equities, ordered by ticker
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Search"
+        - $ref: "#/components/parameters/AssetKindFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}:
+    get:
+      tags: [market]
+      operationId: getAsset
+      summary: Show an equity with its last session and delayed quote
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+      responses:
+        "200":
+          description: The equity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}/bars:
+    get:
+      tags: [market]
+      operationId: listBars
+      summary: List daily bars, oldest first. Prices are not adjusted for corporate actions
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+        - $ref: "#/components/parameters/ToDate"
+        - $ref: "#/components/parameters/BarLimit"
+      responses:
+        "200":
+          description: The bars
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BarList" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}/analysis:
+    get:
+      tags: [market]
+      operationId: analyseAsset
+      summary: Analyse the chart, volatility and calendar after a session
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+        - $ref: "#/components/parameters/ToDate"
+      responses:
+        "200":
+          description: The analysis
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Analysis" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}/options:
+    get:
+      tags: [market]
+      operationId: getOptionChain
+      summary: List the options of one expiry with their Greeks
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+        - $ref: "#/components/parameters/Expiry"
+      responses:
+        "200":
+          description: The chain of the last session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OptionChain" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/options/{ticker}:
+    get:
+      tags: [market]
+      operationId: getOption
+      summary: Show the last quote of an option
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+        - $ref: "#/components/parameters/RequiredExpiry"
+      responses:
+        "200":
+          description: The option
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OptionQuote" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/calendar/{date}:
+    get:
+      tags: [market]
+      operationId: getCalendarDay
+      summary: Describe a day in the trading calendar
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Date"
+      responses:
+        "200":
+          description: The day
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CalendarDay" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/jobs:
+    get:
+      tags: [admin]
+      operationId: listJobs
+      summary: List the jobs with their last run
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: All jobs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/jobs/{job}/runs:
+    get:
+      tags: [admin]
+      operationId: listJobRuns
+      summary: List the runs of a job, newest first
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Job"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobRunPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [admin]
+      operationId: requestJobRun
+      summary: Run a job out of schedule
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Job"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JobRunRequest" }
+      responses:
+        "202":
+          description: The run is queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobRunRequested" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/admin/settings:
     get:
@@ -351,6 +545,50 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    Search:
+      name: search
+      in: query
+      description: Start of the ticker or a part of the name
+      schema: { type: string, maxLength: 50 }
+    AssetKindFilter:
+      name: kind
+      in: query
+      schema: { $ref: "#/components/schemas/AssetKind" }
+    Ticker:
+      name: ticker
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Ticker" }
+    ToDate:
+      name: to
+      in: query
+      description: The last day to include. Today by default
+      schema: { type: string, format: date }
+    BarLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 1300, default: 252 }
+    Expiry:
+      name: expiry
+      in: query
+      description: The next expiry by default
+      schema: { type: string, format: date }
+    RequiredExpiry:
+      name: expiry
+      in: query
+      required: true
+      description: B3 reuses tickers, so the expiry is part of the identity
+      schema: { type: string, format: date }
+    Date:
+      name: date
+      in: path
+      required: true
+      schema: { type: string, format: date }
+    Job:
+      name: job
+      in: path
+      required: true
+      schema: { type: string, maxLength: 50, pattern: "^[a-z][a-z_]*$" }
     SettingKey:
       name: key
       in: path
@@ -402,6 +640,247 @@ components:
             code: NOT_READY
             request_id: 0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90
   schemas:
+    Ticker:
+      type: string
+      pattern: "^[A-Z0-9]{5,12}$"
+      examples: [PETR4]
+    AssetKind:
+      type: string
+      enum: [stock, fund, bdr, index]
+    Regime:
+      type: string
+      enum: [uptrend, downtrend, range, bullish_reversal, bearish_reversal]
+    Bar:
+      type: object
+      additionalProperties: false
+      required: [date, open, high, low, close, average, trades, quantity, volume]
+      properties:
+        date: { type: string, format: date }
+        open: { type: number, minimum: 0 }
+        high: { type: number, minimum: 0 }
+        low: { type: number, minimum: 0 }
+        close: { type: number, minimum: 0 }
+        average: { type: number, minimum: 0 }
+        trades: { type: integer, minimum: 0 }
+        quantity: { type: integer, minimum: 0 }
+        volume: { type: number, minimum: 0, description: In reais }
+        volatility: { type: number, minimum: 0, description: "Implied volatility at the money, such as 0.28 for 28%. Absent when unknown" }
+    BarList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 1300, items: { $ref: "#/components/schemas/Bar" } }
+    Asset:
+      type: object
+      additionalProperties: false
+      required: [ticker, uri, isin, name, class, kind, last_bar]
+      properties:
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        uri: { type: string, maxLength: 100 }
+        isin: { type: string, maxLength: 12 }
+        name: { type: string, maxLength: 50 }
+        class: { type: string, maxLength: 50 }
+        kind: { $ref: "#/components/schemas/AssetKind" }
+        last_bar: { $ref: "#/components/schemas/Bar" }
+    AssetPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Asset" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    DelayedQuote:
+      type: object
+      description: A price that is at least 15 minutes old
+      additionalProperties: false
+      required: [price, open, high, low, change, delay_minutes, fetched_at]
+      properties:
+        price: { type: number, minimum: 0 }
+        open: { type: number, minimum: 0 }
+        high: { type: number, minimum: 0 }
+        low: { type: number, minimum: 0 }
+        change: { type: number, description: "Relative to the previous close, such as 0.01 for 1%" }
+        delay_minutes: { type: integer, const: 15 }
+        fetched_at: { type: string, format: date-time }
+    AssetDetail:
+      type: object
+      additionalProperties: false
+      required: [asset]
+      properties:
+        asset: { $ref: "#/components/schemas/Asset" }
+        delayed_quote: { $ref: "#/components/schemas/DelayedQuote" }
+    RegimeCheck:
+      type: object
+      additionalProperties: false
+      required: [name, supports]
+      properties:
+        name: { type: string, maxLength: 50 }
+        supports: { type: boolean }
+    Indicators:
+      type: object
+      description: Absent values need a longer history
+      additionalProperties: false
+      properties:
+        sma20: { type: number }
+        sma50: { type: number }
+        sma200: { type: number }
+        rsi: { type: number }
+        atr: { type: number }
+        adx: { type: number }
+        plus_di: { type: number }
+        minus_di: { type: number }
+        bollinger_upper: { type: number }
+        bollinger_lower: { type: number }
+    ChartAnalysis:
+      type: object
+      additionalProperties: false
+      required: [regime, score, checks, indicators, support, resistance]
+      properties:
+        regime: { $ref: "#/components/schemas/Regime" }
+        score: { type: number, minimum: 0, maximum: 1, description: The share of checks that support the regime }
+        checks: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/RegimeCheck" } }
+        indicators: { $ref: "#/components/schemas/Indicators" }
+        candle: { type: string, enum: [hammer, bullish_engulfing, shooting_star, bearish_engulfing], description: Absent when no pattern is recognised }
+        support: { type: number, minimum: 0 }
+        resistance: { type: number, minimum: 0 }
+    VolatilityRank:
+      type: object
+      additionalProperties: false
+      required: [value, sessions]
+      properties:
+        value: { type: number, minimum: 0, maximum: 1, description: 0 at the lowest and 1 at the highest volatility of the window }
+        sessions: { type: integer, minimum: 20, maximum: 252 }
+    CalendarDay:
+      type: object
+      additionalProperties: false
+      required: [date, session, iso_week, week_of_month, sessions_to_expiry, holiday_eve, carnival, year_end, brazil_election, us_election, world_cup, olympics]
+      properties:
+        date: { type: string, format: date }
+        session: { type: boolean, description: Whether B3 trades }
+        iso_week: { type: integer, minimum: 1, maximum: 53 }
+        week_of_month: { type: integer, minimum: 1, maximum: 6 }
+        sessions_to_expiry: { type: integer, minimum: 0 }
+        sessions_to_copom: { type: integer, minimum: 0, description: Absent when the next meeting is not published }
+        holiday_eve: { type: boolean }
+        carnival: { type: boolean }
+        year_end: { type: boolean, description: From 15 December to 5 January }
+        brazil_election: { type: boolean, description: The year has an election in Brazil }
+        us_election: { type: boolean, description: The year has a federal election in the United States }
+        world_cup: { type: boolean, description: The year has a football World Cup }
+        olympics: { type: boolean, description: The year has Summer Olympics }
+    Analysis:
+      type: object
+      additionalProperties: false
+      required: [ticker, date, close, sessions, calendar]
+      properties:
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        date: { type: string, format: date }
+        close: { type: number, minimum: 0 }
+        sessions: { type: integer, minimum: 1, description: Number of sessions since the last corporate action }
+        chart: 
+          allOf: [{ $ref: "#/components/schemas/ChartAnalysis" }]
+          description: Absent below 60 sessions
+        volatility: { type: number, minimum: 0 }
+        volatility_rank: { $ref: "#/components/schemas/VolatilityRank" }
+        calendar: { $ref: "#/components/schemas/CalendarDay" }
+    Greeks:
+      type: object
+      additionalProperties: false
+      required: [delta, gamma, theta, vega]
+      properties:
+        delta: { type: number, minimum: -1, maximum: 1 }
+        gamma: { type: number }
+        theta: { type: number, description: Change after one session }
+        vega: { type: number, description: Change per percentage point of volatility }
+    OptionQuote:
+      type: object
+      additionalProperties: false
+      required: [ticker, uri, underlying, expiry, date, kind, style, strike, open, high, low, close, trades, quantity, volume, spot]
+      properties:
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        uri: { type: string, maxLength: 100 }
+        underlying: { $ref: "#/components/schemas/Ticker" }
+        expiry: { type: string, format: date }
+        date: { type: string, format: date }
+        kind: { type: string, enum: [call, put] }
+        style: { type: string, enum: [american, european] }
+        strike: { type: number, minimum: 0 }
+        open: { type: number, minimum: 0 }
+        high: { type: number, minimum: 0 }
+        low: { type: number, minimum: 0 }
+        close: { type: number, minimum: 0 }
+        bid: { type: number, minimum: 0 }
+        ask: { type: number, minimum: 0 }
+        trades: { type: integer, minimum: 0 }
+        quantity: { type: integer, minimum: 0 }
+        volume: { type: number, minimum: 0 }
+        spot: { type: number, minimum: 0, description: Close of the underlying asset }
+        volatility: { type: number, minimum: 0, description: Absent when no volatility explains the price }
+        greeks: { $ref: "#/components/schemas/Greeks" }
+    OptionChain:
+      type: object
+      additionalProperties: false
+      required: [asset, expiries, options]
+      properties:
+        asset: { $ref: "#/components/schemas/Asset" }
+        expiries: { type: array, maxItems: 200, items: { type: string, format: date } }
+        expiry: { type: string, format: date, description: Absent when there are no options }
+        options: { type: array, maxItems: 5000, items: { $ref: "#/components/schemas/OptionQuote" } }
+    JobStatus:
+      type: string
+      enum: [waiting, running, succeeded, failed]
+    JobRun:
+      type: object
+      additionalProperties: false
+      required: [id, uri, job, reference_date, trigger, requested_by, status, attempts, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, maxLength: 100 }
+        job: { type: string, maxLength: 50 }
+        reference_date: { type: string, format: date }
+        trigger: { type: string, enum: [schedule, manual, history] }
+        requested_by: { type: string, maxLength: 200 }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        attempts: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        run_after: { type: string, format: date-time, description: Present while waiting }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        records: { type: integer, minimum: 0 }
+        error: { type: string, maxLength: 2000, description: Cause of the last failed attempt }
+    JobRunPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/JobRun" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    Job:
+      type: object
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name: { type: string, maxLength: 50 }
+        description: { type: string, maxLength: 500 }
+        last_run: { $ref: "#/components/schemas/JobRun" }
+    JobList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/Job" } }
+    JobRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        date: { type: string, format: date, description: The day that the job is about. Today by default }
+    JobRunRequested:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
     SettingValue:
       type: object
       additionalProperties: false
@@ -417,6 +896,7 @@ components:
         description: { type: string, maxLength: 500 }
         secret: { type: boolean }
         is_set: { type: boolean }
+        default: { type: string, maxLength: 2000, description: Applies while the setting is not set. Absent without a default }
         value: { type: string, maxLength: 2000, description: Absent for secrets and unset settings }
     SettingList:
       type: object

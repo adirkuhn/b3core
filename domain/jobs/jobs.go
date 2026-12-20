@@ -1,0 +1,166 @@
+// Package jobs describes the recurring work of the platform.
+package jobs
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/urn"
+)
+
+var (
+	// ErrUnknownJob means that no such job exists.
+	ErrUnknownJob = errors.New("jobs: unknown job")
+	// ErrInvalidDate means that the job cannot run for this date.
+	ErrInvalidDate = errors.New("jobs: invalid date")
+	// ErrAlreadyQueued means that the same work is waiting or running.
+	ErrAlreadyQueued = errors.New("jobs: already queued")
+)
+
+// Name identifies a job.
+type Name string
+
+// The jobs.
+const (
+	Rates         Name = "rates"
+	DailyPrices   Name = "daily_prices"
+	DelayedQuotes Name = "delayed_quotes"
+	History       Name = "history"
+)
+
+// Definition describes a job.
+type Definition struct {
+	Name        Name
+	Description string
+}
+
+// Definitions returns all jobs.
+func Definitions() []Definition {
+	return []Definition{
+		{Rates, "Selic and CDI of the last 30 days from the Central Bank"},
+		{DailyPrices, "Prices of all equities and options of one session from B3"},
+		{DelayedQuotes, "Delayed prices of the current session from B3"},
+		{History, "Rates and daily prices from a date until today, where they are missing"},
+	}
+}
+
+// Status is the state of a run.
+type Status string
+
+// The states.
+const (
+	Waiting   Status = "waiting"
+	Running   Status = "running"
+	Succeeded Status = "succeeded"
+	Failed    Status = "failed"
+)
+
+// Trigger tells why a run exists.
+type Trigger string
+
+// The triggers.
+const (
+	BySchedule Trigger = "schedule"
+	ByHand     Trigger = "manual"
+	ByHistory  Trigger = "history"
+)
+
+// MaxAttempts is how often a run is tried before it fails.
+const MaxAttempts = 5
+
+// MaxErrorLength is the number of characters that are kept of an error.
+const MaxErrorLength = 2000
+
+const retryStep = 15 * time.Minute
+
+// Run is one execution of a job for a date.
+type Run struct {
+	ID            uuid.UUID
+	Job           Name
+	ReferenceDate time.Time
+	ScheduledFor  time.Time
+	Trigger       Trigger
+	RequestedBy   string
+	Status        Status
+	Attempts      int
+	RunAfter      time.Time
+	StartedAt     *time.Time
+	FinishedAt    *time.Time
+	Records       *int
+	Error         string
+	CreatedAt     time.Time
+}
+
+// NewRun returns a run that can start at once.
+func NewRun(job Name, date time.Time, trigger Trigger, requestedBy string, at time.Time) Run {
+	return Run{ID: uuid.Must(uuid.NewV7()), Job: job, ReferenceDate: date, ScheduledFor: at, Trigger: trigger,
+		RequestedBy: requestedBy, Status: Waiting, RunAfter: at, CreatedAt: at}
+}
+
+// URI returns the canonical URI of the run.
+func (r Run) URI() string { return urn.New("job_run", r.ID) }
+
+// Succeed records the result.
+func (r *Run) Succeed(records int, at time.Time) {
+	r.Status, r.Records, r.FinishedAt, r.Error = Succeeded, &records, &at, ""
+}
+
+// Fail plans another attempt, later each time, or gives up. A source often
+// publishes late, so the same wait suits all failures.
+func (r *Run) Fail(cause string, at time.Time) {
+	if text := []rune(cause); len(text) > MaxErrorLength {
+		cause = string(text[:MaxErrorLength])
+	}
+	r.Error = cause
+	if r.Attempts < MaxAttempts {
+		r.Status, r.RunAfter = Waiting, at.Add(time.Duration(r.Attempts)*retryStep)
+		return
+	}
+	r.Status, r.FinishedAt = Failed, &at
+}
+
+// maxHistoryYears limits how much one request can download.
+const maxHistoryYears = 5
+
+// CheckDate returns ErrInvalidDate when the job cannot run for the date.
+func CheckDate(job Name, date, today time.Time) error {
+	valid := !date.After(today)
+	switch job {
+	case DailyPrices:
+		valid = valid && calendar.IsSession(date)
+	case DelayedQuotes:
+		valid = date.Equal(today)
+	case History:
+		valid = date.Before(today) && !date.Before(today.AddDate(-maxHistoryYears, 0, 0))
+	case Rates:
+	default:
+		return ErrUnknownJob
+	}
+	if !valid {
+		return ErrInvalidDate
+	}
+	return nil
+}
+
+// Repository stores runs in the active transaction.
+type Repository interface {
+	// Add returns false when the slot is taken or the same work is queued.
+	Add(ctx context.Context, run Run) (bool, error)
+	// Claim marks the next due run as running. A run that started before stale
+	// is taken over, because its process has died.
+	Claim(ctx context.Context, now, stale time.Time) (Run, bool, error)
+	Save(ctx context.Context, run Run) error
+	// Latest returns the last runs of a job, newest first. The cursor is the ID
+	// of the last run already seen, or nil.
+	Latest(ctx context.Context, job Name, before uuid.NullUUID, limit int) ([]Run, error)
+}
+
+// Exists reports whether a job is defined.
+func Exists(name Name) bool {
+	return slices.ContainsFunc(Definitions(), func(d Definition) bool { return d.Name == name })
+}

@@ -1,0 +1,69 @@
+package market
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
+)
+
+// UpdateQuotes stores the delayed quotes of the configured assets.
+type UpdateQuotes struct {
+	source   QuoteSource
+	settings settings.Repository
+	store    Store
+	pause    time.Duration
+}
+
+// NewUpdateQuotes wires the use case. It pauses between two requests, so that
+// the source is not flooded.
+func NewUpdateQuotes(source QuoteSource, settings settings.Repository, store Store, pause time.Duration) *UpdateQuotes {
+	return &UpdateQuotes{source, settings, store, pause}
+}
+
+// Execute returns the number of quotes. It skips assets without a quote.
+func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, error) {
+	var tickers []string
+	err := uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
+		values, err := uc.settings.All(ctx)
+		tickers = settings.Values(values).QuotedTickers()
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	var quotes []market.DelayedQuote
+	for i, ticker := range tickers {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(uc.pause):
+			}
+		}
+		quote, err := uc.source.Quote(ctx, ticker)
+		if errors.Is(err, market.ErrNotPublished) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		quotes = append(quotes, quote)
+	}
+	if len(quotes) == 0 {
+		return 0, nil
+	}
+	event, err := events.NewQuotesUpdated(settings.SystemTenant, input.Date, len(quotes), input.Origin, uc.store.Clock.Now())
+	if err != nil {
+		return 0, err
+	}
+	return len(quotes), uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
+		if err := uc.store.Writer.SaveQuotes(ctx, quotes); err != nil {
+			return err
+		}
+		return uc.store.Recorder.Record(ctx, event)
+	})
+}

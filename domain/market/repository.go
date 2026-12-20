@@ -1,0 +1,49 @@
+package market
+
+import (
+	"context"
+	"time"
+)
+
+// Writer stores market data in the active transaction. Storing the same data
+// again replaces it.
+type Writer interface {
+	SaveDay(ctx context.Context, day Day) error
+	SaveRates(ctx context.Context, rates []Rate) error
+	// SaveQuotes ignores assets that have not been imported.
+	SaveQuotes(ctx context.Context, quotes []DelayedQuote) error
+	// RateOn returns the last known rate of the two weeks up to the date, or
+	// ErrNoRate.
+	RateOn(ctx context.Context, date time.Time) (Rate, error)
+	// SessionsSince returns the imported sessions from a date on.
+	SessionsSince(ctx context.Context, from time.Time) ([]time.Time, error)
+}
+
+// AssetFilter selects a page of assets, ordered by ticker.
+type AssetFilter struct {
+	// Search matches the start of the ticker or a part of the name.
+	Search string
+	Kind   AssetKind
+	// After is the last ticker of the previous page.
+	After string
+	Limit int
+}
+
+// Reader finds market data in the active transaction.
+type Reader interface {
+	// Assets returns the assets with their last bar.
+	Assets(ctx context.Context, filter AssetFilter) ([]AssetBar, error)
+	// Asset returns the asset with its last bar, or ErrAssetNotFound.
+	Asset(ctx context.Context, ticker string) (AssetBar, error)
+	// Quote returns nil when there is no delayed quote.
+	Quote(ctx context.Context, ticker string) (*DelayedQuote, error)
+	// Bars returns the last bars up to a date, oldest first.
+	Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]AssetBar, error)
+	// Expiries returns the expiries traded in the last session of the asset.
+	Expiries(ctx context.Context, ticker string) ([]time.Time, error)
+	// Chain returns the options of one expiry in the last session of the
+	// asset, ordered by strike.
+	Chain(ctx context.Context, ticker string, expiry time.Time) ([]OptionQuote, error)
+	// Option returns the last quote of an option, or ErrOptionNotFound.
+	Option(ctx context.Context, ticker string, expiry time.Time) (OptionQuote, error)
+}

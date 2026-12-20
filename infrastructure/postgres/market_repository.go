@@ -1,0 +1,382 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/internal/txctx"
+)
+
+// rateAge is how old a risk-free rate may be. Holidays are far shorter.
+const rateAge = 14
+
+// MarketRepository implements market.Writer and market.Reader.
+type MarketRepository struct{}
+
+var (
+	_ market.Writer = MarketRepository{}
+	_ market.Reader = MarketRepository{}
+)
+
+// isoDate is a date without time in JSON and in SQL.
+type isoDate time.Time
+
+// MarshalJSON implements json.Marshaler.
+func (d isoDate) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Time(d).Format(time.DateOnly))
+}
+
+type barRow struct {
+	Ticker     string
+	ISIN       string `gorm:"column:isin"`
+	Name       string
+	Class      string
+	Kind       string
+	Date       time.Time
+	Open       float64
+	High       float64
+	Low        float64
+	Close      float64
+	Average    float64
+	Trades     int
+	Quantity   int64
+	Volume     float64
+	Volatility *float64
+}
+
+func (r barRow) toDomain() market.AssetBar {
+	return market.AssetBar{
+		Asset:   market.Asset{Ticker: r.Ticker, ISIN: r.ISIN, Name: r.Name, Class: r.Class, Kind: market.AssetKind(r.Kind)},
+		Bar:     chart.Bar{Date: r.Date, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Volume: r.Volume},
+		Average: r.Average, Trades: r.Trades, Quantity: r.Quantity, Volatility: r.Volatility,
+	}
+}
+
+type optionRow struct {
+	Ticker     string    `json:"ticker"`
+	Expiry     time.Time `json:"-"`
+	ExpiryText isoDate   `json:"expiry" gorm:"-"`
+	Date       time.Time `json:"-"`
+	Underlying string    `json:"underlying"`
+	Kind       string    `json:"kind"`
+	Style      string    `json:"style"`
+	Strike     float64   `json:"strike"`
+	Open       float64   `json:"open"`
+	High       float64   `json:"high"`
+	Low        float64   `json:"low"`
+	Close      float64   `json:"close"`
+	Bid        *float64  `json:"bid"`
+	Ask        *float64  `json:"ask"`
+	Trades     int       `json:"trades"`
+	Quantity   int64     `json:"quantity"`
+	Volume     float64   `json:"volume"`
+	Spot       float64   `json:"spot"`
+	Volatility *float64  `json:"volatility"`
+	Delta      *float64  `json:"delta"`
+	Gamma      *float64  `json:"gamma"`
+	Theta      *float64  `json:"theta"`
+	Vega       *float64  `json:"vega"`
+}
+
+func newOptionRow(o market.OptionQuote) optionRow {
+	row := optionRow{
+		Ticker: o.Ticker, ExpiryText: isoDate(o.Expiry), Underlying: o.Underlying, Kind: string(o.Kind), Style: string(o.Style),
+		Strike: o.Strike, Open: o.Open, High: o.High, Low: o.Low, Close: o.Close, Bid: o.Bid, Ask: o.Ask,
+		Trades: o.Trades, Quantity: o.Quantity, Volume: o.Volume, Spot: o.Spot,
+	}
+	if v := o.Valuation; v != nil {
+		row.Volatility, row.Delta, row.Gamma, row.Theta, row.Vega = &v.Volatility, &v.Delta, &v.Gamma, &v.Theta, &v.Vega
+	}
+	return row
+}
+
+func (r optionRow) toDomain() market.OptionQuote {
+	o := market.OptionQuote{
+		Ticker: r.Ticker, Expiry: r.Expiry, Date: r.Date, Underlying: r.Underlying, Kind: pricing.Kind(r.Kind), Style: market.Style(r.Style),
+		Strike: r.Strike, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Bid: r.Bid, Ask: r.Ask,
+		Trades: r.Trades, Quantity: r.Quantity, Volume: r.Volume, Spot: r.Spot,
+	}
+	if r.Volatility != nil {
+		o.Valuation = &market.Valuation{Volatility: *r.Volatility, Greeks: pricing.Greeks{Delta: *r.Delta, Gamma: *r.Gamma, Theta: *r.Theta, Vega: *r.Vega}}
+	}
+	return o
+}
+
+// execJSON runs a statement whose first parameter is a list of rows. One
+// parameter for thousands of rows is faster than one per value.
+func execJSON(ctx context.Context, query string, rows any, more ...any) error {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return tx.Exec(query, append([]any{string(encoded)}, more...)...).Error
+}
+
+// SaveDay implements market.Writer.
+func (MarketRepository) SaveDay(ctx context.Context, day market.Day) error {
+	type assetRow struct {
+		Ticker     string   `json:"ticker"`
+		ISIN       string   `json:"isin"`
+		Name       string   `json:"name"`
+		Class      string   `json:"class"`
+		Kind       string   `json:"kind"`
+		Open       float64  `json:"open"`
+		High       float64  `json:"high"`
+		Low        float64  `json:"low"`
+		Close      float64  `json:"close"`
+		Average    float64  `json:"average"`
+		Trades     int      `json:"trades"`
+		Quantity   int64    `json:"quantity"`
+		Volume     float64  `json:"volume"`
+		Volatility *float64 `json:"volatility"`
+	}
+	assets := make([]assetRow, len(day.Assets))
+	for i, a := range day.Assets {
+		assets[i] = assetRow{a.Ticker, a.ISIN, a.Name, a.Class, string(a.Kind), a.Open, a.High, a.Low, a.Close,
+			a.Average, a.Trades, a.Quantity, a.Volume, a.Volatility}
+	}
+	options := make([]optionRow, len(day.Options))
+	for i, o := range day.Options {
+		options[i] = newOptionRow(o)
+	}
+	date := day.Date.Format(time.DateOnly)
+	// An older day must not bring back an old name.
+	err := execJSON(ctx, `INSERT INTO assets (ticker, isin, name, class, kind)
+		SELECT * FROM json_to_recordset(?::json) AS r(ticker text, isin text, name text, class text, kind text)
+		ON CONFLICT (ticker) DO UPDATE
+		SET isin = excluded.isin, name = excluded.name, class = excluded.class, kind = excluded.kind, updated_at = now()
+		WHERE NOT EXISTS (SELECT 1 FROM daily_bars b WHERE b.ticker = excluded.ticker AND b.date > ?::date)`, assets, date)
+	if err != nil {
+		return fmt.Errorf("save assets: %w", err)
+	}
+	err = execJSON(ctx, `INSERT INTO daily_bars (ticker, date, open, high, low, close, average, trades, quantity, volume, volatility)
+		SELECT ticker, date, open, high, low, close, average, trades, quantity, volume, volatility
+		FROM json_to_recordset(?::json) AS r(ticker text, open float8, high float8, low float8, close float8, average float8,
+			trades int, quantity bigint, volume float8, volatility float8), (SELECT ?::date AS date) d
+		ON CONFLICT (ticker, date) DO UPDATE SET open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
+			average = excluded.average, trades = excluded.trades, quantity = excluded.quantity, volume = excluded.volume,
+			volatility = excluded.volatility`, assets, date)
+	if err != nil {
+		return fmt.Errorf("save bars: %w", err)
+	}
+	err = execJSON(ctx, `INSERT INTO option_quotes (ticker, expiry, date, underlying, kind, style, strike, open, high, low, close, bid, ask,
+			trades, quantity, volume, spot, volatility, delta, gamma, theta, vega)
+		SELECT ticker, expiry, date, underlying, kind, style, strike, open, high, low, close, bid, ask,
+			trades, quantity, volume, spot, volatility, delta, gamma, theta, vega
+		FROM json_to_recordset(?::json) AS r(ticker text, expiry date, underlying text, kind text, style text, strike float8,
+			open float8, high float8, low float8, close float8, bid float8, ask float8, trades int, quantity bigint, volume float8,
+			spot float8, volatility float8, delta float8, gamma float8, theta float8, vega float8),
+			(SELECT ?::date AS date) d
+		ON CONFLICT (ticker, expiry, date) DO UPDATE SET underlying = excluded.underlying, kind = excluded.kind, style = excluded.style,
+			strike = excluded.strike, open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
+			bid = excluded.bid, ask = excluded.ask, trades = excluded.trades, quantity = excluded.quantity, volume = excluded.volume,
+			spot = excluded.spot, volatility = excluded.volatility, delta = excluded.delta, gamma = excluded.gamma,
+			theta = excluded.theta, vega = excluded.vega`, options, date)
+	if err != nil {
+		return fmt.Errorf("save options: %w", err)
+	}
+	return nil
+}
+
+// SaveRates implements market.Writer.
+func (MarketRepository) SaveRates(ctx context.Context, rates []market.Rate) error {
+	type rateRow struct {
+		Date  isoDate  `json:"date"`
+		Selic float64  `json:"selic"`
+		CDI   *float64 `json:"cdi"`
+	}
+	rows := make([]rateRow, len(rates))
+	for i, r := range rates {
+		rows[i] = rateRow{isoDate(r.Date), r.Selic, r.CDI}
+	}
+	err := execJSON(ctx, `INSERT INTO risk_free_rates (date, selic, cdi)
+		SELECT * FROM json_to_recordset(?::json) AS r(date date, selic float8, cdi float8)
+		ON CONFLICT (date) DO UPDATE SET selic = excluded.selic, cdi = coalesce(excluded.cdi, risk_free_rates.cdi)`, rows)
+	if err != nil {
+		return fmt.Errorf("save rates: %w", err)
+	}
+	return nil
+}
+
+// SaveQuotes implements market.Writer.
+func (MarketRepository) SaveQuotes(ctx context.Context, quotes []market.DelayedQuote) error {
+	type quoteRow struct {
+		Ticker    string    `json:"ticker"`
+		Price     float64   `json:"price"`
+		Open      float64   `json:"open"`
+		High      float64   `json:"high"`
+		Low       float64   `json:"low"`
+		Change    float64   `json:"change"`
+		FetchedAt time.Time `json:"fetched_at"`
+	}
+	rows := make([]quoteRow, len(quotes))
+	for i, q := range quotes {
+		rows[i] = quoteRow(q)
+	}
+	err := execJSON(ctx, `INSERT INTO delayed_quotes (ticker, price, open, high, low, change, fetched_at)
+		SELECT r.* FROM json_to_recordset(?::json) AS r(ticker text, price float8, open float8, high float8, low float8,
+			change float8, fetched_at timestamptz)
+		JOIN assets USING (ticker)
+		ON CONFLICT (ticker) DO UPDATE SET price = excluded.price, open = excluded.open, high = excluded.high, low = excluded.low,
+			change = excluded.change, fetched_at = excluded.fetched_at`, rows)
+	if err != nil {
+		return fmt.Errorf("save quotes: %w", err)
+	}
+	return nil
+}
+
+// RateOn implements market.Writer.
+func (MarketRepository) RateOn(ctx context.Context, date time.Time) (market.Rate, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return market.Rate{}, err
+	}
+	var rate struct {
+		Date  time.Time
+		Selic float64
+		CDI   *float64 `gorm:"column:cdi"`
+	}
+	found := tx.Raw("SELECT date, selic, cdi FROM risk_free_rates WHERE date <= ? AND date >= ? ORDER BY date DESC LIMIT 1",
+		date, date.AddDate(0, 0, -rateAge)).Scan(&rate)
+	if found.Error == nil && found.RowsAffected == 0 {
+		return market.Rate{}, market.ErrNoRate
+	}
+	return market.Rate(rate), found.Error
+}
+
+// SessionsSince implements market.Writer.
+func (MarketRepository) SessionsSince(ctx context.Context, from time.Time) ([]time.Time, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var dates []time.Time
+	return dates, tx.Raw("SELECT DISTINCT date FROM daily_bars WHERE date >= ?", from).Scan(&dates).Error
+}
+
+// lastBar joins each asset with its last bar.
+const lastBar = `SELECT a.ticker, a.isin, a.name, a.class, a.kind, b.date, b.open, b.high, b.low, b.close, b.average,
+		b.trades, b.quantity, b.volume, b.volatility
+	FROM assets a
+	CROSS JOIN LATERAL (SELECT * FROM daily_bars WHERE ticker = a.ticker ORDER BY date DESC LIMIT 1) b `
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// Assets implements market.Reader.
+func (MarketRepository) Assets(ctx context.Context, f market.AssetFilter) ([]market.AssetBar, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	search := likeEscaper.Replace(strings.ToUpper(f.Search))
+	var rows []barRow
+	err = tx.Raw(lastBar+`WHERE a.ticker > ? AND (? = '' OR a.kind = ?) AND (a.ticker LIKE ? OR upper(a.name) LIKE ?)
+		ORDER BY a.ticker LIMIT ?`, f.After, f.Kind, f.Kind, search+"%", "%"+search+"%", f.Limit).Scan(&rows).Error
+	return toBars(rows), err
+}
+
+func toBars(rows []barRow) []market.AssetBar {
+	bars := make([]market.AssetBar, len(rows))
+	for i, r := range rows {
+		bars[i] = r.toDomain()
+	}
+	return bars
+}
+
+// Asset implements market.Reader.
+func (MarketRepository) Asset(ctx context.Context, ticker string) (market.AssetBar, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return market.AssetBar{}, err
+	}
+	var row barRow
+	found := tx.Raw(lastBar+"WHERE a.ticker = ?", ticker).Scan(&row)
+	if found.Error == nil && found.RowsAffected == 0 {
+		return market.AssetBar{}, market.ErrAssetNotFound
+	}
+	return row.toDomain(), found.Error
+}
+
+// Quote implements market.Reader.
+func (MarketRepository) Quote(ctx context.Context, ticker string) (*market.DelayedQuote, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var quote market.DelayedQuote
+	err = tx.Table("delayed_quotes").Where("ticker = ?", ticker).Take(&quote).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &quote, err
+}
+
+// Bars implements market.Reader.
+func (MarketRepository) Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []barRow
+	err = tx.Raw(`SELECT * FROM (
+			SELECT b.*, a.isin, a.name, a.class, a.kind FROM daily_bars b JOIN assets a USING (ticker)
+			WHERE b.ticker = ? AND b.date <= ? ORDER BY b.date DESC LIMIT ?) last
+		ORDER BY date`, ticker, to, limit).Scan(&rows).Error
+	return toBars(rows), err
+}
+
+const lastOptionDate = "(SELECT max(date) FROM daily_bars WHERE ticker = ?)"
+
+// Expiries implements market.Reader.
+func (MarketRepository) Expiries(ctx context.Context, ticker string) ([]time.Time, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var dates []time.Time
+	return dates, tx.Raw("SELECT DISTINCT expiry FROM option_quotes WHERE underlying = ? AND date = "+lastOptionDate+" ORDER BY expiry",
+		ticker, ticker).Scan(&dates).Error
+}
+
+// Chain implements market.Reader.
+func (MarketRepository) Chain(ctx context.Context, ticker string, expiry time.Time) ([]market.OptionQuote, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []optionRow
+	err = tx.Raw("SELECT * FROM option_quotes WHERE underlying = ? AND expiry = ? AND date = "+lastOptionDate+" ORDER BY strike, kind, ticker",
+		ticker, expiry, ticker).Scan(&rows).Error
+	options := make([]market.OptionQuote, len(rows))
+	for i, r := range rows {
+		options[i] = r.toDomain()
+	}
+	return options, err
+}
+
+// Option implements market.Reader.
+func (MarketRepository) Option(ctx context.Context, ticker string, expiry time.Time) (market.OptionQuote, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return market.OptionQuote{}, err
+	}
+	var row optionRow
+	found := tx.Raw("SELECT * FROM option_quotes WHERE ticker = ? AND expiry = ? ORDER BY date DESC LIMIT 1", ticker, expiry).Scan(&row)
+	if found.Error == nil && found.RowsAffected == 0 {
+		return market.OptionQuote{}, market.ErrOptionNotFound
+	}
+	return row.toDomain(), found.Error
+}

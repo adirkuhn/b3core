@@ -117,6 +117,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search equities, ordered by ticker */
+        get: operations["listAssets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show an equity with its last session and delayed quote */
+        get: operations["getAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{ticker}/bars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List daily bars, oldest first. Prices are not adjusted for corporate actions */
+        get: operations["listBars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{ticker}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analyse the chart, volatility and calendar after a session */
+        get: operations["analyseAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{ticker}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the options of one expiry with their Greeks */
+        get: operations["getOptionChain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/options/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show the last quote of an option */
+        get: operations["getOption"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Describe a day in the trading calendar */
+        get: operations["getCalendarDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the jobs with their last run */
+        get: operations["listJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/{job}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the runs of a job, newest first */
+        get: operations["listJobRuns"];
+        put?: never;
+        /** Run a job out of schedule */
+        post: operations["requestJobRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settings": {
         parameters: {
             query?: never;
@@ -275,6 +429,232 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @example PETR4 */
+        Ticker: string;
+        /** @enum {string} */
+        AssetKind: "stock" | "fund" | "bdr" | "index";
+        /** @enum {string} */
+        Regime: "uptrend" | "downtrend" | "range" | "bullish_reversal" | "bearish_reversal";
+        Bar: {
+            /** Format: date */
+            date: string;
+            open: number;
+            high: number;
+            low: number;
+            close: number;
+            average: number;
+            trades: number;
+            quantity: number;
+            /** @description In reais */
+            volume: number;
+            /** @description Implied volatility at the money, such as 0.28 for 28%. Absent when unknown */
+            volatility?: number;
+        };
+        BarList: {
+            items: components["schemas"]["Bar"][];
+        };
+        Asset: {
+            ticker: components["schemas"]["Ticker"];
+            uri: string;
+            isin: string;
+            name: string;
+            class: string;
+            kind: components["schemas"]["AssetKind"];
+            last_bar: components["schemas"]["Bar"];
+        };
+        AssetPage: {
+            items: components["schemas"]["Asset"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        /** @description A price that is at least 15 minutes old */
+        DelayedQuote: {
+            price: number;
+            open: number;
+            high: number;
+            low: number;
+            /** @description Relative to the previous close, such as 0.01 for 1% */
+            change: number;
+            /** @constant */
+            delay_minutes: 15;
+            /** Format: date-time */
+            fetched_at: string;
+        };
+        AssetDetail: {
+            asset: components["schemas"]["Asset"];
+            delayed_quote?: components["schemas"]["DelayedQuote"];
+        };
+        RegimeCheck: {
+            name: string;
+            supports: boolean;
+        };
+        /** @description Absent values need a longer history */
+        Indicators: {
+            sma20?: number;
+            sma50?: number;
+            sma200?: number;
+            rsi?: number;
+            atr?: number;
+            adx?: number;
+            plus_di?: number;
+            minus_di?: number;
+            bollinger_upper?: number;
+            bollinger_lower?: number;
+        };
+        ChartAnalysis: {
+            regime: components["schemas"]["Regime"];
+            /** @description The share of checks that support the regime */
+            score: number;
+            checks: components["schemas"]["RegimeCheck"][];
+            indicators: components["schemas"]["Indicators"];
+            /**
+             * @description Absent when no pattern is recognised
+             * @enum {string}
+             */
+            candle?: "hammer" | "bullish_engulfing" | "shooting_star" | "bearish_engulfing";
+            support: number;
+            resistance: number;
+        };
+        VolatilityRank: {
+            /** @description 0 at the lowest and 1 at the highest volatility of the window */
+            value: number;
+            sessions: number;
+        };
+        CalendarDay: {
+            /** Format: date */
+            date: string;
+            /** @description Whether B3 trades */
+            session: boolean;
+            iso_week: number;
+            week_of_month: number;
+            sessions_to_expiry: number;
+            /** @description Absent when the next meeting is not published */
+            sessions_to_copom?: number;
+            holiday_eve: boolean;
+            carnival: boolean;
+            /** @description From 15 December to 5 January */
+            year_end: boolean;
+            /** @description The year has an election in Brazil */
+            brazil_election: boolean;
+            /** @description The year has a federal election in the United States */
+            us_election: boolean;
+            /** @description The year has a football World Cup */
+            world_cup: boolean;
+            /** @description The year has Summer Olympics */
+            olympics: boolean;
+        };
+        Analysis: {
+            ticker: components["schemas"]["Ticker"];
+            /** Format: date */
+            date: string;
+            close: number;
+            /** @description Number of sessions since the last corporate action */
+            sessions: number;
+            /** @description Absent below 60 sessions */
+            chart?: components["schemas"]["ChartAnalysis"];
+            volatility?: number;
+            volatility_rank?: components["schemas"]["VolatilityRank"];
+            calendar: components["schemas"]["CalendarDay"];
+        };
+        Greeks: {
+            delta: number;
+            gamma: number;
+            /** @description Change after one session */
+            theta: number;
+            /** @description Change per percentage point of volatility */
+            vega: number;
+        };
+        OptionQuote: {
+            ticker: components["schemas"]["Ticker"];
+            uri: string;
+            underlying: components["schemas"]["Ticker"];
+            /** Format: date */
+            expiry: string;
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            kind: "call" | "put";
+            /** @enum {string} */
+            style: "american" | "european";
+            strike: number;
+            open: number;
+            high: number;
+            low: number;
+            close: number;
+            bid?: number;
+            ask?: number;
+            trades: number;
+            quantity: number;
+            volume: number;
+            /** @description Close of the underlying asset */
+            spot: number;
+            /** @description Absent when no volatility explains the price */
+            volatility?: number;
+            greeks?: components["schemas"]["Greeks"];
+        };
+        OptionChain: {
+            asset: components["schemas"]["Asset"];
+            expiries: string[];
+            /**
+             * Format: date
+             * @description Absent when there are no options
+             */
+            expiry?: string;
+            options: components["schemas"]["OptionQuote"][];
+        };
+        /** @enum {string} */
+        JobStatus: "waiting" | "running" | "succeeded" | "failed";
+        JobRun: {
+            /** Format: uuid */
+            id: string;
+            uri: string;
+            job: string;
+            /** Format: date */
+            reference_date: string;
+            /** @enum {string} */
+            trigger: "schedule" | "manual" | "history";
+            requested_by: string;
+            status: components["schemas"]["JobStatus"];
+            attempts: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Present while waiting
+             */
+            run_after?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            records?: number;
+            /** @description Cause of the last failed attempt */
+            error?: string;
+        };
+        JobRunPage: {
+            items: components["schemas"]["JobRun"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        Job: {
+            name: string;
+            description: string;
+            last_run?: components["schemas"]["JobRun"];
+        };
+        JobList: {
+            items: components["schemas"]["Job"][];
+        };
+        JobRunRequest: {
+            /**
+             * Format: date
+             * @description The day that the job is about. Today by default
+             */
+            date?: string;
+        };
+        JobRunRequested: {
+            /** Format: uuid */
+            id: string;
+        };
         SettingValue: {
             value: string;
         };
@@ -283,6 +663,8 @@ export interface components {
             description: string;
             secret: boolean;
             is_set: boolean;
+            /** @description Applies while the setting is not set. Absent without a default */
+            default?: string;
             /** @description Absent for secrets and unset settings */
             value?: string;
         };
@@ -456,6 +838,19 @@ export interface components {
     };
     parameters: {
         ID: string;
+        /** @description Start of the ticker or a part of the name */
+        Search: string;
+        AssetKindFilter: components["schemas"]["AssetKind"];
+        Ticker: components["schemas"]["Ticker"];
+        /** @description The last day to include. Today by default */
+        ToDate: string;
+        BarLimit: number;
+        /** @description The next expiry by default */
+        Expiry: string;
+        /** @description B3 reuses tickers, so the expiry is part of the identity */
+        RequiredExpiry: string;
+        Date: string;
+        Job: string;
         SettingKey: string;
         EventTypeFilter: string;
         TenantFilter: string;
@@ -658,6 +1053,290 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAssets: {
+        parameters: {
+            query?: {
+                /** @description Start of the ticker or a part of the name */
+                search?: components["parameters"]["Search"];
+                kind?: components["parameters"]["AssetKindFilter"];
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The equity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetDetail"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listBars: {
+        parameters: {
+            query?: {
+                /** @description The last day to include. Today by default */
+                to?: components["parameters"]["ToDate"];
+                limit?: components["parameters"]["BarLimit"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bars */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BarList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    analyseAsset: {
+        parameters: {
+            query?: {
+                /** @description The last day to include. Today by default */
+                to?: components["parameters"]["ToDate"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The analysis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Analysis"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOptionChain: {
+        parameters: {
+            query?: {
+                /** @description The next expiry by default */
+                expiry?: components["parameters"]["Expiry"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chain of the last session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptionChain"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOption: {
+        parameters: {
+            query: {
+                /** @description B3 reuses tickers, so the expiry is part of the identity */
+                expiry: components["parameters"]["RequiredExpiry"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The option */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptionQuote"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCalendarDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: components["parameters"]["Date"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The day */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDay"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listJobRuns: {
+        parameters: {
+            query?: {
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                job: components["parameters"]["Job"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    requestJobRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: components["parameters"]["Job"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobRunRequest"];
+            };
+        };
+        responses: {
+            /** @description The run is queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunRequested"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

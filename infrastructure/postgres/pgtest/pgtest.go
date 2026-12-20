@@ -22,9 +22,10 @@ import (
 
 // Database roles created by the migrations.
 const (
-	AppRole   = "b3core_app"
-	RelayRole = "b3core_relay"
-	AdminRole = "b3core_admin"
+	AppRole    = "b3core_app"
+	RelayRole  = "b3core_relay"
+	AdminRole  = "b3core_admin"
+	IngestRole = "b3core_ingest"
 )
 
 var adminDSN string

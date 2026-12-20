@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/application/identity"
+	"github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
 	"github.com/adirkuhn/b3core/infrastructure/crypto"
@@ -80,6 +81,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		Google:          google.New(google.Issuer, currentSettings),
 		LogInWithGoogle: identity.NewLogInWithGoogle(directory, transactor, sessions, recorder, now),
 		LinkGoogle:      identity.NewLinkGoogle(transactor, postgres.UserRepository{}, recorder, now),
+
+		Market:       market.NewBrowse(transactor, postgres.MarketRepository{}),
+		AnalyseAsset: market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values),
 	})
 	if err != nil {
 		return err

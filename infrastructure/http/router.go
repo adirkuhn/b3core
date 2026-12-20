@@ -6,13 +6,19 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	app "github.com/adirkuhn/b3core/application/identity"
+	appjobs "github.com/adirkuhn/b3core/application/jobs"
+	appmarket "github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/observability"
 	"github.com/adirkuhn/b3core/application/settings"
 	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/market"
 )
 
 // Pinger checks that a dependency answers. *sql.DB implements it.
@@ -46,6 +52,27 @@ type (
 	// LinkGoogle links a Google account to the current user.
 	LinkGoogle interface {
 		Execute(ctx context.Context, input app.LinkGoogleInput) error
+	}
+	// Market reads market data.
+	Market interface {
+		Assets(ctx context.Context, filter market.AssetFilter) ([]market.AssetBar, error)
+		Asset(ctx context.Context, ticker string) (appmarket.AssetDetail, error)
+		Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error)
+		Chain(ctx context.Context, ticker string, expiry time.Time) (appmarket.Chain, error)
+		Option(ctx context.Context, ticker string, expiry time.Time) (market.OptionQuote, error)
+	}
+	// AnalyseAsset runs the quantitative engine.
+	AnalyseAsset interface {
+		Execute(ctx context.Context, ticker string, to time.Time) (appmarket.Analysis, error)
+	}
+	// Jobs shows the jobs and their runs.
+	Jobs interface {
+		Jobs(ctx context.Context) ([]appjobs.JobState, error)
+		Runs(ctx context.Context, job jobs.Name, before uuid.NullUUID, limit int) ([]jobs.Run, error)
+	}
+	// RequestRun runs a job out of schedule.
+	RequestRun interface {
+		Execute(ctx context.Context, input appjobs.RequestRunInput) (uuid.UUID, error)
 	}
 	// SetUp creates the first tenant and platform admin.
 	SetUp interface {
@@ -87,6 +114,9 @@ type API struct {
 	Google          Google
 	LogInWithGoogle LogInWithGoogle
 	LinkGoogle      LinkGoogle
+
+	Market       Market
+	AnalyseAsset AnalyseAsset
 }
 
 // Admin contains the dependencies of the admin process.
@@ -102,6 +132,10 @@ type Admin struct {
 	Queries           observability.Queries
 	RetryDeadLetter   ResolveDeadLetter
 	ArchiveDeadLetter ResolveDeadLetter
+
+	Jobs       Jobs
+	RequestRun RequestRun
+
 	// Consumers names the consumers of each event type.
 	Consumers map[string][]string
 }
@@ -119,6 +153,13 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private := v1.Group("", d.requireSession(d.Authenticate))
 	private.GET("/session", getSession)
 	private.DELETE("/session", d.logOut)
+	private.GET("/assets", d.listAssets)
+	private.GET("/assets/:ticker", d.getAsset)
+	private.GET("/assets/:ticker/bars", d.listBars)
+	private.GET("/assets/:ticker/analysis", d.analyseAsset)
+	private.GET("/assets/:ticker/options", d.getOptionChain)
+	private.GET("/options/:ticker", d.getOption)
+	private.GET("/calendar/:date", getCalendarDay)
 	return router, nil
 }
 
@@ -134,6 +175,9 @@ func NewAdminRouter(d Admin) (*gin.Engine, error) {
 	admin.GET("/settings", d.listSettings)
 	admin.PUT("/settings/:key", d.changeSetting)
 	admin.DELETE("/settings/:key", d.resetSetting)
+	admin.GET("/jobs", d.listJobs)
+	admin.GET("/jobs/:job/runs", d.listJobRuns)
+	admin.POST("/jobs/:job/runs", d.requestJobRun)
 	admin.GET("/event-types", d.listEventTypes)
 	admin.GET("/events", d.listEvents)
 	admin.GET("/events/:id", d.getEvent)

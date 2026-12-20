@@ -1,0 +1,193 @@
+package market_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	app "github.com/adirkuhn/b3core/application/market"
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/settings"
+)
+
+var (
+	friday  = calendar.Date(2026, 12, 18)
+	january = calendar.Date(2027, 1, 15)
+	origin  = events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
+)
+
+// stored implements settings.Repository with fixed values.
+type stored struct {
+	settings.Repository
+	values map[string]string
+}
+
+func (s stored) All(context.Context) (map[string]string, error) { return s.values, nil }
+
+// world implements the other ports in memory.
+type world struct {
+	jobs.Repository
+
+	day       market.Day
+	rates     []market.Rate
+	sourceErr error
+	periods   [][2]time.Time
+
+	savedDay    *market.Day
+	savedRates  int
+	savedQuotes []market.DelayedQuote
+	noRate      bool
+	sessions    []time.Time
+	planned     []jobs.Run
+	events      []string
+	inTx        bool
+}
+
+func (w *world) WithTenant(ctx context.Context, id uuid.UUID, fn func(context.Context) error) error {
+	if id != settings.SystemTenant {
+		return errors.New("market data belongs to the system tenant")
+	}
+	w.inTx = true
+	defer func() { w.inTx = false }()
+	return fn(ctx)
+}
+func (w *world) Now() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC) }
+func (w *world) Record(_ context.Context, e events.Event) error {
+	w.events = append(w.events, e.Type)
+	return nil
+}
+func (w *world) noTx() error {
+	if w.inTx {
+		return errors.New("a download must not hold a transaction open")
+	}
+	return w.sourceErr
+}
+func (w *world) Daily(context.Context, time.Time) (market.Day, error) { return w.day, w.noTx() }
+func (w *world) Rates(_ context.Context, from, to time.Time) ([]market.Rate, error) {
+	w.periods = append(w.periods, [2]time.Time{from, to})
+	return w.rates, w.noTx()
+}
+func (w *world) Quote(_ context.Context, ticker string) (market.DelayedQuote, error) {
+	if ticker == "NONE3" {
+		return market.DelayedQuote{}, market.ErrNotPublished
+	}
+	return market.DelayedQuote{Ticker: ticker, Price: 1}, w.noTx()
+}
+func (w *world) SaveDay(_ context.Context, day market.Day) error { w.savedDay = &day; return nil }
+func (w *world) SaveRates(_ context.Context, rates []market.Rate) error {
+	w.savedRates += len(rates)
+	return nil
+}
+func (w *world) SaveQuotes(_ context.Context, q []market.DelayedQuote) error {
+	w.savedQuotes = q
+	return nil
+}
+func (w *world) RateOn(_ context.Context, date time.Time) (market.Rate, error) {
+	if w.noRate {
+		return market.Rate{}, market.ErrNoRate
+	}
+	return market.Rate{Date: date, Selic: 0.1365}, nil
+}
+func (w *world) SessionsSince(context.Context, time.Time) ([]time.Time, error) {
+	return w.sessions, nil
+}
+func (w *world) Add(_ context.Context, run jobs.Run) (bool, error) {
+	w.planned = append(w.planned, run)
+	return run.ReferenceDate != friday, nil
+}
+
+func (w *world) store() app.Store { return app.Store{Transactor: w, Writer: w, Recorder: w, Clock: w} }
+
+func TestImportDailyPrices(t *testing.T) {
+	model := pricing.Option{Kind: pricing.Call, Spot: 40, Strike: 40, Years: 13.0 / 252, Rate: pricing.ContinuousRate(0.1365)}
+	w := &world{day: market.Day{Date: friday,
+		Assets:  []market.AssetBar{{Asset: market.Asset{Ticker: "ABCD3", ISIN: "X"}, Bar: chart.Bar{Close: 40}}},
+		Options: []market.OptionQuote{{Ticker: "ABCDA400", UnderlyingISIN: "X", Expiry: january, Kind: pricing.Call, Strike: 40, Close: model.Price(0.3)}}}}
+	uc := app.NewImportDailyPrices(w, w.store())
+	n, err := uc.Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	if err != nil || n != 2 || w.savedDay == nil || w.savedDay.Options[0].Valuation == nil || !slices.Equal(w.events, []string{"market.daily_prices.imported"}) {
+		t.Errorf("n = %d, %v, world = %+v", n, err, w)
+	}
+	for _, broken := range []*world{{noRate: true}, {sourceErr: market.ErrNotPublished}} {
+		if _, err := app.NewImportDailyPrices(broken, broken.store()).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); err == nil || broken.savedDay != nil || broken.events != nil {
+			t.Errorf("error = %v, world = %+v", err, broken)
+		}
+	}
+}
+
+func TestImportRates(t *testing.T) {
+	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}}
+	n, err := app.NewImportRates(w, w.store()).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	if err != nil || n != 1 || w.savedRates != 1 || !slices.Equal(w.events, []string{"market.rates.imported"}) ||
+		w.periods[0] != [2]time.Time{friday.AddDate(0, 0, -30), friday} {
+		t.Errorf("n = %d, %v, world = %+v", n, err, w)
+	}
+	none := &world{}
+	if n, err := app.NewImportRates(none, none.store()).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); n != 0 || err != nil || none.events != nil {
+		t.Errorf("no rates: %d, %v, %v", n, err, none.events)
+	}
+}
+
+func TestUpdateQuotes(t *testing.T) {
+	w := &world{}
+	tickers := stored{values: map[string]string{settings.QuotesTickers: "ABCD3,NONE3,XYZW4"}}
+	n, err := app.NewUpdateQuotes(w, tickers, w.store(), time.Millisecond).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	if err != nil || n != 2 || len(w.savedQuotes) != 2 || !slices.Equal(w.events, []string{"market.delayed_quotes.updated"}) {
+		t.Errorf("n = %d, %v, world = %+v", n, err, w)
+	}
+	none := &world{}
+	if n, err := app.NewUpdateQuotes(none, stored{}, none.store(), 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); n != 0 || err != nil || none.events != nil {
+		t.Errorf("no tickers: %d, %v", n, err)
+	}
+}
+
+func TestImportHistoryPlansMissingSessions(t *testing.T) {
+	wednesday := calendar.Date(2026, 12, 16)
+	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}, sessions: []time.Time{calendar.Date(2026, 12, 17)}}
+	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(), app.ImportInput{Date: wednesday, Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dates []string
+	for _, run := range w.planned {
+		dates = append(dates, run.ReferenceDate.Format(time.DateOnly))
+		if run.Job != jobs.DailyPrices || run.Trigger != jobs.ByHistory {
+			t.Errorf("planned %+v", run)
+		}
+	}
+	// Thursday is imported, the weekend has no session and Tuesday is today.
+	// Friday was already waiting, so it does not count.
+	if !slices.Equal(dates, []string{"2026-12-16", "2026-12-18", "2026-12-21"}) || n != 2 {
+		t.Errorf("planned %v, counted %d", dates, n)
+	}
+	if w.periods[0] != [2]time.Time{wednesday.AddDate(0, 0, -30), calendar.Date(2026, 12, 22)} {
+		t.Errorf("rates of %v", w.periods)
+	}
+}
+
+func TestAnalyse(t *testing.T) {
+	bars := make([]market.AssetBar, 120)
+	for i := range bars {
+		price := 100 + float64(i)
+		bars[i] = market.AssetBar{Asset: market.Asset{Ticker: "ABCD3"}, Volatility: new(0.2 + float64(i)/1000),
+			Bar: chart.Bar{Date: friday.AddDate(0, 0, i-119), Open: price, High: price + 1, Low: price - 1, Close: price}}
+	}
+	got := app.Analyse(bars, chart.DefaultThresholds)
+	if got.Ticker != "ABCD3" || !got.Date.Equal(friday) || got.Sessions != 120 || got.Chart == nil || got.Chart.Regime != chart.Uptrend ||
+		got.VolatilityRank == nil || got.VolatilityRank.Value != 1 || got.Calendar.SessionsToExpiry != 0 {
+		t.Errorf("got %+v", got)
+	}
+	bars[110].Open, bars[119].Volatility = 5, nil // a split, and no options today
+	if got := app.Analyse(bars, chart.DefaultThresholds); got.Chart != nil || got.Sessions > 10 || got.VolatilityRank != nil {
+		t.Errorf("after a split: %+v", got)
+	}
+}

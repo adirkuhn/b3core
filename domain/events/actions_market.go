@@ -1,0 +1,86 @@
+package events
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/adirkuhn/b3core/domain/urn"
+)
+
+// DailyPricesPayload summarises an import.
+type DailyPricesPayload struct {
+	Date    string `json:"date" doc:"The session, as YYYY-MM-DD"`
+	Assets  int    `json:"assets" doc:"Number of equities"`
+	Options int    `json:"options" doc:"Number of options"`
+}
+
+// RatesPayload summarises an import.
+type RatesPayload struct {
+	From  string `json:"from" doc:"First day of the period, as YYYY-MM-DD"`
+	To    string `json:"to" doc:"Last day of the period, as YYYY-MM-DD"`
+	Count int    `json:"count" doc:"Number of days with a rate"`
+}
+
+// QuotesPayload summarises an update.
+type QuotesPayload struct {
+	Count int `json:"count" doc:"Number of assets with a new price"`
+}
+
+// JobRunPayload identifies a run of a job.
+type JobRunPayload struct {
+	Job           string `json:"job" doc:"The name of the job"`
+	ReferenceDate string `json:"reference_date" doc:"The day that the job is about, as YYYY-MM-DD"`
+}
+
+var (
+	dailyPricesImported = define(Definition{
+		Type: "market.daily_prices.imported", SchemaVersion: 1,
+		Description: "The prices of one session were stored.", Payload: DailyPricesPayload{},
+	})
+	ratesImported = define(Definition{
+		Type: "market.rates.imported", SchemaVersion: 1,
+		Description: "Risk-free rates were stored.", Payload: RatesPayload{},
+	})
+	quotesUpdated = define(Definition{
+		Type: "market.delayed_quotes.updated", SchemaVersion: 1,
+		Description: "Delayed quotes were stored.", Payload: QuotesPayload{},
+	})
+	jobRunRequested = define(Definition{
+		Type: "jobs.run.requested", SchemaVersion: 1,
+		Description: "A platform admin asked to run a job.", Payload: JobRunPayload{},
+	})
+	jobRunFailed = define(Definition{
+		Type: "jobs.run.failed", SchemaVersion: 1,
+		Description: "A job gave up after its last attempt.", Payload: JobRunPayload{},
+	})
+)
+
+func sessionURI(date time.Time) string { return urn.Prefix + "session:" + date.Format(time.DateOnly) }
+
+// NewDailyPricesImported reports the import of a session.
+func NewDailyPricesImported(tenantID uuid.UUID, date time.Time, assets, options int, origin Origin, at time.Time) (Event, error) {
+	return newEvent(dailyPricesImported, tenantID, sessionURI(date), origin, at,
+		DailyPricesPayload{Date: date.Format(time.DateOnly), Assets: assets, Options: options})
+}
+
+// NewRatesImported reports the import of risk-free rates.
+func NewRatesImported(tenantID uuid.UUID, from, to time.Time, count int, origin Origin, at time.Time) (Event, error) {
+	return newEvent(ratesImported, tenantID, sessionURI(to), origin, at,
+		RatesPayload{From: from.Format(time.DateOnly), To: to.Format(time.DateOnly), Count: count})
+}
+
+// NewQuotesUpdated reports new delayed quotes.
+func NewQuotesUpdated(tenantID uuid.UUID, date time.Time, count int, origin Origin, at time.Time) (Event, error) {
+	return newEvent(quotesUpdated, tenantID, sessionURI(date), origin, at, QuotesPayload{Count: count})
+}
+
+// NewJobRunRequested reports a manual trigger.
+func NewJobRunRequested(tenantID uuid.UUID, uri, job string, date time.Time, origin Origin, at time.Time) (Event, error) {
+	return newEvent(jobRunRequested, tenantID, uri, origin, at, JobRunPayload{Job: job, ReferenceDate: date.Format(time.DateOnly)})
+}
+
+// NewJobRunFailed reports that a job gave up.
+func NewJobRunFailed(tenantID uuid.UUID, uri, job string, date time.Time, origin Origin, at time.Time) (Event, error) {
+	return newEvent(jobRunFailed, tenantID, uri, origin, at, JobRunPayload{Job: job, ReferenceDate: date.Format(time.DateOnly)})
+}

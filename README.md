@@ -27,6 +27,7 @@ The web application is in `web/`. `npm run dev` serves it and forwards API reque
 | `go run ./cmd/api` | HTTP API on `:8080`, or `-addr` | `DB_DSN` as `b3core_app`, `MASTER_KEY` |
 | `go run ./cmd/admin` | Setup and admin API on `:8081`, or `-addr` | `DB_DSN` as `b3core_admin`, `MASTER_KEY` |
 | `go run ./cmd/worker` | Handles events and stores dead letters | `DB_DSN` as `b3core_app`, `NATS_URL` |
+| `go run ./cmd/ingest` | Imports rates and prices on schedule | `DB_DSN` as `b3core_ingest` |
 | `go run ./cmd/relay` | Publishes the outbox to NATS | `DB_DSN` as `b3core_relay`, `NATS_URL` |
 
 Apply migrations first, as a role with `BYPASSRLS` and `CREATEROLE`:

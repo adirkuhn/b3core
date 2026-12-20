@@ -1,0 +1,147 @@
+package chart_test
+
+import (
+	"math"
+	"testing"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/chart"
+)
+
+// bars builds daily bars whose close follows f.
+func bars(n int, f func(i int) float64) []chart.Bar {
+	out := make([]chart.Bar, n)
+	previous := f(0)
+	for i := range out {
+		c := f(i)
+		out[i] = chart.Bar{Date: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i),
+			Open: previous, High: max(previous, c) + 0.3, Low: min(previous, c) - 0.3, Close: c}
+		previous = c
+	}
+	return out
+}
+
+func near(t *testing.T, name string, got *float64, want float64) {
+	t.Helper()
+	if got == nil || math.Abs(*got-want) > 0.01 {
+		t.Errorf("%s = %v, want %v", name, got, want)
+	}
+}
+
+func TestIndicatorsOfALine(t *testing.T) {
+	// Rises by 1 a day: every indicator has a value that can be derived by hand.
+	got := chart.Indicate(bars(250, func(i int) float64 { return 100 + float64(i) }))
+	near(t, "SMA20", got.SMA20, 339.5)
+	near(t, "SMA50", got.SMA50, 324.5)
+	near(t, "SMA200", got.SMA200, 249.5)
+	near(t, "RSI", got.RSI, 100)
+	near(t, "ATR", got.ATR, 1.6)
+	near(t, "ADX", got.ADX, 100)
+	near(t, "upper band", got.BollingerUpper, 339.5+2*math.Sqrt(33.25))
+	near(t, "lower band", got.BollingerLower, 339.5-2*math.Sqrt(33.25))
+}
+
+// The closes and the result are the well-known example of StockCharts.
+func TestRSIReference(t *testing.T) {
+	closes := []float64{44.3389, 44.0902, 44.1497, 43.6124, 44.3278, 44.8264, 45.0955, 45.4245, 45.8433, 46.0826, 45.8931, 46.0328, 45.6140, 46.2820, 46.2820, 46.0028}
+	near(t, "RSI", chart.Indicate(bars(15, func(i int) float64 { return closes[i] })).RSI, 70.53)
+	near(t, "RSI", chart.Indicate(bars(16, func(i int) float64 { return closes[i] })).RSI, 66.32)
+}
+
+func TestShortHistoryLeavesIndicatorsOut(t *testing.T) {
+	got := chart.Indicate(bars(19, func(int) float64 { return 10 }))
+	if got.SMA20 != nil || got.SMA50 != nil || got.ADX != nil || got.RSI == nil {
+		t.Errorf("got %+v", got)
+	}
+	if got := chart.Indicate(nil); got != (chart.Indicators{}) {
+		t.Errorf("no bars: %+v", got)
+	}
+}
+
+func TestRegimes(t *testing.T) {
+	wave := func(i int) float64 { return math.Sin(float64(i) / 1.5) }
+	for name, tt := range map[string]struct {
+		bars []chart.Bar
+		want chart.Regime
+	}{
+		"uptrend":   {bars(250, func(i int) float64 { return 50 + 0.4*float64(i) + wave(i) }), chart.Uptrend},
+		"downtrend": {bars(250, func(i int) float64 { return 200 - 0.4*float64(i) + wave(i) }), chart.Downtrend},
+		"range":     {bars(250, func(i int) float64 { return 100 + 2*math.Sin(float64(i)/1.9) }), chart.Range},
+		"bullish reversal": {bars(250, func(i int) float64 {
+			if i < 244 {
+				return 200 - 0.5*float64(i)
+			}
+			return 78.5 + 2.5*float64(i-243)
+		}), chart.BullishReversal},
+		"bearish reversal": {bars(250, func(i int) float64 {
+			if i < 244 {
+				return 80 + 0.5*float64(i)
+			}
+			return 201.5 - 2.5*float64(i-243)
+		}), chart.BearishReversal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, ok := chart.Analyse(tt.bars, chart.DefaultThresholds)
+			if !ok || got.Regime != tt.want {
+				t.Fatalf("got %+v, %v, want %s", got, ok, tt.want)
+			}
+			agreeing := 0
+			for _, c := range got.Checks {
+				if c.Supports {
+					agreeing++
+				}
+			}
+			if len(got.Checks) == 0 || got.Score != float64(agreeing)/float64(len(got.Checks)) || got.Score < 0.5 {
+				t.Errorf("score %v does not follow from %+v", got.Score, got.Checks)
+			}
+			if got.Support >= got.Resistance {
+				t.Errorf("support %v, resistance %v", got.Support, got.Resistance)
+			}
+		})
+	}
+	if _, ok := chart.Analyse(bars(59, wave), chart.DefaultThresholds); ok {
+		t.Error("59 sessions are too few")
+	}
+}
+
+func TestThresholdsChangeTheRegime(t *testing.T) {
+	trend := bars(250, func(i int) float64 { return 50 + 0.4*float64(i) + math.Sin(float64(i)/1.5) })
+	if got, _ := chart.Analyse(trend, chart.Thresholds{TrendADX: 101, Oversold: 30, Overbought: 70}); got.Regime != chart.Range {
+		t.Errorf("regime = %s", got.Regime)
+	}
+}
+
+func TestCandles(t *testing.T) {
+	b := func(o, h, l, c float64) chart.Bar { return chart.Bar{Open: o, High: h, Low: l, Close: c} }
+	for name, tt := range map[string]struct {
+		previous, last chart.Bar
+		want           chart.Candle
+	}{
+		"hammer":            {b(11, 11.1, 10.4, 10.5), b(10.4, 10.65, 9, 10.6), chart.Hammer},
+		"shooting star":     {b(10, 10.6, 9.9, 10.5), b(10.6, 12, 10.35, 10.4), chart.ShootingStar},
+		"bullish engulfing": {b(10.5, 10.6, 9.9, 10), b(9.9, 10.9, 9.8, 10.8), chart.BullishEngulfing},
+		"bearish engulfing": {b(10, 10.6, 9.9, 10.5), b(10.6, 10.7, 9.6, 9.7), chart.BearishEngulfing},
+		"nothing":           {b(10, 10.6, 9.9, 10.5), b(10.5, 11, 10.4, 10.9), chart.NoCandle},
+		"flat":              {b(10, 10, 10, 10), b(10, 10, 10, 10), chart.NoCandle},
+	} {
+		if got := chart.CandleOf(tt.previous, tt.last); got != tt.want {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+func TestSinceCorporateAction(t *testing.T) {
+	split := bars(100, func(i int) float64 {
+		if i < 60 {
+			return 100
+		}
+		return 10
+	})
+	split[60].Open = 10
+	if got := chart.SinceCorporateAction(split); len(got) != 40 || got[0].Close != 10 {
+		t.Errorf("%d bars left, want 40", len(got))
+	}
+	if got := chart.SinceCorporateAction(split[:60]); len(got) != 60 {
+		t.Errorf("%d bars left, want 60", len(got))
+	}
+}

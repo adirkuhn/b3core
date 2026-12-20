@@ -1,0 +1,387 @@
+package httpapi
+
+import (
+	"net/http"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	appmarket "github.com/adirkuhn/b3core/application/market"
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/market"
+)
+
+const (
+	defaultBars   = 252
+	maxBars       = 1300
+	maxSearch     = 50
+	quoteDelay    = 15
+	earliestYear  = 1986 // B3 publishes prices since then
+	farthestYears = 20
+)
+
+var tickerPattern = regexp.MustCompile(`^[A-Z0-9]{5,12}$`)
+
+type barView struct {
+	Date       string   `json:"date"`
+	Open       float64  `json:"open"`
+	High       float64  `json:"high"`
+	Low        float64  `json:"low"`
+	Close      float64  `json:"close"`
+	Average    float64  `json:"average"`
+	Trades     int      `json:"trades"`
+	Quantity   int64    `json:"quantity"`
+	Volume     float64  `json:"volume"`
+	Volatility *float64 `json:"volatility,omitempty"`
+}
+
+type assetView struct {
+	Ticker  string  `json:"ticker"`
+	URI     string  `json:"uri"`
+	ISIN    string  `json:"isin"`
+	Name    string  `json:"name"`
+	Class   string  `json:"class"`
+	Kind    string  `json:"kind"`
+	LastBar barView `json:"last_bar"`
+}
+
+type delayedQuoteView struct {
+	Price        float64   `json:"price"`
+	Open         float64   `json:"open"`
+	High         float64   `json:"high"`
+	Low          float64   `json:"low"`
+	Change       float64   `json:"change"`
+	DelayMinutes int       `json:"delay_minutes"`
+	FetchedAt    time.Time `json:"fetched_at"`
+}
+
+type assetDetailView struct {
+	Asset        assetView         `json:"asset"`
+	DelayedQuote *delayedQuoteView `json:"delayed_quote,omitempty"`
+}
+
+type checkView struct {
+	Name     string `json:"name"`
+	Supports bool   `json:"supports"`
+}
+
+type indicatorsView struct {
+	SMA20          *float64 `json:"sma20,omitempty"`
+	SMA50          *float64 `json:"sma50,omitempty"`
+	SMA200         *float64 `json:"sma200,omitempty"`
+	RSI            *float64 `json:"rsi,omitempty"`
+	ATR            *float64 `json:"atr,omitempty"`
+	ADX            *float64 `json:"adx,omitempty"`
+	PlusDI         *float64 `json:"plus_di,omitempty"`
+	MinusDI        *float64 `json:"minus_di,omitempty"`
+	BollingerUpper *float64 `json:"bollinger_upper,omitempty"`
+	BollingerLower *float64 `json:"bollinger_lower,omitempty"`
+}
+
+type chartView struct {
+	Regime     string         `json:"regime"`
+	Score      float64        `json:"score"`
+	Checks     []checkView    `json:"checks"`
+	Indicators indicatorsView `json:"indicators"`
+	Candle     string         `json:"candle,omitempty"`
+	Support    float64        `json:"support"`
+	Resistance float64        `json:"resistance"`
+}
+
+type rankView struct {
+	Value    float64 `json:"value"`
+	Sessions int     `json:"sessions"`
+}
+
+type calendarView struct {
+	Date             string `json:"date"`
+	Session          bool   `json:"session"`
+	ISOWeek          int    `json:"iso_week"`
+	WeekOfMonth      int    `json:"week_of_month"`
+	SessionsToExpiry int    `json:"sessions_to_expiry"`
+	SessionsToCopom  *int   `json:"sessions_to_copom,omitempty"`
+	HolidayEve       bool   `json:"holiday_eve"`
+	Carnival         bool   `json:"carnival"`
+	YearEnd          bool   `json:"year_end"`
+	BrazilElection   bool   `json:"brazil_election"`
+	USElection       bool   `json:"us_election"`
+	WorldCup         bool   `json:"world_cup"`
+	Olympics         bool   `json:"olympics"`
+}
+
+type analysisView struct {
+	Ticker         string       `json:"ticker"`
+	Date           string       `json:"date"`
+	Close          float64      `json:"close"`
+	Sessions       int          `json:"sessions"`
+	Chart          *chartView   `json:"chart,omitempty"`
+	Volatility     *float64     `json:"volatility,omitempty"`
+	VolatilityRank *rankView    `json:"volatility_rank,omitempty"`
+	Calendar       calendarView `json:"calendar"`
+}
+
+type greeksView struct {
+	Delta float64 `json:"delta"`
+	Gamma float64 `json:"gamma"`
+	Theta float64 `json:"theta"`
+	Vega  float64 `json:"vega"`
+}
+
+type optionView struct {
+	Ticker     string      `json:"ticker"`
+	URI        string      `json:"uri"`
+	Underlying string      `json:"underlying"`
+	Expiry     string      `json:"expiry"`
+	Date       string      `json:"date"`
+	Kind       string      `json:"kind"`
+	Style      string      `json:"style"`
+	Strike     float64     `json:"strike"`
+	Open       float64     `json:"open"`
+	High       float64     `json:"high"`
+	Low        float64     `json:"low"`
+	Close      float64     `json:"close"`
+	Bid        *float64    `json:"bid,omitempty"`
+	Ask        *float64    `json:"ask,omitempty"`
+	Trades     int         `json:"trades"`
+	Quantity   int64       `json:"quantity"`
+	Volume     float64     `json:"volume"`
+	Spot       float64     `json:"spot"`
+	Volatility *float64    `json:"volatility,omitempty"`
+	Greeks     *greeksView `json:"greeks,omitempty"`
+}
+
+type chainView struct {
+	Asset    assetView    `json:"asset"`
+	Expiries []string     `json:"expiries"`
+	Expiry   string       `json:"expiry,omitempty"`
+	Options  []optionView `json:"options"`
+}
+
+func mapped[S, T any](items []S, view func(S) T) []T {
+	views := make([]T, len(items))
+	for i, item := range items {
+		views[i] = view(item)
+	}
+	return views
+}
+
+func formatDate(d time.Time) string { return d.Format(time.DateOnly) }
+
+func viewBar(b market.AssetBar) barView {
+	return barView{Date: formatDate(b.Date), Open: b.Open, High: b.High, Low: b.Low, Close: b.Close, Average: b.Average,
+		Trades: b.Trades, Quantity: b.Quantity, Volume: b.Volume, Volatility: b.Volatility}
+}
+
+func viewAsset(a market.AssetBar) assetView {
+	return assetView{Ticker: a.Ticker, URI: market.AssetURI(a.Ticker), ISIN: a.ISIN, Name: a.Name, Class: a.Class,
+		Kind: string(a.Kind), LastBar: viewBar(a)}
+}
+
+func viewOption(o market.OptionQuote) optionView {
+	view := optionView{
+		Ticker: o.Ticker, URI: market.OptionURI(o.Ticker, o.Expiry), Underlying: o.Underlying, Expiry: formatDate(o.Expiry),
+		Date: formatDate(o.Date), Kind: string(o.Kind), Style: string(o.Style), Strike: o.Strike,
+		Open: o.Open, High: o.High, Low: o.Low, Close: o.Close, Bid: o.Bid, Ask: o.Ask,
+		Trades: o.Trades, Quantity: o.Quantity, Volume: o.Volume, Spot: o.Spot,
+	}
+	if v := o.Valuation; v != nil {
+		view.Volatility, view.Greeks = &v.Volatility, new(greeksView(v.Greeks))
+	}
+	return view
+}
+
+func viewCalendar(c calendar.Context) calendarView {
+	view := calendarView{
+		Date: formatDate(c.Date), Session: c.Session, ISOWeek: c.ISOWeek, WeekOfMonth: c.WeekOfMonth,
+		SessionsToExpiry: c.SessionsToExpiry, HolidayEve: c.HolidayEve, Carnival: c.Carnival, YearEnd: c.YearEnd,
+		BrazilElection: c.BrazilElection, USElection: c.USElection, WorldCup: c.WorldCup, Olympics: c.Olympics,
+	}
+	if c.CopomKnown {
+		view.SessionsToCopom = &c.SessionsToCopom
+	}
+	return view
+}
+
+func viewAnalysis(a appmarket.Analysis) analysisView {
+	view := analysisView{Ticker: a.Ticker, Date: formatDate(a.Date), Close: a.Close, Sessions: a.Sessions,
+		Volatility: a.Volatility, Calendar: viewCalendar(a.Calendar)}
+	if c := a.Chart; c != nil {
+		view.Chart = &chartView{
+			Regime: string(c.Regime), Score: c.Score, Candle: string(c.Candle), Support: c.Support, Resistance: c.Resistance,
+			Checks:     mapped(c.Checks, func(check chart.Check) checkView { return checkView(check) }),
+			Indicators: indicatorsView(c.Indicators),
+		}
+	}
+	if a.VolatilityRank != nil {
+		view.VolatilityRank = new(rankView(*a.VolatilityRank))
+	}
+	return view
+}
+
+func (d API) listAssets(c *gin.Context) {
+	limit, ok := pageSize(c)
+	if !ok {
+		return
+	}
+	filter := market.AssetFilter{Search: c.Query("search"), Kind: market.AssetKind(c.Query("kind")), After: c.Query("cursor"), Limit: limit + 1}
+	if !slices.Contains([]market.AssetKind{"", market.Stock, market.Fund, market.BDR, market.Index}, filter.Kind) {
+		invalidParameter(c, "kind")
+		return
+	}
+	if filter.After != "" && !tickerPattern.MatchString(filter.After) {
+		invalidParameter(c, "cursor")
+		return
+	}
+	if len([]rune(filter.Search)) > maxSearch {
+		invalidParameter(c, "search")
+		return
+	}
+	found, err := d.Market.Assets(c.Request.Context(), filter)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	var next string
+	if len(found) > limit { // the extra asset shows that another page follows
+		found = found[:limit]
+		next = found[limit-1].Ticker
+	}
+	c.JSON(http.StatusOK, list[assetView]{Items: mapped(found, viewAsset), NextCursor: next})
+}
+
+func (d API) getAsset(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	found, err := d.Market.Asset(c.Request.Context(), ticker)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := assetDetailView{Asset: viewAsset(found.AssetBar)}
+	if q := found.Quote; q != nil {
+		view.DelayedQuote = &delayedQuoteView{Price: q.Price, Open: q.Open, High: q.High, Low: q.Low, Change: q.Change,
+			DelayMinutes: quoteDelay, FetchedAt: q.FetchedAt}
+	}
+	c.JSON(http.StatusOK, view)
+}
+
+func (d API) listBars(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	to, ok := queryDate(c, "to", calendar.Today(time.Now()))
+	if !ok {
+		return
+	}
+	limit, ok := queryInt(c, "limit", defaultBars, maxBars)
+	if !ok {
+		return
+	}
+	found, err := d.Market.Bars(c.Request.Context(), ticker, to, limit)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, list[barView]{Items: mapped(found, viewBar)})
+}
+
+func (d API) analyseAsset(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	to, ok := queryDate(c, "to", calendar.Today(time.Now()))
+	if !ok {
+		return
+	}
+	found, err := d.AnalyseAsset.Execute(c.Request.Context(), ticker, to)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewAnalysis(found))
+}
+
+func (d API) getOptionChain(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	expiry, ok := queryDate(c, "expiry", time.Time{})
+	if !ok {
+		return
+	}
+	found, err := d.Market.Chain(c.Request.Context(), ticker, expiry)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := chainView{Asset: viewAsset(found.Asset), Expiries: mapped(found.Expiries, formatDate), Options: mapped(found.Options, viewOption)}
+	if !found.Expiry.IsZero() {
+		view.Expiry = formatDate(found.Expiry)
+	}
+	c.JSON(http.StatusOK, view)
+}
+
+func (d API) getOption(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	expiry, ok := queryDate(c, "expiry", time.Time{})
+	if !ok {
+		return
+	}
+	if expiry.IsZero() {
+		invalidParameter(c, "expiry")
+		return
+	}
+	found, err := d.Market.Option(c.Request.Context(), ticker, expiry)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewOption(found))
+}
+
+func getCalendarDay(c *gin.Context) {
+	date, ok := parseDate(c.Param("date"))
+	if !ok {
+		invalidParameter(c, "date")
+		return
+	}
+	c.JSON(http.StatusOK, viewCalendar(calendar.ContextOf(date)))
+}
+
+func pathTicker(c *gin.Context) (string, bool) {
+	ticker := c.Param("ticker")
+	if !tickerPattern.MatchString(ticker) {
+		invalidParameter(c, "ticker")
+		return "", false
+	}
+	return ticker, true
+}
+
+// parseDate accepts only years for which the calendar makes sense.
+func parseDate(text string) (time.Time, bool) {
+	date, err := time.Parse(time.DateOnly, text)
+	return date, err == nil && date.Year() >= earliestYear && date.Year() <= time.Now().Year()+farthestYears
+}
+
+func queryDate(c *gin.Context, name string, missing time.Time) (time.Time, bool) {
+	text := c.Query(name)
+	if text == "" {
+		return missing, true
+	}
+	date, ok := parseDate(text)
+	if !ok {
+		invalidParameter(c, name)
+	}
+	return date, ok
+}

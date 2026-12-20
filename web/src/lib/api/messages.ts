@@ -7,6 +7,8 @@ const messages = new Map([
 	['FORBIDDEN', 'Only platform admins can open this page.'],
 	['NOT_FOUND', 'This does not exist, or no longer does.'],
 	['ALREADY_RESOLVED', 'Somebody has already retried or archived this. Reload the page to see its state.'],
+	['ALREADY_QUEUED', 'This job is already queued or running for that day.'],
+	['INVALID_JOB_DATE', 'The job cannot run for this day. Choose a past session, at most five years ago.'],
 	['SETUP_REFUSED', 'The setup token is wrong, or the platform is already set up.'],
 	['VALIDATION_FAILED', 'The value is not valid. Check it and try again.'],
 	['INVALID_PARAMETER', 'The address of this page is not valid. Go back and start again.'],

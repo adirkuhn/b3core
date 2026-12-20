@@ -15,6 +15,7 @@
 					{ href: '/admin', label: 'Overview' },
 					{ href: '/admin/events', label: 'Events' },
 					{ href: '/admin/dead-letters', label: 'Failures' },
+					{ href: '/admin/jobs', label: 'Jobs' },
 					{ href: '/admin/event-types', label: 'Routing' },
 					{ href: '/admin/settings', label: 'Settings' }
 				]

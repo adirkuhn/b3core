@@ -24,6 +24,7 @@ const adminID = "0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90"
 
 // adminFakes implements what the admin routes need.
 type adminFakes struct {
+	jobs       fakeJobs
 	err        error
 	tenant     uuid.UUID
 	changed    appsettings.ChangeSettingInput
@@ -94,6 +95,7 @@ func adminRouter(t *testing.T, user *fakes, f *adminFakes) http.Handler {
 		Base: base(), SetUp: fakeSetUp{user}, Authenticate: fakeAuthenticate{user}, Queries: f,
 		ListSettings: fakeList{f}, ChangeSetting: fakeChange{f}, ResetSetting: fakeReset{f},
 		RetryDeadLetter: fakeRetry{f}, ArchiveDeadLetter: fakeArchive{f},
+		Jobs: &f.jobs, RequestRun: fakeRequestRun{&f.jobs},
 		Consumers: map[string][]string{"observability.dead_letter.retried": {"dead_letter_retrier"}},
 	})
 	if err != nil {

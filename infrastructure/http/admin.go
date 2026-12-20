@@ -37,6 +37,7 @@ type settingView struct {
 	Description string `json:"description"`
 	Secret      bool   `json:"secret"`
 	IsSet       bool   `json:"is_set"`
+	Default     string `json:"default,omitempty"`
 	Value       string `json:"value,omitempty"`
 }
 
@@ -110,7 +111,7 @@ func (d Admin) listSettings(c *gin.Context) {
 	}
 	items := make([]settingView, len(found))
 	for i, s := range found {
-		items[i] = settingView{Key: s.Key, Description: s.Description, Secret: s.Secret, IsSet: s.IsSet, Value: s.Value}
+		items[i] = settingView{Key: s.Key, Description: s.Description, Secret: s.Secret, IsSet: s.IsSet, Default: s.Default, Value: s.Value}
 	}
 	c.JSON(http.StatusOK, list[settingView]{Items: items})
 }
@@ -257,17 +258,19 @@ func pathID(c *gin.Context) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-func pageSize(c *gin.Context) (int, bool) {
-	text := c.Query("limit")
+func pageSize(c *gin.Context) (int, bool) { return queryInt(c, "limit", defaultPageSize, maxPageSize) }
+
+func queryInt(c *gin.Context, name string, missing, highest int) (int, bool) {
+	text := c.Query(name)
 	if text == "" {
-		return defaultPageSize, true
+		return missing, true
 	}
-	limit, err := strconv.Atoi(text)
-	if err != nil || limit < 1 || limit > maxPageSize {
-		invalidParameter(c, "limit")
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 || n > highest {
+		invalidParameter(c, name)
 		return 0, false
 	}
-	return limit, true
+	return n, true
 }
 
 func invalidParameter(c *gin.Context, name string) {

@@ -6,6 +6,7 @@
 
 	let { setting }: { setting: Schemas['Setting'] } = $props();
 	const action = new Action();
+	const unset = $derived(setting.default ? `Not set, so ${setting.default} applies.` : 'Not set.');
 	const params = $derived({ path: { key: setting.key } });
 	// Follows the stored value until the admin types something else.
 	let value = $derived(setting.value ?? '');
@@ -31,7 +32,7 @@
 	<div class="field">
 		<label for={setting.key}>{setting.key}</label>
 		<small id="{setting.key}-hint">
-			{setting.description}. {setting.is_set ? (setting.secret ? 'A value is stored.' : '') : 'Not set.'}
+			{setting.description}. {setting.is_set ? (setting.secret ? 'A value is stored.' : '') : unset}
 		</small>
 		<div class="row">
 			<input

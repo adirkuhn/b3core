@@ -1,0 +1,309 @@
+package postgres_test
+
+import (
+	"context"
+	"errors"
+	"math"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/infrastructure/postgres"
+	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
+)
+
+func openAs(t *testing.T, role string) *gorm.DB {
+	t.Helper()
+	db, err := postgres.Open(pgtest.RoleDSN(t, role))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// asSystem returns a function that works in a transaction of the system tenant.
+func asSystem(t *testing.T, role string) func(func(context.Context) error) {
+	t.Helper()
+	transactor := postgres.NewTransactor(openAs(t, role))
+	return func(fn func(context.Context) error) {
+		t.Helper()
+		if err := transactor.WithTenant(t.Context(), settings.SystemTenant, fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func resetMarket(t *testing.T) {
+	t.Helper()
+	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, option_quotes, risk_free_rates, delayed_quotes, job_runs")
+}
+
+var (
+	thursday = calendar.Date(2026, 12, 17)
+	friday   = calendar.Date(2026, 12, 18)
+	january  = calendar.Date(2027, 1, 15)
+)
+
+func sampleDay(date time.Time, name string) market.Day {
+	asset := func(ticker string, kind market.AssetKind, volatility *float64) market.AssetBar {
+		return market.AssetBar{Asset: market.Asset{Ticker: ticker, ISIN: "BR" + ticker, Name: name, Class: "ON", Kind: kind},
+			Bar:     chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 1234.5},
+			Average: 10.5, Trades: 7, Quantity: 900, Volatility: volatility}
+	}
+	option := market.OptionQuote{Ticker: "ABCDA110", Expiry: january, Date: date, Underlying: "ABCD3", Kind: pricing.Call, Style: market.European,
+		Strike: 11, Open: 1, High: 2, Low: 0.5, Close: 1.5, Bid: new(1.4), Trades: 3, Quantity: 100, Volume: 150, Spot: 11,
+		Valuation: &market.Valuation{Volatility: 0.3, Greeks: pricing.Greeks{Delta: 0.5, Gamma: 0.1, Theta: -0.01, Vega: 0.02}}}
+	unvalued := option
+	unvalued.Ticker, unvalued.Strike, unvalued.Bid, unvalued.Valuation = "ABCDA100", 10, nil, nil
+	return market.Day{Date: date, Options: []market.OptionQuote{option, unvalued},
+		Assets: []market.AssetBar{asset("ABCD3", market.Stock, new(0.25)), asset("XFUN11", market.Fund, nil)}}
+}
+
+func TestMarketRepository(t *testing.T) {
+	resetMarket(t)
+	write, read := asSystem(t, pgtest.IngestRole), asSystem(t, pgtest.AppRole)
+	var r postgres.MarketRepository
+	write(func(ctx context.Context) error {
+		changed := sampleDay(friday, "NEW 100%")
+		changed.Assets[0].Close = 999
+		return errors.Join(r.SaveDay(ctx, changed), r.SaveDay(ctx, sampleDay(friday, "NEW 100%")), r.SaveDay(ctx, sampleDay(thursday, "OLD")))
+	})
+	want := sampleDay(friday, "NEW 100%")
+
+	read(func(ctx context.Context) error {
+		got, err := r.Asset(ctx, "ABCD3")
+		if !reflect.DeepEqual(got, want.Assets[0]) {
+			t.Errorf("Asset() = %+v\nwant %+v", got, want.Assets[0])
+		}
+		return err
+	})
+	read(func(ctx context.Context) error {
+		if _, err := r.Asset(ctx, "NOPE3"); !errors.Is(err, market.ErrAssetNotFound) {
+			t.Errorf("unknown asset: %v", err)
+		}
+		for name, tt := range map[string]struct {
+			filter market.AssetFilter
+			want   []string
+		}{
+			"all":       {market.AssetFilter{Limit: 9}, []string{"ABCD3", "XFUN11"}},
+			"limit":     {market.AssetFilter{Limit: 1}, []string{"ABCD3"}},
+			"after":     {market.AssetFilter{Limit: 9, After: "ABCD3"}, []string{"XFUN11"}},
+			"kind":      {market.AssetFilter{Limit: 9, Kind: market.Fund}, []string{"XFUN11"}},
+			"ticker":    {market.AssetFilter{Limit: 9, Search: "abc"}, []string{"ABCD3"}},
+			"name":      {market.AssetFilter{Limit: 9, Search: "100%"}, []string{"ABCD3", "XFUN11"}},
+			"wildcard":  {market.AssetFilter{Limit: 9, Search: "_BCD"}, nil},
+			"injection": {market.AssetFilter{Limit: 9, Search: "' OR 1=1 --"}, nil},
+		} {
+			got, err := r.Assets(ctx, tt.filter)
+			var tickers []string
+			for _, a := range got {
+				tickers = append(tickers, a.Ticker)
+			}
+			if err != nil || !slices.Equal(tickers, tt.want) {
+				t.Errorf("%s: %v, %v, want %v", name, tickers, err, tt.want)
+			}
+		}
+		return nil
+	})
+	read(func(ctx context.Context) error {
+		bars, err := r.Bars(ctx, "ABCD3", friday, 5)
+		if len(bars) != 2 || !bars[0].Date.Equal(thursday) || !bars[1].Date.Equal(friday) {
+			t.Errorf("Bars() = %+v", bars)
+		}
+		if one, _ := r.Bars(ctx, "ABCD3", friday, 1); len(one) != 1 || !one[0].Date.Equal(friday) {
+			t.Errorf("last bar = %+v", one)
+		}
+		if old, _ := r.Bars(ctx, "ABCD3", thursday, 5); len(old) != 1 {
+			t.Errorf("until Thursday = %+v", old)
+		}
+		return err
+	})
+	read(func(ctx context.Context) error {
+		expiries, err := r.Expiries(ctx, "ABCD3")
+		if len(expiries) != 1 || !expiries[0].Equal(january) {
+			t.Errorf("Expiries() = %v", expiries)
+		}
+		chain, chainErr := r.Chain(ctx, "ABCD3", january)
+		want.Options[0].UnderlyingISIN, want.Options[1].UnderlyingISIN = "", ""
+		if len(chain) != 2 || !reflect.DeepEqual(chain[0], want.Options[1]) || !reflect.DeepEqual(chain[1], want.Options[0]) {
+			t.Errorf("Chain() = %+v", chain)
+		}
+		option, optionErr := r.Option(ctx, "ABCDA110", january)
+		if !option.Date.Equal(friday) || option.Valuation == nil {
+			t.Errorf("Option() = %+v", option)
+		}
+		if _, err := r.Option(ctx, "ABCDA110", friday); !errors.Is(err, market.ErrOptionNotFound) {
+			t.Errorf("other expiry: %v", err)
+		}
+		return errors.Join(err, chainErr, optionErr)
+	})
+	write(func(ctx context.Context) error {
+		dates, err := r.SessionsSince(ctx, friday)
+		if len(dates) != 1 || !dates[0].Equal(friday) {
+			t.Errorf("SessionsSince() = %v", dates)
+		}
+		return err
+	})
+}
+
+func TestRatesAndQuotes(t *testing.T) {
+	resetMarket(t)
+	write := asSystem(t, pgtest.IngestRole)
+	var r postgres.MarketRepository
+	quote := market.DelayedQuote{Ticker: "ABCD3", Price: 11, Open: 10, High: 12, Low: 9, Change: 0.01, FetchedAt: time.Now().UTC().Truncate(time.Millisecond)}
+	unknown := quote
+	unknown.Ticker = "NOPE3"
+	write(func(ctx context.Context) error {
+		return errors.Join(
+			r.SaveRates(ctx, []market.Rate{{Date: thursday, Selic: 0.1365, CDI: new(0.1364)}}),
+			r.SaveRates(ctx, []market.Rate{{Date: thursday, Selic: 0.14}}),
+			r.SaveDay(ctx, sampleDay(friday, "A")), r.SaveQuotes(ctx, []market.DelayedQuote{quote, unknown}))
+	})
+	write(func(ctx context.Context) error {
+		got, err := r.RateOn(ctx, friday)
+		if got.Selic != 0.14 || got.CDI == nil || math.Abs(*got.CDI-0.1364) > 1e-12 {
+			t.Errorf("RateOn() = %+v", got)
+		}
+		for _, date := range []time.Time{thursday.AddDate(0, 0, -1), thursday.AddDate(0, 0, 15)} {
+			if _, err := r.RateOn(ctx, date); !errors.Is(err, market.ErrNoRate) {
+				t.Errorf("rate on %s: %v", date, err)
+			}
+		}
+		return err
+	})
+	write(func(ctx context.Context) error {
+		got, err := r.Quote(ctx, "ABCD3")
+		if got == nil || !got.FetchedAt.Equal(quote.FetchedAt) || got.Price != 11 {
+			t.Errorf("Quote() = %+v", got)
+		}
+		if none, err := r.Quote(ctx, "XFUN11"); none != nil || err != nil {
+			t.Errorf("no quote: %+v, %v", none, err)
+		}
+		return err
+	})
+}
+
+func TestOnlyIngestWritesMarketData(t *testing.T) {
+	for _, role := range []string{pgtest.AppRole, pgtest.AdminRole, pgtest.RelayRole} {
+		conn := connectAs(t, role)
+		for _, query := range []string{
+			"INSERT INTO risk_free_rates (date, selic) VALUES ('2020-01-01', 0.1)",
+			"UPDATE daily_bars SET close = 1", "DELETE FROM option_quotes", "UPDATE delayed_quotes SET price = 1",
+			"UPDATE assets SET name = 'x'", "UPDATE job_runs SET status = 'waiting'",
+		} {
+			if _, err := conn.Exec(t.Context(), query); err == nil {
+				t.Errorf("%s may %s", role, query)
+			}
+		}
+	}
+	if _, err := connectAs(t, pgtest.AppRole).Exec(t.Context(), "SELECT 1 FROM job_runs"); err == nil {
+		t.Error("the app role can read job runs")
+	}
+}
+
+func TestJobQueue(t *testing.T) {
+	resetMarket(t)
+	write := asSystem(t, pgtest.IngestRole)
+	var r postgres.JobRepository
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	run := func(job jobs.Name, date time.Time, trigger jobs.Trigger) jobs.Run {
+		return jobs.NewRun(job, date, trigger, "urn:b3lab:system", now)
+	}
+	old, prices, rates := run(jobs.DailyPrices, thursday, jobs.ByHistory), run(jobs.DailyPrices, friday, jobs.BySchedule), run(jobs.Rates, friday, jobs.ByHand)
+	later := run(jobs.Rates, thursday, jobs.BySchedule)
+	later.RunAfter = now.Add(time.Hour)
+	add := func(want bool, run jobs.Run) {
+		t.Helper()
+		write(func(ctx context.Context) error {
+			added, err := r.Add(ctx, run)
+			if added != want {
+				t.Errorf("Add(%s %s) = %v", run.Job, run.Trigger, added)
+			}
+			return err
+		})
+	}
+	for _, run := range []jobs.Run{old, prices, rates, later} {
+		add(true, run)
+	}
+	add(false, run(jobs.DailyPrices, friday, jobs.BySchedule)) // same slot
+	add(false, run(jobs.Rates, friday, jobs.ByHand))           // already waiting
+
+	claim := func(at time.Time) (got jobs.Run, found bool) {
+		t.Helper()
+		write(func(ctx context.Context) (err error) {
+			got, found, err = r.Claim(ctx, at, at.Add(-15*time.Minute))
+			return err
+		})
+		return got, found
+	}
+	for _, want := range []jobs.Run{prices, rates, old} {
+		got, found := claim(now)
+		if !found || got.ID != want.ID || got.Status != jobs.Running || got.Attempts != 1 || !got.ReferenceDate.Equal(want.ReferenceDate) || got.StartedAt == nil {
+			t.Fatalf("Claim() = %+v, %v, want %s of %s", got, found, want.Job, want.ReferenceDate)
+		}
+	}
+	if got, found := claim(now); found {
+		t.Errorf("nothing is due, got %+v", got)
+	}
+	add(false, run(jobs.Rates, friday, jobs.ByHand)) // still running
+
+	// The process that ran these has died.
+	if got, found := claim(now.Add(16 * time.Minute)); !found || got.ID != prices.ID || got.Attempts != 2 {
+		t.Errorf("taken over = %+v, %v", got, found)
+	}
+	prices.Attempts = 1
+	prices.Succeed(42, now)
+	write(func(ctx context.Context) error { return r.Save(ctx, prices) })
+	write(func(ctx context.Context) error {
+		got, err := r.Latest(ctx, jobs.DailyPrices, uuid.NullUUID{}, 9)
+		if len(got) != 2 || got[0].ID != prices.ID || got[0].Status != jobs.Succeeded || got[0].Records == nil || *got[0].Records != 42 {
+			t.Errorf("Latest() = %+v", got)
+		}
+		rest, restErr := r.Latest(ctx, jobs.DailyPrices, uuid.NullUUID{UUID: prices.ID, Valid: true}, 9)
+		if len(rest) != 1 || rest[0].ID != old.ID {
+			t.Errorf("second page = %+v", rest)
+		}
+		return errors.Join(err, restErr)
+	})
+}
+
+// The ingest process reads files from the internet, so it must not reach
+// anything that belongs to a customer.
+func TestIngestHasNoOtherAccess(t *testing.T) {
+	resetMarket(t)
+	owner := pgtest.ConnectAsAdmin(t)
+	exec(t, owner, "DELETE FROM system_configs")
+	exec(t, owner, `INSERT INTO system_configs (key, tenant_id, value, secret) VALUES
+		('jobs.rates_time', $1, '"08:00"', NULL), ('google.client_secret', $1, NULL, 'sealed')`, settings.SystemTenant)
+	defer exec(t, owner, "DELETE FROM system_configs")
+
+	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
+		values, err := postgres.NewSettingsRepository(nil).All(ctx)
+		if len(values) != 1 || values["jobs.rates_time"] != "08:00" {
+			t.Errorf("settings = %v", values)
+		}
+		return err
+	})
+
+	conn := connectAs(t, pgtest.IngestRole)
+	for _, query := range []string{
+		"SELECT 1 FROM users", "SELECT 1 FROM sessions", "SELECT 1 FROM tenants", "SELECT 1 FROM domain_events", "SELECT 1 FROM outbox",
+		"SELECT * FROM find_login_by_email('a@example.com')", "DELETE FROM job_runs", "DELETE FROM assets",
+		`INSERT INTO domain_events (tenant_id) VALUES ('11111111-1111-1111-1111-111111111111')`,
+		"UPDATE system_configs SET value = '1'",
+	} {
+		if _, err := conn.Exec(t.Context(), query); err == nil {
+			t.Errorf("ingest may %s", query)
+		}
+	}
+}

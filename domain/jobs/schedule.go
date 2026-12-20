@@ -1,0 +1,51 @@
+package jobs
+
+import (
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/calendar"
+)
+
+// Trading hours, with the 15 minutes that the quotes are late.
+const (
+	firstQuote = 10*time.Hour + 15*time.Minute
+	lastQuote  = 18*time.Hour + 15*time.Minute
+)
+
+// Schedule tells when jobs run, in São Paulo time.
+type Schedule struct {
+	// RatesAt and PricesAt are the time since midnight.
+	RatesAt  time.Duration
+	PricesAt time.Duration
+	// QuotesEvery is zero when delayed quotes are off.
+	QuotesEvery time.Duration
+}
+
+// Slot is a planned start of a job.
+type Slot struct {
+	Job  Name
+	Date time.Time
+	At   time.Time
+}
+
+// Due returns the slots of today that have begun. Asking again returns them
+// again, so a process that was down catches up.
+func (s Schedule) Due(now time.Time) []Slot {
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := calendar.Date(now.Date())
+	if !calendar.IsSession(today) {
+		return nil
+	}
+	var due []Slot
+	add := func(job Name, at time.Duration) {
+		if slot := midnight.Add(at); !slot.After(now) {
+			due = append(due, Slot{job, today, slot})
+		}
+	}
+	add(Rates, s.RatesAt)
+	add(DailyPrices, s.PricesAt)
+	if elapsed := now.Sub(midnight); s.QuotesEvery > 0 && elapsed >= firstQuote && elapsed <= lastQuote {
+		add(DelayedQuotes, elapsed.Truncate(s.QuotesEvery)) // missed quotes are worthless
+	}
+	return due
+}

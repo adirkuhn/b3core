@@ -1,18 +1,22 @@
 <script lang="ts">
-	import type { Schemas } from '#lib/api/client.ts';
-
 	const labels = {
 		pending: 'Waiting',
 		published: 'Delivered',
 		dead: 'Failed',
 		open: 'Needs attention',
 		retried: 'Retried',
-		archived: 'Archived'
+		archived: 'Archived',
+		waiting: 'Waiting',
+		running: 'Running',
+		succeeded: 'Succeeded',
+		failed: 'Failed'
 	};
-	let { state }: { state: Schemas['OutboxStatus'] | Schemas['DeadLetterStatus'] } = $props();
+	let { state }: { state: keyof typeof labels } = $props();
+	const attention = $derived(['dead', 'open', 'failed'].includes(state));
+	const active = $derived(['pending', 'waiting', 'running'].includes(state));
 </script>
 
-<span class={{ attention: state === 'dead' || state === 'open', quiet: state !== 'pending' }}>
+<span class={{ attention: attention, quiet: !attention && !active }}>
 	{labels[state]}
 </span>
 

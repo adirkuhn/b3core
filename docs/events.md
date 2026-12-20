@@ -46,6 +46,67 @@ A user linked a Google account.
 |---|---|---|
 | `user_id` | uuid | The user |
 
+## `jobs.run.failed`
+
+A job gave up after its last attempt.
+
+- Subject: `b3lab.events.jobs.run.failed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `job` | string | The name of the job |
+| `reference_date` | string | The day that the job is about, as YYYY-MM-DD |
+
+## `jobs.run.requested`
+
+A platform admin asked to run a job.
+
+- Subject: `b3lab.events.jobs.run.requested`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `job` | string | The name of the job |
+| `reference_date` | string | The day that the job is about, as YYYY-MM-DD |
+
+## `market.daily_prices.imported`
+
+The prices of one session were stored.
+
+- Subject: `b3lab.events.market.daily_prices.imported`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `date` | string | The session, as YYYY-MM-DD |
+| `assets` | integer | Number of equities |
+| `options` | integer | Number of options |
+
+## `market.delayed_quotes.updated`
+
+Delayed quotes were stored.
+
+- Subject: `b3lab.events.market.delayed_quotes.updated`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `count` | integer | Number of assets with a new price |
+
+## `market.rates.imported`
+
+Risk-free rates were stored.
+
+- Subject: `b3lab.events.market.rates.imported`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `from` | string | First day of the period, as YYYY-MM-DD |
+| `to` | string | Last day of the period, as YYYY-MM-DD |
+| `count` | integer | Number of days with a rate |
+
 ## `observability.dead_letter.archived`
 
 An operator closed a failed event without delivering it again.

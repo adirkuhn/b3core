@@ -1,0 +1,56 @@
+package settings
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/jobs"
+)
+
+// Values are the stored settings by key.
+type Values map[string]string
+
+// Get returns the value of a declared setting, or its default.
+func (v Values) Get(key string) string {
+	if value, ok := v[key]; ok {
+		return value
+	}
+	d, err := Find(key)
+	if err != nil {
+		return ""
+	}
+	return d.Default
+}
+
+// The conversions below cannot fail, because only valid values are stored.
+
+func (v Values) number(key string) float64 {
+	n, _ := strconv.ParseFloat(v.Get(key), 64)
+	return n
+}
+
+func (v Values) timeOfDay(key string) time.Duration {
+	t, _ := time.Parse("15:04", v.Get(key))
+	return time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute
+}
+
+// Thresholds returns the configuration of the chart analysis.
+func (v Values) Thresholds() chart.Thresholds {
+	return chart.Thresholds{TrendADX: v.number(TrendADX), Oversold: v.number(Oversold), Overbought: v.number(Overbought)}
+}
+
+// Schedule returns the configuration of the jobs.
+func (v Values) Schedule() jobs.Schedule {
+	return jobs.Schedule{RatesAt: v.timeOfDay(RatesTime), PricesAt: v.timeOfDay(PricesTime),
+		QuotesEvery: time.Duration(v.number(QuotesInterval)) * time.Minute}
+}
+
+// QuotedTickers returns the assets with delayed quotes.
+func (v Values) QuotedTickers() []string {
+	if v.Get(QuotesTickers) == "" {
+		return nil
+	}
+	return strings.Split(v.Get(QuotesTickers), ",")
+}

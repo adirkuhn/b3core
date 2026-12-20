@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -29,6 +32,15 @@ const (
 	PublicURL          = "app.public_url"
 	GoogleClientID     = "google.client_id"
 	GoogleClientSecret = "google.client_secret"
+
+	TrendADX   = "chart.trend_adx"
+	Oversold   = "chart.rsi_oversold"
+	Overbought = "chart.rsi_overbought"
+
+	RatesTime      = "jobs.rates_time"
+	PricesTime     = "jobs.daily_prices_time"
+	QuotesInterval = "jobs.delayed_quotes_minutes"
+	QuotesTickers  = "jobs.delayed_quotes_tickers"
 )
 
 // Definition declares a setting. All values are text.
@@ -37,13 +49,23 @@ type Definition struct {
 	Description string
 	// Secret values are stored encrypted and never shown again.
 	Secret bool
-	valid  func(value string) bool
+	// Default applies while the setting has no value. It may be empty.
+	Default string
+	valid   func(value string) bool
 }
 
 var definitions = []Definition{
 	{Key: PublicURL, Description: "HTTPS origin under which browsers reach the platform", valid: isOrigin},
+	{Key: Overbought, Description: "RSI above which an asset counts as overbought", Default: "70", valid: isNumber(50, 100)},
+	{Key: Oversold, Description: "RSI below which an asset counts as oversold", Default: "30", valid: isNumber(0, 50)},
+	{Key: TrendADX, Description: "Lowest ADX of a trend", Default: "25", valid: isNumber(0, 100)},
 	{Key: GoogleClientID, Description: "OAuth client ID for the Google login", valid: isText},
 	{Key: GoogleClientSecret, Description: "OAuth client secret for the Google login", Secret: true, valid: isText},
+	{Key: PricesTime, Description: "Time of the daily price import, in São Paulo", Default: "21:00", valid: isTime},
+	{Key: QuotesInterval, Description: "Minutes between updates of delayed quotes, or 0 to turn them off", Default: "0",
+		valid: func(v string) bool { return v == "0" || isNumber(5, 120)(v) && !strings.Contains(v, ".") }},
+	{Key: QuotesTickers, Description: "Assets with delayed quotes, separated by commas, at most 50", valid: isTickers},
+	{Key: RatesTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30", valid: isTime},
 }
 
 // Definitions returns all settings, ordered by key.
@@ -76,6 +98,22 @@ func isText(value string) bool {
 	return value != "" && len(value) <= 2000 && utf8.ValidString(value) && strings.TrimSpace(value) == value &&
 		!strings.ContainsFunc(value, unicode.IsControl)
 }
+
+func isNumber(low, high float64) func(string) bool {
+	return func(value string) bool {
+		n, err := strconv.ParseFloat(value, 64)
+		return err == nil && n >= low && n <= high
+	}
+}
+
+func isTime(value string) bool {
+	_, err := time.Parse("15:04", value)
+	return err == nil && len(value) == 5
+}
+
+var tickers = regexp.MustCompile(`^[A-Z0-9]{5,12}(,[A-Z0-9]{5,12}){0,49}$`)
+
+func isTickers(value string) bool { return tickers.MatchString(value) }
 
 func isOrigin(value string) bool {
 	u, err := url.Parse(value)

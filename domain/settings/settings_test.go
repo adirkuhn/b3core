@@ -5,7 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/settings"
 )
 
@@ -31,6 +34,10 @@ func TestDefinitions(t *testing.T) {
 func TestValidate(t *testing.T) {
 	for key, values := range map[string]map[string]bool{
 		settings.GoogleClientID: {"id": true, "": false, " id": false, "a\nb": false, strings.Repeat("x", 2001): false},
+		settings.TrendADX:       {"25": true, "0.5": true, "101": false, "NaN": false, "x": false},
+		settings.PricesTime:     {"21:00": true, "9:30": false, "24:00": false, "": false},
+		settings.QuotesInterval: {"0": true, "15": true, "4": false, "15.5": false, "121": false},
+		settings.QuotesTickers:  {"PETR4,VALE3": true, "petr4": false, "PETR4,": false, "../x": false},
 		settings.PublicURL: {"https://b3.example.com": true, "https://b3.example.com:8443": true, "http://b3.example.com": false,
 			"https://b3.example.com/": false, "https://b3.example.com/x": false, "https://u:p@b3.example.com": false,
 			"https://": false, "javascript:alert(1)": false},
@@ -44,5 +51,24 @@ func TestValidate(t *testing.T) {
 				t.Errorf("%s = %q: error = %v, want valid = %v", key, value, err, valid)
 			}
 		}
+	}
+}
+
+func TestDefaultsAreValidAndUsed(t *testing.T) {
+	for _, d := range settings.Definitions() {
+		if d.Default != "" && d.Validate(d.Default) != nil {
+			t.Errorf("default of %s is invalid", d.Key)
+		}
+	}
+	none := settings.Values{}
+	if got := none.Thresholds(); got != chart.DefaultThresholds {
+		t.Errorf("thresholds = %+v", got)
+	}
+	if got := none.Schedule(); got != (jobs.Schedule{RatesAt: 570 * time.Minute, PricesAt: 21 * time.Hour}) || none.QuotedTickers() != nil {
+		t.Errorf("schedule = %+v, tickers = %v", got, none.QuotedTickers())
+	}
+	some := settings.Values{settings.QuotesInterval: "15", settings.QuotesTickers: "PETR4,VALE3", settings.TrendADX: "20.5"}
+	if some.Schedule().QuotesEvery != 15*time.Minute || len(some.QuotedTickers()) != 2 || some.Thresholds().TrendADX != 20.5 {
+		t.Errorf("values are ignored: %+v", some.Schedule())
 	}
 }

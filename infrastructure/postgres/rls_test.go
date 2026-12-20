@@ -11,13 +11,14 @@ import (
 )
 
 // unprotectedTables lists tables without forced RLS or without a policy for
-// the app role. Only the migration history is exempt.
+// the app role. The migration history and the listed tables are exempt. They hold
+// nothing that belongs to a tenant.
 const unprotectedTables = `
 	SELECT c.relname::text
 	FROM pg_class c
 	WHERE c.relnamespace = 'public'::regnamespace
 	  AND c.relkind IN ('r', 'p')
-	  AND c.relname <> 'goose_db_version'
+	  AND c.relname <> ALL (ARRAY['goose_db_version', 'assets', 'daily_bars', 'option_quotes', 'risk_free_rates', 'delayed_quotes', 'job_runs'])
 	  AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
 	      SELECT 1 FROM pg_policy p
 	      WHERE p.polrelid = c.oid AND 'b3core_app'::regrole = ANY (p.polroles)))
@@ -46,7 +47,7 @@ func TestEveryTableForcesRLS(t *testing.T) {
 }
 
 func TestRolesCannotBypassRLS(t *testing.T) {
-	for _, role := range []string{pgtest.AppRole, pgtest.RelayRole, pgtest.AdminRole} {
+	for _, role := range []string{pgtest.AppRole, pgtest.RelayRole, pgtest.AdminRole, pgtest.IngestRole} {
 		n := count(t, pgtest.ConnectAsAdmin(t), `SELECT count(*) FROM pg_roles
 			WHERE rolname = $1 AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb`, role)
 		if n != 1 {

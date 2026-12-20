@@ -1,0 +1,104 @@
+package market
+
+import (
+	"context"
+	"time"
+
+	"github.com/adirkuhn/b3core/application"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
+)
+
+// AssetDetail is an asset with its last bar and its delayed quote, if any.
+type AssetDetail struct {
+	market.AssetBar
+	Quote *market.DelayedQuote
+}
+
+// Chain is the options of one expiry.
+type Chain struct {
+	Asset    market.AssetBar
+	Expiries []time.Time
+	Expiry   time.Time
+	Options  []market.OptionQuote
+}
+
+// Browse reads market data. It belongs to no tenant, so the caller only has to
+// be logged in.
+type Browse struct {
+	transactor application.Transactor
+	reader     market.Reader
+}
+
+// NewBrowse wires the use case.
+func NewBrowse(transactor application.Transactor, reader market.Reader) *Browse {
+	return &Browse{transactor, reader}
+}
+
+func read[T any](ctx context.Context, uc *Browse, find func(ctx context.Context) (T, error)) (T, error) {
+	var found T
+	err := uc.transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
+		found, err = find(ctx)
+		return err
+	})
+	return found, err
+}
+
+// Assets lists assets with their last bar.
+func (uc *Browse) Assets(ctx context.Context, filter market.AssetFilter) ([]market.AssetBar, error) {
+	return read(ctx, uc, func(ctx context.Context) ([]market.AssetBar, error) { return uc.reader.Assets(ctx, filter) })
+}
+
+// Asset returns one asset, or ErrAssetNotFound.
+func (uc *Browse) Asset(ctx context.Context, ticker string) (AssetDetail, error) {
+	return read(ctx, uc, func(ctx context.Context) (AssetDetail, error) {
+		asset, err := uc.reader.Asset(ctx, ticker)
+		if err != nil {
+			return AssetDetail{}, err
+		}
+		quote, err := uc.reader.Quote(ctx, ticker)
+		return AssetDetail{asset, quote}, err
+	})
+}
+
+// Bars returns the last bars up to a date, or ErrAssetNotFound.
+func (uc *Browse) Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error) {
+	return read(ctx, uc, func(ctx context.Context) ([]market.AssetBar, error) {
+		if _, err := uc.reader.Asset(ctx, ticker); err != nil {
+			return nil, err
+		}
+		return uc.reader.Bars(ctx, ticker, to, limit)
+	})
+}
+
+// Chain returns the options of an expiry. A zero expiry means the next one.
+func (uc *Browse) Chain(ctx context.Context, ticker string, expiry time.Time) (Chain, error) {
+	return read(ctx, uc, func(ctx context.Context) (Chain, error) {
+		asset, err := uc.reader.Asset(ctx, ticker)
+		if err != nil {
+			return Chain{}, err
+		}
+		chain := Chain{Asset: asset, Expiry: expiry}
+		if chain.Expiries, err = uc.reader.Expiries(ctx, ticker); err != nil {
+			return Chain{}, err
+		}
+		if expiry.IsZero() {
+			for _, e := range chain.Expiries {
+				if e.After(asset.Date) { // options that expire on the day have no value left
+					chain.Expiry = e
+					break
+				}
+			}
+			if chain.Expiry.IsZero() {
+				return chain, nil
+			}
+		}
+		chain.Options, err = uc.reader.Chain(ctx, ticker, chain.Expiry)
+		return chain, err
+	})
+}
+
+// Option returns the last quote of an option, or ErrOptionNotFound.
+func (uc *Browse) Option(ctx context.Context, ticker string, expiry time.Time) (market.OptionQuote, error) {
+	return read(ctx, uc, func(ctx context.Context) (market.OptionQuote, error) { return uc.reader.Option(ctx, ticker, expiry) })
+}

@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/adirkuhn/b3core/application/identity"
+	"github.com/adirkuhn/b3core/application/jobs"
 	"github.com/adirkuhn/b3core/application/observability"
 	"github.com/adirkuhn/b3core/application/settings"
 	"github.com/adirkuhn/b3core/application/tenancy"
@@ -77,6 +78,8 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		Queries:           postgres.NewObservabilityQueries(db),
 		RetryDeadLetter:   observability.NewRetryDeadLetter(transactor, deadLetters, recorder, now),
 		ArchiveDeadLetter: observability.NewArchiveDeadLetter(transactor, deadLetters, recorder, now),
+		Jobs:              jobs.NewListJobs(transactor, postgres.JobRepository{}),
+		RequestRun:        jobs.NewRequestRun(transactor, postgres.JobRepository{}, recorder, now),
 		Consumers:         consumers.Subscriptions(),
 	})
 	if err != nil {
