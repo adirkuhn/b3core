@@ -14,6 +14,9 @@ import (
 
 // CreateTenantInput is the request to create a tenant.
 type CreateTenantInput struct {
+	// ID is optional. A caller sets it to create the tenant inside its own
+	// transaction for that tenant.
+	ID     uuid.UUID
 	Name   string
 	Origin events.Origin
 }
@@ -48,6 +51,9 @@ func (uc *CreateTenant) Execute(ctx context.Context, input CreateTenantInput) (C
 	tenant, err := tenancy.NewTenant(input.Name, now)
 	if err != nil {
 		return CreateTenantOutput{}, err
+	}
+	if input.ID != uuid.Nil {
+		tenant.ID = input.ID
 	}
 	event, err := events.NewTenantCreated(tenant.ID, input.Origin, now)
 	if err != nil {

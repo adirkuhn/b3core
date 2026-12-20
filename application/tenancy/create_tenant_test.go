@@ -113,3 +113,12 @@ func TestCreateTenantReportsStorageErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateTenantWithGivenID(t *testing.T) {
+	f := &fakes{}
+	id := uuid.New()
+	got, err := f.execute(t, app.CreateTenantInput{ID: id, Name: "Acme", Origin: origin})
+	if err != nil || got.ID != id || f.created[0].ID != id || f.recorded[0].TenantID != id {
+		t.Errorf("Execute() = %+v, %v, want ID %v", got, err, id)
+	}
+}
