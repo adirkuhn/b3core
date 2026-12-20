@@ -143,6 +143,3 @@ All development work follows this mandatory lifecycle:
 • Phase 3 — B3/BCB Ingestion & Quantitative Engine: Event-driven workers for COTAHIST, UP2DATA, 15-minute intraday quotes, and BCB Selic; Black-Scholes IV/Greeks solver, technical indicators, chart regime classifier, and macro/seasonal calendar.
 • Phase 4 — Strategy Engine, Trade Journal & Svelte Terminal: Option strategy builder with the three separate probabilities, Svelte + TradingView Lightweight Charts UI with entry/target/stop overlays, and interactive trade journal with historical win-rate feedback.
 • Phase 5 — Brapi/OpLab Public API & Hardening: Tenant/user API key management, OpenAPI 3.1 documentation portal, rate limiting, and full end-to-end TDD + AppSec audit.
-With the English specification ready, how would you like to begin Phase 1?
-Define the Phase 1 OpenAPI contracts & domain events (Admin setup, dynamic config, auth, and event/DLQ observability endpoints)Design the Phase 1 PostgreSQL Goose migrations (restricted app role, FORCE RLS policies, outbox, processed_events, and system_configs)
-As respostas de IA podem incluir erros. Saiba mais

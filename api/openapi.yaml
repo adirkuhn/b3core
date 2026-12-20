@@ -1,0 +1,110 @@
+openapi: 3.1.0
+info:
+  title: b3core API
+  version: 0.1.0
+  description: Phase 1 exposes health probes only. Business endpoints start in Phase 2.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: health
+    description: Probes for the process supervisor
+security: []
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      operationId: getLiveness
+      summary: Report that the process is running
+      responses:
+        "200":
+          description: The process is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        default:
+          $ref: "#/components/responses/Problem"
+  /readyz:
+    get:
+      tags: [health]
+      operationId: getReadiness
+      summary: Report whether the process can serve requests
+      description: Checks PostgreSQL. The failing dependency is logged, never returned.
+      responses:
+        "200":
+          description: Ready to serve requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Problem:
+      description: The request failed
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            code: NOT_READY
+            request_id: 0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90
+  schemas:
+    HealthStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Problem:
+      description: Shared error body, based on RFC 9457.
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          maxLength: 200
+        title:
+          type: string
+          maxLength: 200
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        code:
+          description: Stable identifier that clients can branch on and translate.
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]{2,63}$"
+        request_id:
+          type: string
+          format: uuid
+        errors:
+          description: Field errors, present only for validation failures.
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, code]
+            properties:
+              field:
+                type: string
+                maxLength: 200
+              code:
+                type: string
+                pattern: "^[A-Z][A-Z0-9_]{2,63}$"

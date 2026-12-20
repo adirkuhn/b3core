@@ -4,7 +4,12 @@ Multi-tenant platform for analysing B3 (Brazilian exchange) equities and options
 
 `requirements.md` is the full specification. Read the relevant section before designing a feature. Detailed rules live in `.claude/rules/` and load when matching files are touched.
 
-**Status:** specification only, no code yet. Next is Phase 1 (section 7 of the spec). Add build, test and lint commands here once they exist.
+**Status:** Phase 1 in progress. `docs/design/phase-1.md` is the approved design and lists the build order.
+
+## Commands
+
+- `make check`: formatting, module tidiness, vet and tests. CI runs the same command, so run it before every commit.
+- `go test ./internal/archtest`: layer import rules only.
 
 ## Workflow (mandatory)
 
@@ -38,14 +43,18 @@ Dependencies point inward: `infrastructure → application → domain`.
 - Every entity and event has a canonical URI (`urn:b3lab:...`) and a REST URL.
 - Runtime configuration belongs in the database through the Admin Console. The only environment variables are `DB_DSN`, `GOOSE_DBSTRING`, `NATS_URL` and `MASTER_KEY`.
 
+## Settled decisions
+
+The user approved these. Where the specification says otherwise, follow these.
+
+- **Sessions:** opaque server-side sessions in HttpOnly cookies. JWT validation applies only to Google ID tokens.
+- **Database roles:** separate roles for app, relay and admin instead of a `bypass_rls` setting. Each process gets its own role through its own `DB_DSN`.
+- **Setup wizard:** protected by a one-time token printed in the server log.
+
 ## Open decisions
 
-Ask the user before building on any of these. Remove each one when it is settled.
+Ask the user before building on these. Remove each one when it is settled.
 
-- **Outbox relay access:** it must read events of all tenants, but the app role is restricted by RLS. Needs its own role or policy.
-- **super_admin access:** the spec uses a `bypass_rls` setting that the app role could set itself. A separate database role is the proposed alternative.
-- **Sessions:** the spec mentions both session cookies and JWT. Opaque server-side sessions are proposed.
-- **Setup wizard:** needs protection so the first visitor cannot claim the admin account. A one-time token in the server log is proposed.
 - **B3 data licensing:** check redistribution rights before exposing quotes through the public API.
 
 ## Public repository
