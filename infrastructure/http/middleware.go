@@ -25,6 +25,21 @@ func requestID(c *gin.Context) string {
 	return c.GetString(requestIDKey)
 }
 
+// correlationID links the events of a request to its log entries.
+func correlationID(c *gin.Context) uuid.UUID {
+	return uuid.MustParse(requestID(c))
+}
+
+// refuseOtherOrigins stops other sites from using the session cookie.
+func refuseOtherOrigins() gin.HandlerFunc {
+	protection := http.NewCrossOriginProtection()
+	return func(c *gin.Context) {
+		if err := protection.Check(c.Request); err != nil {
+			abort(c, http.StatusForbidden, "CROSS_ORIGIN")
+		}
+	}
+}
+
 func secureHeaders(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "no-store")

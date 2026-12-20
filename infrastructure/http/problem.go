@@ -1,23 +1,33 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/tenancy"
 )
 
 // problem is the body of every error response, based on RFC 9457. It never
 // contains the cause, which is only logged.
 type problem struct {
-	Type      string `json:"type"`
-	Title     string `json:"title"`
-	Status    int    `json:"status"`
-	Code      string `json:"code"`
-	RequestID string `json:"request_id"`
+	Type      string       `json:"type"`
+	Title     string       `json:"title"`
+	Status    int          `json:"status"`
+	Code      string       `json:"code"`
+	RequestID string       `json:"request_id"`
+	Errors    []fieldError `json:"errors,omitempty"`
+}
+
+type fieldError struct {
+	Field string `json:"field"`
+	Code  string `json:"code"`
 }
 
 // abort ends the request with a problem. Clients branch on the code.
-func abort(c *gin.Context, status int, code string) {
+func abort(c *gin.Context, status int, code string, fields ...fieldError) {
 	c.Header("Content-Type", "application/problem+json")
 	c.AbortWithStatusJSON(status, problem{
 		Type:      "about:blank",
@@ -25,5 +35,35 @@ func abort(c *gin.Context, status int, code string) {
 		Status:    status,
 		Code:      code,
 		RequestID: requestID(c),
+		Errors:    fields,
 	})
+}
+
+// expected lists the errors that a client can act on.
+var expected = []struct {
+	err    error
+	status int
+	code   string
+	fields []fieldError
+}{
+	{identity.ErrNotAuthenticated, http.StatusUnauthorized, "NOT_AUTHENTICATED", nil},
+	{identity.ErrInvalidCredentials, http.StatusUnauthorized, "INVALID_CREDENTIALS", nil},
+	{identity.ErrTooManyAttempts, http.StatusTooManyRequests, "TOO_MANY_ATTEMPTS", nil},
+	{identity.ErrSetupRefused, http.StatusForbidden, "SETUP_REFUSED", nil},
+	{identity.ErrInvalidEmail, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"email", "INVALID_EMAIL"}}},
+	{identity.ErrInvalidPassword, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"password", "INVALID_PASSWORD"}}},
+	{tenancy.ErrInvalidName, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tenant_name", "INVALID_NAME"}}},
+}
+
+// fail answers with the problem for an error of a use case. It logs an
+// unexpected error and hides it from the client.
+func (d Base) fail(c *gin.Context, err error) {
+	for _, e := range expected {
+		if errors.Is(err, e.err) {
+			abort(c, e.status, e.code, e.fields...)
+			return
+		}
+	}
+	d.Log.ErrorContext(c.Request.Context(), "request failed", "request_id", requestID(c), "error", err)
+	abort(c, http.StatusInternalServerError, "INTERNAL_ERROR")
 }

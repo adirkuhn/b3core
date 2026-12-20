@@ -22,3 +22,14 @@ func Require(names ...string) (map[string]string, error) {
 	}
 	return values, nil
 }
+
+// List splits a comma separated value and drops empty entries.
+func List(value string) []string {
+	var items []string
+	for item := range strings.SplitSeq(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
+}

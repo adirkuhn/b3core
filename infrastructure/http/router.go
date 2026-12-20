@@ -3,11 +3,14 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
+
+	app "github.com/adirkuhn/b3core/application/identity"
+	"github.com/adirkuhn/b3core/domain/identity"
 )
 
 // Pinger checks that a dependency answers. *sql.DB implements it.
@@ -15,29 +18,84 @@ type Pinger interface {
 	PingContext(ctx context.Context) error
 }
 
-// NewRouter returns the handler of all routes.
-func NewRouter(database Pinger, log *slog.Logger) *gin.Engine {
+// Use cases that the routes need.
+type (
+	// LogIn starts a session.
+	LogIn interface {
+		Execute(ctx context.Context, input app.LogInInput) (app.LogInOutput, error)
+	}
+	// LogOut ends a session.
+	LogOut interface {
+		Execute(ctx context.Context, input app.LogOutInput) error
+	}
+	// Authenticate finds the user of a session token.
+	Authenticate interface {
+		Execute(ctx context.Context, token string) (identity.Identity, error)
+	}
+	// SetUp creates the first tenant and platform admin.
+	SetUp interface {
+		Execute(ctx context.Context, input app.SetUpInput) (app.SetUpOutput, error)
+	}
+)
+
+// Base is what every process needs.
+type Base struct {
+	Database Pinger
+	Log      *slog.Logger
+	// TrustedProxies are the networks whose X-Forwarded-For header is believed.
+	TrustedProxies []string
+}
+
+// API contains the dependencies of the public API.
+type API struct {
+	Base
+	LogIn        LogIn
+	LogOut       LogOut
+	Authenticate Authenticate
+}
+
+// Admin contains the dependencies of the admin process.
+type Admin struct {
+	Base
+	SetUp SetUp
+}
+
+// NewAPIRouter returns the routes of the public API.
+func NewAPIRouter(d API) (*gin.Engine, error) {
+	router, err := newRouter(d.Base)
+	if err != nil {
+		return nil, err
+	}
+	v1 := router.Group("/api/v1")
+	v1.POST("/session", d.logIn)
+	private := v1.Group("", d.requireSession(d.Authenticate))
+	private.GET("/session", getSession)
+	private.DELETE("/session", d.logOut)
+	return router, nil
+}
+
+// NewAdminRouter returns the routes of the admin process.
+func NewAdminRouter(d Admin) (*gin.Engine, error) {
+	router, err := newRouter(d.Base)
+	if err != nil {
+		return nil, err
+	}
+	router.POST("/api/v1/setup", d.setUp)
+	return router, nil
+}
+
+func newRouter(d Base) (*gin.Engine, error) {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	if err := router.SetTrustedProxies(d.TrustedProxies); err != nil {
+		return nil, fmt.Errorf("trusted proxies: %w", err)
+	}
 	router.HandleMethodNotAllowed = true
-	router.Use(identify, secureHeaders, logRequests(log), recoverPanics(log))
+	router.Use(identify, secureHeaders, logRequests(d.Log), recoverPanics(d.Log), refuseOtherOrigins())
 	router.NoRoute(func(c *gin.Context) { abort(c, http.StatusNotFound, "NOT_FOUND") })
 	router.NoMethod(func(c *gin.Context) { abort(c, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED") })
 
 	router.GET("/healthz", getLiveness)
-	router.GET("/readyz", getReadiness(database, log))
-	return router
-}
-
-// NewServer returns a server that limits how long a client can occupy it.
-func NewServer(addr string, handler http.Handler) *http.Server {
-	return &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    64 << 10,
-	}
+	router.GET("/readyz", getReadiness(d.Database, d.Log))
+	return router, nil
 }

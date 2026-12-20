@@ -118,3 +118,14 @@ func TestSecretBoxRejectsWeakKeysWithoutQuotingThem(t *testing.T) {
 		}
 	}
 }
+
+func TestOneTimeToken(t *testing.T) {
+	guard, token := crypto.NewOneTimeToken()
+	if len(token) < 26 || !guard.Matches(token) || guard.Matches(token+"x") || guard.Matches("") {
+		t.Errorf("token %q is not checked correctly", token)
+	}
+	var closed crypto.OneTimeToken
+	if closed.Matches("") || closed.Matches(token) {
+		t.Error("the zero value matches a token")
+	}
+}

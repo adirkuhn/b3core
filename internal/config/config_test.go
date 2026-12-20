@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,5 +26,14 @@ func TestRequireNamesMissingVariablesWithoutValues(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "B3CORE_TEST_B") || !strings.Contains(msg, "B3CORE_TEST_C") || strings.Contains(msg, "secret") {
 		t.Errorf("error = %q", msg)
+	}
+}
+
+func TestList(t *testing.T) {
+	if got := config.List(" 10.0.0.0/8, ,::1"); !slices.Equal(got, []string{"10.0.0.0/8", "::1"}) {
+		t.Errorf("List() = %q", got)
+	}
+	if got := config.List(""); len(got) != 0 {
+		t.Errorf("List(\"\") = %q", got)
 	}
 }

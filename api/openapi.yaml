@@ -1,14 +1,20 @@
 openapi: 3.1.0
 info:
   title: b3core API
-  version: 0.1.0
-  description: Phase 1 exposes health probes only. Business endpoints start in Phase 2.
+  version: 0.2.0
+  description: >-
+    Browsers authenticate with the session cookie. Requests that change data are
+    refused when they come from another origin.
 servers:
   - url: http://localhost:8080
     description: Local development
 tags:
   - name: health
     description: Probes for the process supervisor
+  - name: session
+    description: Login and logout
+  - name: setup
+    description: First run of the platform, served by the admin process
 security: []
 paths:
   /healthz:
@@ -46,7 +52,90 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/session:
+    post:
+      tags: [session]
+      operationId: logIn
+      summary: Log in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogInRequest"
+      responses:
+        "201":
+          description: Logged in
+          headers:
+            Set-Cookie:
+              description: The `__Host-session` cookie, HttpOnly, Secure and SameSite=Lax
+              schema:
+                type: string
+                maxLength: 4096
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionStarted"
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    get:
+      tags: [session]
+      operationId: getSession
+      summary: Show who is logged in
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUser"
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [session]
+      operationId: logOut
+      summary: Log out
+      security: [{ session: [] }]
+      responses:
+        "204":
+          description: Logged out
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/setup:
+    post:
+      tags: [setup]
+      operationId: setUp
+      summary: Create the first tenant and the platform admin
+      description: >-
+        Works once. The admin process logs the token at startup while no platform
+        admin exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetUpRequest"
+      responses:
+        "201":
+          description: The platform is ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetUpResult"
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-session
   responses:
     Problem:
       description: The request failed
@@ -61,6 +150,52 @@ components:
             code: NOT_READY
             request_id: 0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90
   schemas:
+    Email:
+      type: string
+      format: email
+      minLength: 3
+      maxLength: 254
+      examples: [ana@example.com]
+    LogInRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+        password: { type: string, minLength: 1, maxLength: 512 }
+    SessionStarted:
+      type: object
+      additionalProperties: false
+      required: [expires_at]
+      properties:
+        expires_at: { type: string, format: date-time }
+    CurrentUser:
+      type: object
+      additionalProperties: false
+      required: [id, uri, tenant_id, email, role, platform_admin]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, pattern: "^urn:b3lab:user:" }
+        tenant_id: { type: string, format: uuid }
+        email: { $ref: "#/components/schemas/Email" }
+        role: { type: string, enum: [owner, member] }
+        platform_admin: { type: boolean }
+    SetUpRequest:
+      type: object
+      additionalProperties: false
+      required: [token, tenant_name, email, password]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 100 }
+        tenant_name: { type: string, minLength: 1, maxLength: 200 }
+        email: { $ref: "#/components/schemas/Email" }
+        password: { type: string, minLength: 12, maxLength: 128 }
+    SetUpResult:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, user_id]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
     HealthStatus:
       type: object
       additionalProperties: false

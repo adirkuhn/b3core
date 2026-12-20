@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/pb33f/libopenapi"
 	validator "github.com/pb33f/libopenapi-validator"
@@ -53,7 +54,11 @@ func request(method, target string) *http.Request {
 func serve(database httpapi.Pinger, r *http.Request) (*httptest.ResponseRecorder, string) {
 	var logged bytes.Buffer
 	w := httptest.NewRecorder()
-	httpapi.NewRouter(database, slog.New(slog.NewJSONHandler(&logged, nil))).ServeHTTP(w, r)
+	router, err := httpapi.NewAPIRouter(httpapi.API{Base: httpapi.Base{Database: database, Log: slog.New(slog.NewJSONHandler(&logged, nil))}})
+	if err != nil {
+		panic(err)
+	}
+	router.ServeHTTP(w, r)
 	return w, logged.String()
 }
 
@@ -114,11 +119,14 @@ func TestRoutesMatchTheContract(t *testing.T) {
 			documented = append(documented, strings.ToUpper(method)+" "+path)
 		}
 	}
-	for _, route := range httpapi.NewRouter(up, slog.New(slog.DiscardHandler)).Routes() {
-		served = append(served, route.Method+" "+route.Path)
+	for _, router := range []*gin.Engine{newFakes().api(t), newFakes().admin(t)} {
+		for _, route := range router.Routes() {
+			served = append(served, route.Method+" "+route.Path)
+		}
 	}
 	slices.Sort(documented)
 	slices.Sort(served)
+	served = slices.Compact(served) // both processes serve the probes
 	if !slices.Equal(documented, served) {
 		t.Errorf("documented routes = %v, served routes = %v", documented, served)
 	}

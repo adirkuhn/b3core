@@ -21,6 +21,7 @@ make check   # formatting, module tidiness, vet and tests, same as CI
 | Command | Purpose | Environment |
 |---|---|---|
 | `go run ./cmd/api` | HTTP API on `:8080`, or `-addr` | `DB_DSN` as `b3core_app` |
+| `go run ./cmd/admin` | Setup and admin API on `:8081`, or `-addr` | `DB_DSN` as `b3core_admin` |
 | `go run ./cmd/worker` | Handles events and stores dead letters | `DB_DSN` as `b3core_app`, `NATS_URL` |
 | `go run ./cmd/relay` | Publishes the outbox to NATS | `DB_DSN` as `b3core_relay`, `NATS_URL` |
 
@@ -30,12 +31,16 @@ Apply migrations first, as a role with `BYPASSRLS` and `CREATEROLE`:
 goose -dir infrastructure/postgres/migrations postgres "$GOOSE_DBSTRING" up
 ```
 
-They create both roles without a login. Enable it outside git with `ALTER ROLE ... LOGIN PASSWORD ...`.
+They create the roles without a login. Enable it outside git with `ALTER ROLE ... LOGIN PASSWORD ...`.
 
 In production, also:
 
 - Require TLS to PostgreSQL with `sslmode=verify-full`.
 - Protect NATS with TLS and credentials, and allow only the relay and the worker to publish. The worker trusts the tenant named in an event.
+
+On the first start, `cmd/admin` logs a `setup_token`. Send it to `POST /api/v1/setup` to create the first tenant and the platform admin.
+
+Serve `cmd/api` and `cmd/admin` from one HTTPS origin behind a reverse proxy, and name the proxy with `-trusted-proxies`. Otherwise all logins seem to come from one address and share its limit.
 
 The API contract is in [api/openapi.yaml](api/openapi.yaml), the event catalog in [docs/events.md](docs/events.md).
 
