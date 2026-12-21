@@ -40,3 +40,9 @@ export function chainRows(options: Schemas['OptionQuote'][]): ChainRow[] {
 	}
 	return rows.sort((a, b) => a.strike - b.strike);
 }
+
+/** The first row over the price, where the table marks it. Past the last row when all are under it. */
+export function spotRow(rows: ChainRow[], spot: number): number {
+	const i = rows.findIndex((r) => r.strike > spot);
+	return i < 0 ? rows.length : i;
+}

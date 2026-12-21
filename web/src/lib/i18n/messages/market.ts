@@ -480,7 +480,8 @@ const en = {
 	'chart.short': 'short',
 	'chart.medium': 'medium',
 	'chart.long': 'long',
-	'chart.since': 'Price history starts on {day}.'
+	'chart.since': 'Price history starts on {day}.',
+	'chain.price': 'Share price'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -966,7 +967,8 @@ const pt: Record<keyof typeof en, string> = {
 	'chart.short': 'curto',
 	'chart.medium': 'médio',
 	'chart.long': 'longo',
-	'chart.since': 'O histórico de preços começa em {day}.'
+	'chart.since': 'O histórico de preços começa em {day}.',
+	'chain.price': 'Preço da ação'
 };
 
 export default { en, pt };

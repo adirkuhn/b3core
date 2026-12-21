@@ -38,8 +38,10 @@
 	button {
 		display: inline-grid;
 		place-items: center;
+		position: relative;
 		width: 1.35rem;
 		height: 1.35rem;
+		min-height: 0;
 		padding: 0;
 		border: 1px solid var(--accent);
 		border-radius: 50%;
@@ -49,6 +51,12 @@
 			italic 600 0.8rem/1 Georgia,
 			serif;
 		cursor: help;
+	}
+	/* A finger needs more room than the circle takes. */
+	button::after {
+		content: '';
+		position: absolute;
+		inset: -0.6rem;
 	}
 	.tip {
 		position: absolute;

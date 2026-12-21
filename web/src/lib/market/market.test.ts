@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { formatDay, formatNet, scopeName, structureName } from './format.ts';
-import { chainRows, levelLines, movingAverage } from './series.ts';
+import { chainRows, spotRow, levelLines, movingAverage } from './series.ts';
 
 const bar = (date: string, close: number) => ({ date, close }) as Schemas['Bar'];
 const option = (kind: 'call' | 'put', strike: number, ticker: string) =>
@@ -59,5 +59,16 @@ describe('format', () => {
 		expect(scopeName('same_situation')).toBe('mesmo ativo e mesma época');
 		expect(formatNet(-0.5)).toBe('0,50 recebidos');
 		i18n.set('en');
+	});
+});
+
+describe('option chain', () => {
+	it('marks the price before the first strike over it', () => {
+		const rows = [38, 40, 42].map((strike) => ({ strike }));
+		expect(spotRow(rows, 40.69)).toBe(2);
+		expect(spotRow(rows, 40)).toBe(2);
+		expect(spotRow(rows, 37)).toBe(0);
+		expect(spotRow(rows, 50)).toBe(3);
+		expect(spotRow([], 50)).toBe(0);
 	});
 });

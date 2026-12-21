@@ -162,12 +162,11 @@ button:disabled {
 table {
 	width: 100%;
 	border-collapse: collapse;
-	font-stretch: 88%;
 }
 
 th,
 td {
-	padding: 0.5rem 0.75rem;
+	padding: 0.6rem 0.9rem;
 	text-align: left;
 	vertical-align: top;
 }
