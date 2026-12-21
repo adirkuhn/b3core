@@ -952,6 +952,9 @@
 		.group.small {
 			display: flex;
 		}
+		.toolbar .seg button {
+			padding-inline: 0.6rem;
+		}
 		.menu .list {
 			right: 0;
 			left: auto;

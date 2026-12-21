@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call } from '#lib/api/client.ts';
@@ -10,6 +10,9 @@
 
 	let { data, children }: LayoutProps = $props();
 	const action = new Action();
+	// Small screens keep the links behind a button.
+	let open = $state(false);
+	afterNavigate(() => (open = false));
 
 	const places = $derived([
 		{ href: '/assets', label: t('common.market') },
@@ -36,13 +39,22 @@
 
 <header>
 	<a class="name" href="/">b3core</a>
-	<nav aria-label={t('common.nav_main')}>
+	<nav class={{ open }} id="places" aria-label={t('common.nav_main')}>
 		{#each places as { href, label } (href)}
 			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
 		{/each}
 	</nav>
 	<AssetSearch />
-	<nav class="tools" aria-label={t('common.nav_account')}>
+	<button
+		type="button"
+		class="quiet menu"
+		aria-expanded={open}
+		aria-controls="places tools"
+		onclick={() => (open = !open)}
+	>
+		{t('common.menu')}
+	</button>
+	<nav class={['tools', { open }]} id="tools" aria-label={t('common.nav_account')}>
 		{#each tools as { href, label } (href)}
 			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
 		{/each}
@@ -64,7 +76,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.25rem 2rem;
-		padding: 0.35rem clamp(1rem, 2vw, 1.5rem);
+		padding: 0.35rem max(1.5rem, calc((100% - 96rem) / 2 + 1.5rem));
 		background: var(--surface);
 		border-bottom: 1px solid var(--line);
 	}
@@ -101,8 +113,9 @@
 		color: var(--ink);
 	}
 	main {
-		padding: 2rem clamp(1rem, 4vw, 3rem) 4rem;
-		max-width: 90rem;
+		max-width: 96rem;
+		margin-inline: auto;
+		padding: 1.5rem 1.5rem 4rem;
 	}
 	/* The market fills the screen like a work tool. */
 	main.workspace {
@@ -110,15 +123,35 @@
 		padding: 0;
 		max-width: none;
 	}
+	.menu {
+		display: none;
+	}
 	#language {
 		width: auto;
 	}
-	@media (max-width: 45rem) {
+	@media (max-width: 60rem) {
 		header {
-			gap: 0.5rem 1rem;
+			gap: 0.5rem 0.75rem;
+			padding-inline: 1rem;
 		}
-		.tools {
-			margin-left: 0;
+		header > :global([role='search']) {
+			flex: 1;
+			min-width: 0;
+		}
+		.menu {
+			display: inline-flex;
+		}
+		nav {
+			display: none;
+			order: 1;
+			flex: 1 1 100%;
+			flex-wrap: wrap;
+		}
+		nav.open {
+			display: flex;
+		}
+		main {
+			padding: 1rem 1rem 3rem;
 		}
 	}
 </style>

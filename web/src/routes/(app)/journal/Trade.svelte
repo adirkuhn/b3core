@@ -121,8 +121,13 @@
 	article {
 		display: grid;
 		gap: 0.75rem;
-		padding-block: 1rem;
-		border-top: 1px solid var(--line);
+		padding: 1.25rem;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 6px;
+	}
+	h3 {
+		font-size: 1.15rem;
 	}
 	.summary {
 		display: grid;

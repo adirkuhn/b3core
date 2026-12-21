@@ -273,25 +273,7 @@
 		color: var(--muted);
 	}
 	.tabs {
-		display: flex;
-		gap: 0.25rem;
-		overflow-x: auto;
 		margin-bottom: -1.5rem;
-		border-bottom: 1px solid var(--line);
-	}
-	.tabs button {
-		padding: 0.75rem 1.2rem;
-		border: 0;
-		border-bottom: 3px solid transparent;
-		border-radius: 0;
-		background: none;
-		color: var(--ink);
-		font-size: 1rem;
-		white-space: nowrap;
-	}
-	.tabs button[aria-selected='true'] {
-		border-bottom-color: var(--accent);
-		font-weight: 650;
 	}
 	.count {
 		margin-left: 0.4rem;

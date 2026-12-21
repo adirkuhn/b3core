@@ -14,7 +14,8 @@ const en = {
 	'common.admin': 'Admin',
 	'common.account': 'Account',
 	'common.paid': '{amount} paid',
-	'common.received': '{amount} received'
+	'common.received': '{amount} received',
+	'common.menu': 'Menu'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -33,7 +34,8 @@ const pt: Record<keyof typeof en, string> = {
 	'common.admin': 'Admin',
 	'common.account': 'Conta',
 	'common.paid': '{amount} pagos',
-	'common.received': '{amount} recebidos'
+	'common.received': '{amount} recebidos',
+	'common.menu': 'Menu'
 };
 
 export default { en, pt };

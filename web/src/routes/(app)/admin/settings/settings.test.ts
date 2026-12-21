@@ -48,9 +48,18 @@ it('removes a value', async () => {
 	expect(sent[0]?.method).toBe('DELETE');
 });
 
+it('saves only a value that changed', async () => {
+	render(SettingForm, { setting: plain });
+	const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+	expect(save.disabled).toBe(true);
+	await fireEvent.input(screen.getByLabelText('google.client_id'), { target: { value: 'new' } });
+	expect(save.disabled).toBe(false);
+});
+
 it('explains an invalid value', async () => {
 	answerWith(400, problem(400, 'VALIDATION_FAILED', [{ field: 'value', code: 'INVALID_VALUE' }]));
 	render(SettingForm, { setting: plain });
+	await fireEvent.input(screen.getByLabelText('google.client_id'), { target: { value: 'bad' } });
 	await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 	expect((await screen.findByRole('alert')).textContent).toContain('not valid');
 	expect(invalidateAll).not.toHaveBeenCalled();

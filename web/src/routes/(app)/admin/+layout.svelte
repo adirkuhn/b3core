@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import Tabs from '#lib/components/Tabs.svelte';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import type { LayoutProps } from './$types';
 
@@ -13,34 +14,11 @@
 		{ href: '/admin/tenants', label: t('admin.tenants') },
 		{ href: '/admin/settings', label: t('admin.settings') }
 	]);
-	const isCurrent = (href: string) =>
-		page.url.pathname === href || (href !== '/admin' && page.url.pathname.startsWith(`${href}/`));
+	// A page under a section, such as one event, belongs to its tab.
+	const current = $derived(
+		links.findLast(({ href }) => page.url.pathname === href || page.url.pathname.startsWith(`${href}/`))?.href
+	);
 </script>
 
-<nav aria-label={t('admin.nav')}>
-	{#each links as { href, label } (href)}
-		<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
-	{/each}
-</nav>
+<Tabs label={t('admin.nav')} tabs={links.map((l) => ({ ...l, value: l.href }))} {current} />
 {@render children()}
-
-<style>
-	nav {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem 1.25rem;
-		padding-bottom: 0.5rem;
-		border-bottom: 1px solid var(--line);
-	}
-	a {
-		color: var(--muted);
-		text-decoration: none;
-	}
-	a:hover {
-		color: var(--ink);
-	}
-	a[aria-current] {
-		color: var(--ink);
-		font-weight: 600;
-	}
-</style>

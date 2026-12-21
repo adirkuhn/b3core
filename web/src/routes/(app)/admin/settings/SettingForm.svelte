@@ -13,6 +13,7 @@
 	const params = $derived({ path: { key: setting.key } });
 	// Follows the stored value until the admin types something else.
 	let value = $derived(setting.value ?? '');
+	const changed = $derived(value !== (setting.value ?? ''));
 
 	function save(event: SubmitEvent) {
 		event.preventDefault();
@@ -47,7 +48,7 @@
 				aria-describedby="{setting.key}-hint"
 				bind:value
 			/>
-			<button type="submit" disabled={action.busy}>{t('admin.save')}</button>
+			<button type="submit" disabled={action.busy || !changed}>{t('admin.save')}</button>
 			{#if setting.is_set}<button type="button" disabled={action.busy} onclick={remove}>
 					{t('admin.remove')}
 				</button>{/if}
@@ -57,13 +58,21 @@
 </form>
 
 <style>
+	/* Only the value that waits to be saved stands out. */
+	button[type='submit']:disabled {
+		border-color: var(--line);
+		background: none;
+		color: var(--muted);
+		opacity: 1;
+		cursor: default;
+	}
 	form {
 		display: grid;
 		gap: 0.75rem;
 		max-width: 44rem;
 	}
 	input {
-		flex: 1 1 18rem;
+		flex: 1 1 10rem;
 		width: auto;
 	}
 </style>

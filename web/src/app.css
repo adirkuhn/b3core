@@ -182,9 +182,46 @@ tbody tr {
 }
 
 .uri {
-	overflow-wrap: anywhere;
-	min-width: 14rem;
+	white-space: nowrap;
 	color: var(--muted);
+}
+
+.tabs {
+	display: flex;
+	gap: 0.25rem;
+	overflow-x: auto;
+	border-bottom: 1px solid var(--line);
+	scrollbar-width: none;
+}
+
+.tabs > * {
+	flex: none;
+	min-height: 0;
+	padding: 0.7rem 1.1rem;
+	border: 0;
+	border-bottom: 3px solid transparent;
+	border-radius: 0;
+	background: none;
+	color: var(--ink);
+	font-size: 1rem;
+	font-weight: 600;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.tabs > :hover {
+	border-bottom-color: var(--line);
+	background: none;
+}
+
+.tabs > [aria-current],
+.tabs > [aria-selected='true'] {
+	border-bottom-color: var(--accent);
+	color: var(--accent);
+}
+
+.tabs > :focus-visible {
+	outline-offset: -2px;
 }
 
 .stack {
@@ -235,6 +272,9 @@ dd {
 }
 
 @media (max-width: 40rem) {
+	.row > .field {
+		flex: 1 1 100%;
+	}
 	dl {
 		grid-template-columns: 1fr;
 		gap: 0;

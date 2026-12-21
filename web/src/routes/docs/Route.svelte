@@ -40,24 +40,30 @@
 		border-top: 1px solid var(--line);
 	}
 	summary {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: 0.75rem minmax(0, 25rem) minmax(0, 1fr);
 		gap: 0.1rem 1rem;
 		padding-block: 0.7rem;
 		cursor: pointer;
 	}
 	summary::before {
 		content: '+';
-		width: 0.75rem;
 		color: var(--muted);
 	}
 	details[open] summary::before {
 		content: '−';
 	}
 	summary code {
-		flex: 0 1 25rem;
 		overflow-wrap: anywhere;
 		color: var(--accent);
+	}
+	@media (max-width: 45rem) {
+		summary {
+			grid-template-columns: 0.75rem 1fr;
+		}
+		summary span {
+			grid-column: 2;
+		}
 	}
 	.stack {
 		padding-block: 0.25rem 1.5rem;

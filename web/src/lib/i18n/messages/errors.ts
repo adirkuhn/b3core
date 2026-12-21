@@ -10,7 +10,7 @@ const en = {
 	'error.ALREADY_QUEUED': 'This job is already queued or running for that day.',
 	'error.INVALID_JOB_DATE': 'The job cannot run for this day. Choose a past session, at most five years ago.',
 	'error.ALREADY_DECIDED':
-		'You have already executed or ignored this suggestion. Reload the page to see its state.',
+		'You have already executed or ignored this idea. Reload the page to see its state.',
 	'error.ALREADY_CLOSED': 'This trade is already closed. Reload the page to see its result.',
 	'error.WRONG_PASSWORD': 'The current password is wrong.',
 	'error.EMAIL_TAKEN': 'This email address already belongs to a user.',
@@ -43,8 +43,7 @@ const pt: Record<keyof typeof en, string> = {
 	'error.ALREADY_QUEUED': 'Esta tarefa já está na fila ou rodando para esse dia.',
 	'error.INVALID_JOB_DATE':
 		'A tarefa não pode rodar para este dia. Escolha um pregão passado, de no máximo cinco anos atrás.',
-	'error.ALREADY_DECIDED':
-		'Você já executou ou ignorou esta sugestão. Recarregue a página para ver o estado.',
+	'error.ALREADY_DECIDED': 'Você já executou ou ignorou esta ideia. Recarregue a página para ver o estado.',
 	'error.ALREADY_CLOSED': 'Esta operação já está encerrada. Recarregue a página para ver o resultado.',
 	'error.WRONG_PASSWORD': 'A senha atual está errada.',
 	'error.EMAIL_TAKEN': 'Este email já pertence a um usuário.',

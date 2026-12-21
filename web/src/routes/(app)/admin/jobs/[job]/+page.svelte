@@ -44,7 +44,7 @@
 						<td>{duration(run)}</td>
 						<td>{run.records === undefined ? '' : formatWhole(run.records)}</td>
 						<td>{t(triggers[run.trigger])}</td>
-						<td class="uri">
+						<td class="detail">
 							{run.error ?? ''}
 							{#if run.run_after && run.attempts}{t('admin.attempt_next', { n: run.attempts })}
 								<Time at={run.run_after} />){/if}
@@ -58,3 +58,11 @@
 	<p>{t('admin.never_run')} <a href="/admin/jobs">{t('admin.run_it')}</a></p>
 {/if}
 <Pager next={data.page.next_cursor} />
+
+<style>
+	.detail {
+		min-width: 14rem;
+		overflow-wrap: anywhere;
+		color: var(--muted);
+	}
+</style>
