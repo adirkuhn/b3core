@@ -1,32 +1,45 @@
 import type { Schemas } from '#lib/api/client.ts';
-import { formatPrice } from './format.ts';
+import { t } from '#lib/i18n/i18n.svelte.ts';
+import { formatPrice, formatShare } from '#lib/i18n/format.ts';
+import type { MessageKey } from '#lib/i18n/messages.ts';
+import { candleName } from './explain.ts';
 
-/** The orders of the asset list. */
+export { formatChange } from '#lib/i18n/format.ts';
+
+/** The orders of the asset list, with the key of their name. */
 export const orders = [
-	{ value: 'turnover', label: 'Most traded' },
-	{ value: 'gain', label: 'Biggest gains' },
-	{ value: 'loss', label: 'Biggest losses' }
-] as const satisfies { value: Schemas['AssetOrder']; label: string }[];
+	{ value: 'turnover', label: 'list.turnover' },
+	{ value: 'gain', label: 'list.gain' },
+	{ value: 'loss', label: 'list.loss' }
+] as const satisfies { value: Schemas['AssetOrder']; label: MessageKey }[];
 
 export type Order = (typeof orders)[number]['value'];
 
-const directions: Record<Schemas['Regime'], string> = {
-	uptrend: 'In an uptrend',
-	downtrend: 'In a downtrend',
-	range: 'Moving sideways',
-	bullish_reversal: 'May be turning up',
-	bearish_reversal: 'May be turning down'
-};
+/** The kinds of asset the list can show. Indices have no options and stay out. */
+export const kinds = [
+	{ value: 'all', label: 'list.all' },
+	{ value: 'stock', label: 'list.stock' },
+	{ value: 'fund', label: 'list.fund' },
+	{ value: 'bdr', label: 'list.bdr' }
+] as const satisfies { value: Schemas['AssetKind'] | 'all'; label: MessageKey }[];
+
+export type Kind = (typeof kinds)[number]['value'];
 
 /** What the chart and the volatility say, in one or two plain sentences. */
 export function summary(analysis: Schemas['Analysis']): string {
 	const chart = analysis.chart;
-	if (!chart) return 'Too few sessions since the last corporate action to read the chart.';
-	let text = `${directions[chart.regime]}, between support at ${formatPrice(chart.support)} and resistance at ${formatPrice(chart.resistance)}.`;
+	if (!chart) return t('decision.none');
+	let text = t('page.sentence', {
+		regime: t(`regime.${chart.regime}`),
+		support: formatPrice(chart.support),
+		resistance: formatPrice(chart.resistance)
+	});
+	if (chart.candle)
+		text += ` ${t('page.sentence_candle', { candle: candleName(chart.candle).toLowerCase() })}`;
 	const rank = analysis.volatility_rank;
 	if (rank) {
-		const cost = rank.value < 0.3 ? 'cheap' : rank.value > 0.6 ? 'expensive' : 'fairly priced';
-		text += ` Options are ${cost} compared with the last ${rank.sessions} sessions.`;
+		const cost = rank.value < 0.3 ? 'page.cheap' : rank.value > 0.6 ? 'page.expensive' : 'page.fair';
+		text += ` ${t(cost, { rank: formatShare(rank.value), sessions: rank.sessions })}`;
 	}
 	return text;
 }
@@ -47,19 +60,6 @@ export function strikeInterest(
 		rows.set(o.strike, row);
 	}
 	return [...rows.values()].sort((a, b) => b.strike - a.strike);
-}
-
-const change = new Intl.NumberFormat('en', {
-	style: 'percent',
-	minimumFractionDigits: 1,
-	maximumFractionDigits: 1
-});
-
-/** A change with its sign, so that a fall is not told by colour alone. */
-export function formatChange(n: number): string {
-	const text = change.format(Math.abs(n));
-	if (text === change.format(0)) return text;
-	return `${n > 0 ? '+' : '−'}${text}`;
 }
 
 /** Points of a line through the closes, scaled to a box. */

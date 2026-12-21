@@ -1,0 +1,145 @@
+import type { Schemas } from '#lib/api/client.ts';
+import { candleName } from './explain.ts';
+
+export type HorizonChoice = Schemas['Horizon'] | 'all';
+export type Period = '3M' | '6M' | '1Y' | '2Y';
+export type Interval = 'day' | 'week' | 'month';
+
+export type Level = {
+	low: number;
+	high: number;
+	price: number;
+	kind: 'support' | 'resistance';
+	horizons: Schemas['Horizon'][];
+	shared: boolean;
+	strength: number;
+};
+
+/** Zones further than this share of the price are left out of a horizon. */
+const reach = 0.2;
+/** Levels of different horizons closer than this share of the price are one. */
+const sharedGap = 0.01;
+const mostLevels = 6;
+
+const mid = (z: Schemas['Zone']) => (z.low + z.high) / 2;
+
+function levelOf(z: Schemas['Zone'], horizon: Schemas['Horizon'], close: number): Level {
+	const price = mid(z);
+	return {
+		low: z.low,
+		high: z.high,
+		price,
+		kind: price <= close ? 'support' : 'resistance',
+		horizons: [horizon],
+		shared: false,
+		strength: z.strength
+	};
+}
+
+/**
+ * The levels to draw, from the top down. All shows the nearest support and
+ * resistance of each horizon and joins those that horizons share; one horizon
+ * shows its zones nearest the price. Never more than six, so that they stay readable.
+ */
+export function levelsFor(
+	horizons: Schemas['HorizonAnalysis'][],
+	choice: HorizonChoice,
+	close: number
+): Level[] {
+	let levels: Level[];
+	if (choice === 'all') {
+		levels = [];
+		for (const h of horizons) {
+			for (const z of [h.support, h.resistance]) {
+				if (!z) continue;
+				const level = levelOf(z, h.horizon, close);
+				const near = levels.find(
+					(l) => l.kind === level.kind && Math.abs(l.price - level.price) <= sharedGap * close
+				);
+				if (near) {
+					near.low = Math.min(near.low, level.low);
+					near.high = Math.max(near.high, level.high);
+					near.price = (near.low + near.high) / 2;
+					near.horizons.push(h.horizon);
+					near.shared = true;
+					near.strength += level.strength;
+				} else {
+					levels.push(level);
+				}
+			}
+		}
+	} else {
+		const h = horizons.find((x) => x.horizon === choice);
+		levels = (h?.zones ?? [])
+			.filter((z) => Math.abs(mid(z) / close - 1) <= reach)
+			.map((z) => levelOf(z, choice, close))
+			.toSorted((a, b) => Math.abs(a.price - close) - Math.abs(b.price - close))
+			.slice(0, mostLevels);
+	}
+	return levels.slice(0, mostLevels).toSorted((a, b) => b.price - a.price);
+}
+
+/** Labels at the height of their line, pushed down where they would touch the one above. */
+export function placeLabels<T extends { y: number }>(items: T[], gap: number): (T & { ly: number })[] {
+	const placed: (T & { ly: number })[] = [];
+	for (const item of items.toSorted((a, b) => a.y - b.y)) {
+		const above = placed.at(-1);
+		placed.push({ ...item, ly: above && item.y - above.ly < gap ? above.ly + gap : item.y });
+	}
+	return placed;
+}
+
+const sessions: Record<Period, number> = { '3M': 63, '6M': 126, '1Y': 252, '2Y': 504 };
+const perBar: Record<Interval, number> = { day: 1, week: 5, month: 21 };
+
+/** How many bars of an interval cover a period. */
+export const visibleBars = (period: Period, interval: Interval) =>
+	Math.ceil(sessions[period] / perBar[interval]);
+
+const bullish = new Set<Schemas['Candle']>([
+	'hammer',
+	'inverted_hammer',
+	'bullish_engulfing',
+	'bullish_harami',
+	'piercing_line',
+	'morning_star',
+	'three_white_soldiers',
+	'bullish_marubozu'
+]);
+const bearish = new Set<Schemas['Candle']>([
+	'hanging_man',
+	'shooting_star',
+	'bearish_engulfing',
+	'bearish_harami',
+	'dark_cloud_cover',
+	'evening_star',
+	'three_black_crows',
+	'bearish_marubozu'
+]);
+
+export const biasOf = (c: Schemas['Candle']) =>
+	bullish.has(c) ? ('bullish' as const) : bearish.has(c) ? ('bearish' as const) : undefined;
+
+export type PatternMark = {
+	date: string;
+	text: string;
+	name: string;
+	bias: 'bullish' | 'bearish' | undefined;
+};
+
+/** Marks for candle patterns: the last ones by name, the others by initials, so that names never pile up. */
+export function patternMarks(patterns: Schemas['Pattern'][], named = 3): PatternMark[] {
+	return patterns.map((p, i) => {
+		const name = candleName(p.candle);
+		const initials = name
+			.split(/\s+/)
+			.map((w) => w.charAt(0).toUpperCase())
+			.join('');
+		return {
+			date: p.date,
+			name,
+			text: i >= patterns.length - named ? name : initials,
+			bias: biasOf(p.candle)
+		};
+	});
+}

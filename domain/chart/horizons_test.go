@@ -128,3 +128,17 @@ func TestAgreement(t *testing.T) {
 		t.Errorf("shared = %+v", shared)
 	}
 }
+
+func TestHorizonsAgainstADecision(t *testing.T) {
+	horizons := []chart.HorizonAnalysis{{Horizon: chart.Short, Trend: chart.TrendDown}, {Horizon: chart.Medium, Trend: chart.TrendSideways},
+		{Horizon: chart.Long, Trend: chart.TrendUp}}
+	if got := chart.Against(chart.Decision{Direction: chart.Bullish}, horizons); len(got) != 1 || got[0] != chart.Short {
+		t.Errorf("bullish: got %v", got)
+	}
+	if got := chart.Against(chart.Decision{Direction: chart.Bearish}, horizons); len(got) != 1 || got[0] != chart.Long {
+		t.Errorf("bearish: got %v", got)
+	}
+	if got := chart.Against(chart.Decision{Action: chart.Wait, Reason: chart.MidRange}, horizons); got != nil {
+		t.Errorf("no direction: got %v", got)
+	}
+}

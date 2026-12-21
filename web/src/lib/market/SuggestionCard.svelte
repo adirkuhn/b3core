@@ -2,7 +2,8 @@
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
-	import { formatDay, formatNet, formatPrice, formatShare, scopes, structures } from './format.ts';
+	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
+	import { formatDay, formatNet, formatPrice, formatShare, scopeName, structureName } from './format.ts';
 
 	type Props = { suggestion: Schemas['Suggestion']; chosen?: boolean; onchoose?: () => void };
 	let { suggestion, chosen = false, onchoose }: Props = $props();
@@ -39,49 +40,56 @@
 
 <article class={{ chosen }}>
 	<header>
-		<h3>{structures[suggestion.structure]}</h3>
+		<h3>{structureName(suggestion.structure)}</h3>
 		{#if onchoose}
-			<button type="button" aria-pressed={chosen} onclick={onchoose}>Show levels</button>
+			<button type="button" aria-pressed={chosen} onclick={onchoose}>{t('idea.show_levels')}</button>
 		{/if}
 	</header>
 	<ul>
 		{#each suggestion.legs as leg (leg.ticker)}
 			<li>
-				{leg.side === 'buy' ? 'Buy' : 'Sell'}
+				{t(leg.side === 'buy' ? 'idea.buy' : 'idea.sell')}
 				{leg.ticker}
-				{#if leg.strike !== undefined}({leg.instrument}, strike {formatPrice(leg.strike)}){/if}
-				at {formatPrice(leg.price)}
+				{#if leg.strike !== undefined}{t('idea.leg_strike', {
+						instrument: leg.instrument,
+						strike: formatPrice(leg.strike)
+					})}{/if}
+				{t('idea.at', { price: formatPrice(leg.price) })}
 			</li>
 		{/each}
 	</ul>
 	<dl>
-		<dt>Net price</dt>
+		<dt>{t('idea.net')}</dt>
 		<dd>{formatNet(suggestion.cost)}</dd>
-		<dt>Largest profit</dt>
-		<dd>{suggestion.max_profit === undefined ? 'No limit' : formatPrice(suggestion.max_profit)}</dd>
-		<dt>Largest loss</dt>
+		<dt>{t('idea.max_profit')}</dt>
+		<dd>{suggestion.max_profit === undefined ? t('idea.no_limit') : formatPrice(suggestion.max_profit)}</dd>
+		<dt>{t('idea.max_loss')}</dt>
 		<dd>{formatPrice(suggestion.max_loss)}</dd>
-		<dt>Break-even</dt>
-		<dd>{suggestion.breakevens.map(formatPrice).join(' and ')}</dd>
-		<dt>Expiry</dt>
+		<dt>{t('idea.breakeven')}</dt>
+		<dd>
+			{new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(
+				suggestion.breakevens.map(formatPrice)
+			)}
+		</dd>
+		<dt>{t('idea.expiry')}</dt>
 		<dd>{formatDay(suggestion.expiry)}</dd>
 	</dl>
-	<div class="odds" role="group" aria-label="Three independent measures">
+	<div class="odds" role="group" aria-label={t('idea.measures')}>
 		<div>
 			<strong>{formatShare(suggestion.prob_chart)}</strong>
-			<span>of chart checks agree</span>
+			<span>{t('idea.chart')}</span>
 		</div>
 		<div>
 			<strong>{formatShare(suggestion.prob_theoretical)}</strong>
-			<span>chance of profit in the pricing model</span>
+			<span>{t('idea.theoretical')}</span>
 		</div>
 		<div>
 			{#if history}
 				<strong>{formatShare(history.rate)}</strong>
-				<span>won in {history.cases} past cases, {scopes[history.scope]}</span>
+				<span>{t('idea.historical', { cases: history.cases, scope: scopeName(history.scope) })}</span>
 			{:else}
-				<strong>Unknown</strong>
-				<span>fewer than 20 past cases</span>
+				<strong>{t('idea.unknown')}</strong>
+				<span>{t('idea.few_cases')}</span>
 			{/if}
 		</div>
 	</div>
@@ -90,7 +98,7 @@
 			<form class="stack" onsubmit={execute}>
 				<div class="row">
 					<div class="field">
-						<label for="q-{suggestion.id}">Units</label>
+						<label for="q-{suggestion.id}">{t('idea.units')}</label>
 						<input
 							id="q-{suggestion.id}"
 							type="number"
@@ -102,7 +110,7 @@
 						/>
 					</div>
 					<div class="field">
-						<label for="p-{suggestion.id}">Net price {received ? 'received' : 'paid'} per unit</label>
+						<label for="p-{suggestion.id}">{t(received ? 'idea.price_received' : 'idea.price_paid')}</label>
 						<input
 							id="p-{suggestion.id}"
 							type="number"
@@ -115,29 +123,29 @@
 						/>
 					</div>
 					<div class="field">
-						<label for="d-{suggestion.id}">Day</label>
+						<label for="d-{suggestion.id}">{t('idea.day')}</label>
 						<input id="d-{suggestion.id}" type="date" min={suggestion.date} required bind:value={day} />
 					</div>
 				</div>
 				<div class="field">
-					<label for="n-{suggestion.id}">Notes</label>
+					<label for="n-{suggestion.id}">{t('idea.notes')}</label>
 					<textarea id="n-{suggestion.id}" rows="2" maxlength="1000" bind:value={notes}></textarea>
 				</div>
 				<div class="row">
-					<button type="submit" disabled={action.busy}>Record trade</button>
-					<button type="button" onclick={() => (executing = false)}>Cancel</button>
+					<button type="submit" disabled={action.busy}>{t('idea.record')}</button>
+					<button type="button" onclick={() => (executing = false)}>{t('idea.cancel')}</button>
 				</div>
 			</form>
 		{:else}
 			<div class="row">
-				<button type="button" onclick={() => (executing = true)}>I executed this</button>
-				<button type="button" onclick={ignore} disabled={action.busy}>Ignore</button>
+				<button type="button" onclick={() => (executing = true)}>{t('idea.executed_it')}</button>
+				<button type="button" onclick={ignore} disabled={action.busy}>{t('idea.ignore')}</button>
 			</div>
 		{/if}
 	{:else if status === 'executed'}
-		<p>Executed. <a href="/journal">Open the journal</a></p>
+		<p>{t('idea.executed')} <a href="/journal">{t('idea.open_journal')}</a></p>
 	{:else}
-		<p class="hint">Ignored</p>
+		<p class="hint">{t('idea.ignored')}</p>
 	{/if}
 	<Notice error={action.error} />
 </article>

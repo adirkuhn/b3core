@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call } from '#lib/api/client.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import Gate from '#lib/components/Gate.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 
@@ -17,12 +18,12 @@
 	}
 </script>
 
-<Gate title="Set up the platform">
-	<p>Create the first organisation and its owner, who also administers the platform.</p>
+<Gate title={t('auth.setup_title')}>
+	<p>{t('auth.setup_intro')}</p>
 	<Notice error={action.error} />
 	<form class="stack" onsubmit={setUp}>
 		<div class="field">
-			<label for="token">Setup token</label>
+			<label for="token">{t('auth.setup_token')}</label>
 			<input
 				id="token"
 				type="password"
@@ -31,14 +32,14 @@
 				aria-describedby="token-hint"
 				bind:value={body.token}
 			/>
-			<small id="token-hint">The admin process writes it to its log when it starts.</small>
+			<small id="token-hint">{t('auth.setup_token_hint')}</small>
 		</div>
 		<div class="field">
-			<label for="tenant">Organisation</label>
+			<label for="tenant">{t('auth.organisation')}</label>
 			<input id="tenant" autocomplete="organization" required maxlength="200" bind:value={body.tenant_name} />
 		</div>
 		<div class="field">
-			<label for="email">Email</label>
+			<label for="email">{t('auth.email')}</label>
 			<input
 				id="email"
 				type="email"
@@ -49,7 +50,7 @@
 			/>
 		</div>
 		<div class="field">
-			<label for="password">Password</label>
+			<label for="password">{t('auth.password')}</label>
 			<input
 				id="password"
 				type="password"
@@ -60,8 +61,8 @@
 				aria-describedby="password-hint"
 				bind:value={body.password}
 			/>
-			<small id="password-hint">At least 12 characters</small>
+			<small id="password-hint">{t('auth.password_hint')}</small>
 		</div>
-		<button type="submit" disabled={action.busy}>Create organisation</button>
+		<button type="submit" disabled={action.busy}>{t('auth.create_organisation')}</button>
 	</form>
 </Gate>

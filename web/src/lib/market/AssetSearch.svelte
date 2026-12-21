@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { goto } from '$app/navigation';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import { formatPrice } from './format.ts';
@@ -63,8 +64,8 @@
 		onblur={() => setTimeout(() => (found = []), 150)}
 		type="search"
 		maxlength="50"
-		placeholder="Find a ticker or company (/)"
-		aria-label="Find a ticker or company"
+		placeholder={t('search.placeholder')}
+		aria-label={t('search.label')}
 		role="combobox"
 		aria-expanded={found.length > 0}
 		aria-controls="found"
@@ -72,7 +73,7 @@
 		autocomplete="off"
 	/>
 	{#if found.length}
-		<ul id="found" role="listbox" aria-label="Assets">
+		<ul id="found" role="listbox" aria-label={t('list.label')}>
 			{#each found as asset, i (asset.ticker)}
 				<li id="found-{i}" role="option" aria-selected={i === active}>
 					<button type="button" tabindex="-1" onmousedown={() => open(asset)}>

@@ -209,3 +209,10 @@ The enter-or-wait decision uses this reading, so it says which horizon it follow
    - **Broken:** the last close is beyond the confirming line. A close that went beyond the line and came back is a failed break, not a broken line.
    - **Triangles:** they need sides that have not met yet. Without that rule, a steep fall read as a triangle with a target near zero.
    - **Targets:** a target is the height of the figure moved from the line on the last session. The height is the opening swing for triangles and rectangles, and the pole for flags. A target that would fall to zero or below is left out.
+4. **Screen:** built. One column: filters and the asset strip on top, then the asset with its sentence and decision, the chart, the horizons table, and the tabs Ideas, Options and Chart details.
+   - **Chart:** daily, weekly and monthly candles; 60, 120 and 240 minutes are shown but disabled until intraday data exists. Periods 3M to 2Y, 1Y by default. The price pane is at least 480 px; each indicator pane adds 144 px.
+   - **Levels:** with all horizons, the nearest support and resistance of each, merged within 1% (a merged level is drawn thicker); with one horizon, its zones within 20% of the price. At most six. Their names stand at the left and never overlap.
+   - **Decision:** the API adds `against` to the decision, the horizons whose trend goes the other way, and the page says so in a sentence.
+   - **Explanations:** each indicator has an "i" that says what it is, and a sentence that says what its value means for this asset. Each check of the regime is explained, and so is the result of all of them together.
+   - **Languages:** English and Portuguese across the whole app. The language follows the browser until the user chooses one in the header; the choice is kept in local storage. Numbers, prices and dates follow the language, on the chart too.
+   - Checked at 1440 by 900 and 390 wide, in light and dark, in both languages, with no horizontal overflow.

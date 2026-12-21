@@ -1,25 +1,31 @@
 <script lang="ts">
 	import type { Schemas } from '#lib/api/client.ts';
+	import { formatWhole } from '#lib/i18n/format.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import Time from './Time.svelte';
 
 	let { outbox, openLetters }: { outbox: Schemas['OutboxSummary']; openLetters: number | string } = $props();
-	const number = new Intl.NumberFormat();
 </script>
 
 <ol>
 	<li>
-		<strong>{number.format(outbox.pending)}</strong>
-		<span>waiting for delivery</span>
-		{#if outbox.oldest_pending_at}<small>oldest from <Time at={outbox.oldest_pending_at} /></small>{/if}
+		<strong>{formatWhole(outbox.pending)}</strong>
+		<span>{t('components.waiting_delivery')}</span>
+		{#if outbox.oldest_pending_at}<small>
+				{t('components.oldest_from')}
+				<Time at={outbox.oldest_pending_at} />
+			</small>{/if}
 	</li>
 	<li>
-		<strong>{number.format(outbox.published)}</strong>
-		<span>delivered to consumers</span>
+		<strong>{formatWhole(outbox.published)}</strong>
+		<span>{t('components.delivered')}</span>
 	</li>
 	<li class={{ attention: openLetters !== 0 }}>
 		<strong>{openLetters}</strong>
-		<span>failed and not resolved</span>
-		{#if openLetters !== 0}<a href="/admin/dead-letters?status=open">Resolve failures</a>{/if}
+		<span>{t('components.failed_open')}</span>
+		{#if openLetters !== 0}<a href="/admin/dead-letters?status=open">
+				{t('components.resolve_failures')}
+			</a>{/if}
 	</li>
 </ol>
 

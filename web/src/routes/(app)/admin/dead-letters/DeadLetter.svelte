@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import State from '#lib/components/State.svelte';
 	import Time from '#lib/components/Time.svelte';
@@ -29,14 +30,17 @@
 	</div>
 	<p class="reason">{letter.reason}</p>
 	<p class="hint">
-		{letter.consumer ? `Consumer ${letter.consumer}` : 'The event relay'} gave up after {letter.attempts} attempts,
+		{t('admin.gave_up', {
+			who: letter.consumer ? t('admin.consumer', { name: letter.consumer }) : t('admin.relay'),
+			n: letter.attempts
+		})}
 		<Time at={letter.created_at} />
 	</p>
 	<Notice error={action.error} />
 	{#if letter.status === 'open'}
 		<div class="row">
-			<button type="button" disabled={action.busy} onclick={retry}>Retry</button>
-			<button type="button" disabled={action.busy} onclick={archive}>Archive</button>
+			<button type="button" disabled={action.busy} onclick={retry}>{t('admin.retry')}</button>
+			<button type="button" disabled={action.busy} onclick={archive}>{t('admin.archive')}</button>
 		</div>
 	{/if}
 </article>

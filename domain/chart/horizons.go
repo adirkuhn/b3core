@@ -338,3 +338,16 @@ func shared(horizons []HorizonAnalysis, price float64) []SharedLevel {
 	}
 	return out
 }
+
+// Against lists the horizons whose trend goes against the direction of a
+// decision, from the short to the long one.
+func Against(d Decision, horizons []HorizonAnalysis) []Horizon {
+	opposite := map[Direction]Trend{Bullish: TrendDown, Bearish: TrendUp}[d.Direction]
+	var out []Horizon
+	for _, h := range horizons {
+		if opposite != "" && h.Trend == opposite {
+			out = append(out, h.Horizon)
+		}
+	}
+	return out
+}

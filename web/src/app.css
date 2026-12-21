@@ -20,6 +20,8 @@
 	--fall: light-dark(#c4530a, #d9702f);
 	--average-1: light-dark(#7a4fd0, #9a7be0);
 	--average-2: light-dark(#a87700, #a98a1e);
+	--average-3: light-dark(#2563c9, #6d9cf0);
+	--average-4: light-dark(#b2347a, #c9649a);
 	--radius: 4px;
 	font-family: 'Archivo Variable', system-ui, sans-serif;
 	font-size: 100%;

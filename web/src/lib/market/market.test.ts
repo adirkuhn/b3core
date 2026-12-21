@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
-import { formatDay, formatNet, words } from './format.ts';
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
+import { formatDay, formatNet, scopeName, structureName } from './format.ts';
 import { chainRows, levelLines, movingAverage } from './series.ts';
 
 const bar = (date: string, close: number) => ({ date, close }) as Schemas['Bar'];
@@ -42,16 +43,21 @@ describe('series', () => {
 
 describe('format', () => {
 	it('says who pays', () => {
-		expect(formatNet(-0.5)).toMatch(/^0[.,]50 received$/);
-		expect(formatNet(1.5)).toMatch(/^1[.,]50 paid$/);
+		expect(formatNet(-0.5)).toBe('0.50 received');
+		expect(formatNet(1.5)).toBe('1.50 paid');
 	});
 
 	it('keeps days', () => {
 		expect(formatDay('2026-12-18')).toContain('18');
 	});
 
-	it('spells out codes', () => {
-		expect(words('sma20_beyond_sma50')).toBe('SMA20 beyond SMA50');
-		expect(words('strong_trend')).toBe('Strong trend');
+	it('names structures and scopes in the chosen language', () => {
+		expect(structureName('bull_put_spread')).toBe('Bull put spread');
+		expect(scopeName('any_asset')).toBe('any asset, any season');
+		i18n.set('pt-BR');
+		expect(structureName('covered_call')).toBe('Venda coberta');
+		expect(scopeName('same_situation')).toBe('mesmo ativo e mesma época');
+		expect(formatNet(-0.5)).toBe('0,50 recebidos');
+		i18n.set('en');
 	});
 });

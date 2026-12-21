@@ -159,6 +159,7 @@ type decisionView struct {
 	Direction string   `json:"direction,omitempty"`
 	Reason    string   `json:"reason"`
 	Trigger   *float64 `json:"trigger,omitempty"`
+	Against   []string `json:"against,omitempty"`
 }
 
 type rankView struct {
@@ -388,7 +389,8 @@ func viewAnalysis(a appmarket.Analysis) analysisView {
 			Pivots:     mapped(c.Pivots, viewPivot),
 			Patterns:   mapped(c.Patterns, viewPattern),
 			Decision: decisionView{Action: string(c.Decision.Action), Direction: string(c.Decision.Direction),
-				Reason: string(c.Decision.Reason), Trigger: c.Decision.Trigger},
+				Reason: string(c.Decision.Reason), Trigger: c.Decision.Trigger,
+				Against: mapped(chart.Against(c.Decision, a.Horizons), func(h chart.Horizon) string { return string(h) })},
 		}
 		view.Chart.Trend = viewLine(c.Trend)
 	}

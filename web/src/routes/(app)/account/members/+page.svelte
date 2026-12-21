@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call } from '#lib/api/client.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Pager from '#lib/components/Pager.svelte';
@@ -20,28 +21,28 @@
 			await call(api.POST('/api/v1/users', { body: { email, password } }));
 			email = password = '';
 			await invalidateAll();
-		}, 'Member added. Hand over the password and ask them to change it.');
+		}, t('account.member_added'));
 	}
 
 	const remove = (id: string) =>
 		action.run(async () => {
 			await call(api.DELETE('/api/v1/users/{id}', { params: { path: { id } } }));
 			await invalidateAll();
-		}, 'Member removed');
+		}, t('account.member_removed'));
 </script>
 
-<svelte:head><title>Members | b3core</title></svelte:head>
+<svelte:head><title>{t('account.members')} | b3core</title></svelte:head>
 
-<h1>Account</h1>
+<h1>{t('account.title')}</h1>
 <AccountTabs user={data.user} />
-<p>Members see the same market data as you. Nobody sees the suggestions and trades of another user.</p>
+<p>{t('account.members_intro')}</p>
 <form class="row" onsubmit={add}>
 	<div class="field">
-		<label for="email">Email</label>
+		<label for="email">{t('account.email')}</label>
 		<input id="email" type="email" autocomplete="off" required maxlength="254" bind:value={email} />
 	</div>
 	<div class="field">
-		<label for="password">First password, at least 12 characters</label>
+		<label for="password">{t('account.first_password')}</label>
 		<input
 			id="password"
 			type="password"
@@ -52,25 +53,27 @@
 			bind:value={password}
 		/>
 	</div>
-	<button type="submit" disabled={action.busy}>Add member</button>
+	<button type="submit" disabled={action.busy}>{t('account.add_member')}</button>
 </form>
 <Notice error={action.error} done={action.done} />
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="scroll" role="region" aria-label="Users" tabindex="0">
+<div class="scroll" role="region" aria-label={t('account.users')} tabindex="0">
 	<table>
-		<thead><tr><th>Email</th><th>Role</th><th>Since</th><th></th></tr></thead>
+		<thead>
+			<tr><th>{t('account.email')}</th><th>{t('account.role')}</th><th>{t('account.since')}</th><th></th></tr>
+		</thead>
 		<tbody>
 			{#each data.page.items as user (user.id)}
 				<tr>
 					<td>{user.email}</td>
-					<td>{user.role === 'owner' ? 'Owner' : 'Member'}</td>
+					<td>{user.role === 'owner' ? t('account.owner') : t('account.member')}</td>
 					<td><Time at={user.created_at} /></td>
 					<td>
 						{#if user.role === 'member'}
 							<Confirm
-								label="Remove"
-								question="This also deletes their keys, suggestions and trades."
-								confirm="Remove member"
+								label={t('account.remove')}
+								question={t('account.remove_question')}
+								confirm={t('account.remove_member')}
 								busy={action.busy}
 								onconfirm={() => remove(user.id)}
 							/>

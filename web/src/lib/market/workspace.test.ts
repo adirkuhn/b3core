@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { formatChange, mergeRows, rankMatches, sparkline, strikeInterest, summary } from './workspace.ts';
 
 const analysis = (chart?: Partial<Schemas['ChartAnalysis']>, rank?: number) =>
@@ -12,18 +13,30 @@ const analysis = (chart?: Partial<Schemas['ChartAnalysis']>, rank?: number) =>
 describe('summary', () => {
 	it('says where the price stands and what options cost', () => {
 		expect(summary(analysis({}, 0.12))).toBe(
-			'In a downtrend, between support at 38.73 and resistance at 44.87. Options are cheap compared with the last 96 sessions.'
+			'Downtrend, between support at 38.73 and resistance at 44.87. Options are cheap: IV Rank 12% of 96 sessions.'
 		);
 		expect(summary(analysis({ regime: 'range' }, 0.5))).toContain('Moving sideways');
 		expect(summary(analysis({ regime: 'range' }, 0.5))).toContain('fairly priced');
-		expect(summary(analysis({ regime: 'bullish_reversal' }, 0.8))).toContain('expensive');
+		expect(summary(analysis({ regime: 'bullish_reversal', candle: 'hammer' }, 0.8))).toContain('expensive');
+		expect(summary(analysis({ regime: 'uptrend', candle: 'morning_star' }))).toContain(
+			'The last session formed a morning star.'
+		);
 	});
 
 	it('leaves out what it does not know', () => {
 		expect(summary(analysis({ regime: 'uptrend' }))).toBe(
-			'In an uptrend, between support at 38.73 and resistance at 44.87.'
+			'Uptrend, between support at 38.73 and resistance at 44.87.'
 		);
 		expect(summary(analysis())).toBe('Too few sessions since the last corporate action to read the chart.');
+	});
+
+	it('speaks Portuguese', () => {
+		i18n.set('pt-BR');
+		expect(summary(analysis({}, 0.12))).toBe(
+			'Tendência de baixa, entre o suporte em 38,73 e a resistência em 44,87. Opções baratas: IV Rank 12% de 96 pregões.'
+		);
+		expect(formatChange(-0.004)).toBe('−0,4%');
+		i18n.set('en');
 	});
 });
 

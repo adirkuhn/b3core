@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { formatDay } from '#lib/i18n/format.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import State from '#lib/components/State.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import type { PageProps } from './$types';
@@ -7,10 +9,10 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Jobs | b3core</title></svelte:head>
+<svelte:head><title>{t('admin.jobs')} | b3core</title></svelte:head>
 
-<h1>Jobs</h1>
-<p>Imports of market data. Set their times on the <a href="/admin/settings">settings page</a>.</p>
+<h1>{t('admin.jobs')}</h1>
+<p>{t('admin.jobs_intro')} <a href="/admin/settings">{t('admin.settings_page')}</a>.</p>
 {#each data.jobs as job (job.name)}
 	<article>
 		<div>
@@ -18,11 +20,12 @@
 			<p class="hint">{job.description}</p>
 			{#if job.last_run}
 				<p>
-					<State state={job.last_run.status} /> for {job.last_run.reference_date},
+					<State state={job.last_run.status} />
+					{t('admin.run_for', { day: formatDay(job.last_run.reference_date) })}
 					<Time at={job.last_run.finished_at ?? job.last_run.started_at ?? job.last_run.created_at} />
 				</p>
 			{:else}
-				<p>Has not run yet</p>
+				<p>{t('admin.not_run')}</p>
 			{/if}
 		</div>
 		<div class="stack"><RunForm job={job.name} /></div>

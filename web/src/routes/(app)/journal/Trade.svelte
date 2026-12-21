@@ -3,16 +3,21 @@
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
-	import { formatDay, formatMoney, formatNet, formatWhole, structures } from '#lib/market/format.ts';
+	import { formatDay, formatMoney, formatPrice, formatWhole } from '#lib/i18n/format.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
+	import { structureName } from '#lib/market/format.ts';
 
 	let { trade }: { trade: Schemas['Trade'] } = $props();
 	const action = new Action();
-	const reasons: Record<Schemas['ExitReason'], string> = {
-		target: 'Target reached',
-		stop: 'Stop reached',
-		expiry: 'Expired',
-		manual: 'My decision'
-	};
+	const reasons = {
+		target: 'journal.reason_target',
+		stop: 'journal.reason_stop',
+		expiry: 'journal.reason_expiry',
+		manual: 'journal.reason_manual'
+	} as const satisfies Record<Schemas['ExitReason'], string>;
+	/** A net price is positive when paid and negative when received. */
+	const net = (n: number) =>
+		t(n < 0 ? 'common.received' : 'common.paid', { amount: formatPrice(Math.abs(n)) });
 	let closing = $state(false);
 	let price = $state(0);
 	let flow = $state<'received' | 'paid'>('received');
@@ -33,17 +38,23 @@
 
 <article>
 	<div class="summary">
-		<h3><a href="/assets/{trade.underlying}">{trade.underlying}</a> {structures[trade.structure]}</h3>
+		<h3><a href="/assets/{trade.underlying}">{trade.underlying}</a> {structureName(trade.structure)}</h3>
 		<p>
-			{formatWhole(trade.quantity)} units, {formatNet(trade.entry_price)} per unit on {formatDay(
-				trade.opened_on
-			)}, expires
-			{formatDay(trade.expiry)}
+			{t('journal.position', {
+				quantity: formatWhole(trade.quantity),
+				price: net(trade.entry_price),
+				day: formatDay(trade.opened_on),
+				expiry: formatDay(trade.expiry)
+			})}
 		</p>
 		{#if trade.profit !== undefined && trade.exit_price !== undefined && trade.closed_on && trade.exit_reason}
 			<p>
-				{reasons[trade.exit_reason]} on {formatDay(trade.closed_on)}:
-				<strong>{formatMoney(Math.abs(trade.profit))} {trade.profit < 0 ? 'lost' : 'won'}</strong>
+				{t('journal.closed_on', { reason: t(reasons[trade.exit_reason]), day: formatDay(trade.closed_on) })}
+				<strong>
+					{t(trade.profit < 0 ? 'journal.lost' : 'journal.won_amount', {
+						amount: formatMoney(Math.abs(trade.profit))
+					})}
+				</strong>
 			</p>
 		{/if}
 		{#if trade.notes}<p class="notes">{trade.notes}</p>{/if}
@@ -53,7 +64,7 @@
 			<form class="stack" onsubmit={close}>
 				<div class="row">
 					<div class="field">
-						<label for="p-{trade.id}">Net price per unit</label>
+						<label for="p-{trade.id}">{t('journal.net_price')}</label>
 						<input
 							id="p-{trade.id}"
 							type="number"
@@ -65,26 +76,28 @@
 						/>
 					</div>
 					<div class="field">
-						<label for="f-{trade.id}">Money</label>
+						<label for="f-{trade.id}">{t('journal.money')}</label>
 						<select id="f-{trade.id}" bind:value={flow}>
-							<option value="received">Received</option>
-							<option value="paid">Paid</option>
+							<option value="received">{t('journal.received')}</option>
+							<option value="paid">{t('journal.paid')}</option>
 						</select>
 					</div>
 					<div class="field">
-						<label for="d-{trade.id}">Day</label>
+						<label for="d-{trade.id}">{t('journal.day')}</label>
 						<input id="d-{trade.id}" type="date" min={trade.opened_on} required bind:value={day} />
 					</div>
 					<div class="field">
-						<label for="r-{trade.id}">Reason</label>
+						<label for="r-{trade.id}">{t('journal.reason')}</label>
 						<select id="r-{trade.id}" bind:value={reason}>
-							{#each Object.entries(reasons) as [value, label] (value)}<option {value}>{label}</option>{/each}
+							{#each Object.entries(reasons) as [value, label] (value)}<option {value}>
+									{t(label)}
+								</option>{/each}
 						</select>
 					</div>
 				</div>
 				<div class="row">
-					<button type="submit" disabled={action.busy}>Record the end</button>
-					<button type="button" onclick={() => (closing = false)}>Cancel</button>
+					<button type="submit" disabled={action.busy}>{t('journal.record_end')}</button>
+					<button type="button" onclick={() => (closing = false)}>{t('journal.cancel')}</button>
 				</div>
 			</form>
 		{:else}
@@ -96,7 +109,7 @@
 						closing = true;
 					}}
 				>
-					Close trade
+					{t('journal.close_trade')}
 				</button>
 			</div>
 		{/if}

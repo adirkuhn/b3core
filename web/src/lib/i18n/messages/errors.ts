@@ -1,0 +1,63 @@
+// Texts for the error codes of the API.
+const en = {
+	'error.INVALID_CREDENTIALS': 'The email or password is wrong.',
+	'error.TOO_MANY_ATTEMPTS': 'Too many attempts. Wait 15 minutes and try again.',
+	'error.NOT_AUTHENTICATED': 'Your session has ended. Log in again.',
+	'error.FORBIDDEN': 'You do not have the right to do this.',
+	'error.NOT_FOUND': 'This does not exist, or no longer does.',
+	'error.ALREADY_RESOLVED':
+		'Somebody has already retried or archived this. Reload the page to see its state.',
+	'error.ALREADY_QUEUED': 'This job is already queued or running for that day.',
+	'error.INVALID_JOB_DATE': 'The job cannot run for this day. Choose a past session, at most five years ago.',
+	'error.ALREADY_DECIDED':
+		'You have already executed or ignored this suggestion. Reload the page to see its state.',
+	'error.ALREADY_CLOSED': 'This trade is already closed. Reload the page to see its result.',
+	'error.WRONG_PASSWORD': 'The current password is wrong.',
+	'error.EMAIL_TAKEN': 'This email address already belongs to a user.',
+	'error.TOO_MANY_API_KEYS': 'You have 10 valid keys already. Revoke one first.',
+	'error.RATE_LIMITED': 'Too many requests. Wait a minute and try again.',
+	'error.SETUP_REFUSED': 'The setup token is wrong, or the platform is already set up.',
+	'error.VALIDATION_FAILED': 'The value is not valid. Check it and try again.',
+	'error.INVALID_PARAMETER': 'The address of this page is not valid. Go back and start again.',
+	'error.GOOGLE_NOT_CONFIGURED': 'Login with Google is not set up on this platform.',
+	'error.GOOGLE_REFUSED': 'Google did not confirm the login. Try again.',
+	'error.GOOGLE_NOT_LINKED':
+		'This Google account is not linked to a user. Log in with your password and link it on the account page.',
+	'error.GOOGLE_TAKEN': 'This Google account is already linked to another user.',
+	'error.UNREACHABLE': 'The server cannot be reached. Try again in a moment.',
+	'error.unexpected': 'Something went wrong on the server.',
+	'error.request_id': 'Something went wrong on the server. Report it with request ID {id}.'
+} as const;
+
+const pt: Record<keyof typeof en, string> = {
+	'error.INVALID_CREDENTIALS': 'O email ou a senha está errado.',
+	'error.TOO_MANY_ATTEMPTS': 'Tentativas demais. Espere 15 minutos e tente de novo.',
+	'error.NOT_AUTHENTICATED': 'Sua sessão terminou. Entre de novo.',
+	'error.FORBIDDEN': 'Você não tem permissão para fazer isto.',
+	'error.NOT_FOUND': 'Isto não existe, ou não existe mais.',
+	'error.ALREADY_RESOLVED':
+		'Alguém já tentou de novo ou arquivou isto. Recarregue a página para ver o estado.',
+	'error.ALREADY_QUEUED': 'Esta tarefa já está na fila ou rodando para esse dia.',
+	'error.INVALID_JOB_DATE':
+		'A tarefa não pode rodar para este dia. Escolha um pregão passado, de no máximo cinco anos atrás.',
+	'error.ALREADY_DECIDED':
+		'Você já executou ou ignorou esta sugestão. Recarregue a página para ver o estado.',
+	'error.ALREADY_CLOSED': 'Esta operação já está encerrada. Recarregue a página para ver o resultado.',
+	'error.WRONG_PASSWORD': 'A senha atual está errada.',
+	'error.EMAIL_TAKEN': 'Este email já pertence a um usuário.',
+	'error.TOO_MANY_API_KEYS': 'Você já tem 10 chaves válidas. Revogue uma antes.',
+	'error.RATE_LIMITED': 'Requisições demais. Espere um minuto e tente de novo.',
+	'error.SETUP_REFUSED': 'O token de instalação está errado, ou a plataforma já está instalada.',
+	'error.VALIDATION_FAILED': 'O valor não é válido. Confira e tente de novo.',
+	'error.INVALID_PARAMETER': 'O endereço desta página não é válido. Volte e comece de novo.',
+	'error.GOOGLE_NOT_CONFIGURED': 'O login com Google não está configurado nesta plataforma.',
+	'error.GOOGLE_REFUSED': 'O Google não confirmou o login. Tente de novo.',
+	'error.GOOGLE_NOT_LINKED':
+		'Esta conta Google não está ligada a um usuário. Entre com sua senha e ligue-a na página da conta.',
+	'error.GOOGLE_TAKEN': 'Esta conta Google já está ligada a outro usuário.',
+	'error.UNREACHABLE': 'O servidor não responde. Tente de novo em instantes.',
+	'error.unexpected': 'Algo deu errado no servidor.',
+	'error.request_id': 'Algo deu errado no servidor. Informe o ID de requisição {id}.'
+};
+
+export default { en, pt };

@@ -1,38 +1,38 @@
 <script lang="ts">
 	import Pager from '#lib/components/Pager.svelte';
-	import { formatDay } from '#lib/market/format.ts';
+	import { formatDay } from '#lib/i18n/format.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
 	import Tabs from '#lib/components/Tabs.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	const tabs = [
-		{ href: '/suggestions', label: 'All', value: undefined },
-		{ href: '/suggestions?status=open', label: 'Open', value: 'open' },
-		{ href: '/suggestions?status=executed', label: 'Executed', value: 'executed' },
-		{ href: '/suggestions?status=ignored', label: 'Ignored', value: 'ignored' }
-	];
+	const tabs = $derived([
+		{ href: '/suggestions', label: t('ideas.all'), value: undefined },
+		{ href: '/suggestions?status=open', label: t('ideas.open'), value: 'open' },
+		{ href: '/suggestions?status=executed', label: t('ideas.executed'), value: 'executed' },
+		{ href: '/suggestions?status=ignored', label: t('ideas.ignored'), value: 'ignored' }
+	]);
 </script>
 
-<svelte:head><title>Suggestions | b3core</title></svelte:head>
+<svelte:head><title>{t('ideas.title')} | b3core</title></svelte:head>
 
-<h1>Suggestions</h1>
-<Tabs label="State" {tabs} current={data.status} />
+<h1>{t('ideas.title')}</h1>
+<Tabs label={t('ideas.state')} {tabs} current={data.status} />
 {#if data.page.items.length}
 	<div class="cards">
 		{#each data.page.items as suggestion (suggestion.id)}
 			<section>
 				<p>
-					<a href="/assets/{suggestion.underlying}">{suggestion.underlying}</a> after {formatDay(
-						suggestion.date
-					)}
+					<a href="/assets/{suggestion.underlying}">{suggestion.underlying}</a>
+					{t('ideas.after', { day: formatDay(suggestion.date) })}
 				</p>
 				<SuggestionCard {suggestion} />
 			</section>
 		{/each}
 	</div>
 {:else}
-	<p>No suggestions here. Open an asset in the <a href="/assets">market</a> and ask for positions.</p>
+	<p>{t('ideas.empty')} <a href="/assets">{t('ideas.market')}</a> {t('ideas.empty_end')}</p>
 {/if}
 <Pager next={data.page.next_cursor} />
 

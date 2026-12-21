@@ -7,7 +7,7 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
 	const expiry = url.searchParams.get('expiry') || undefined;
 	const [detail, bars, analysis, chain] = await Promise.all([
 		loaded(api.GET('/api/v1/assets/{ticker}', { fetch, params: { path } })),
-		loaded(api.GET('/api/v1/assets/{ticker}/bars', { fetch, params: { path } })),
+		loaded(api.GET('/api/v1/assets/{ticker}/bars', { fetch, params: { path, query: { limit: 520 } } })),
 		loaded(api.GET('/api/v1/assets/{ticker}/analysis', { fetch, params: { path } })),
 		loaded(api.GET('/api/v1/assets/{ticker}/options', { fetch, params: { path, query: { expiry } } }))
 	]);

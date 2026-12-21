@@ -1,0 +1,53 @@
+const en = {
+	'components.cancel': 'Cancel',
+	'components.events': 'Events',
+	'components.event': 'Event',
+	'components.occurred': 'Occurred',
+	'components.entity': 'Entity',
+	'components.delivery': 'Delivery',
+	'components.waiting_delivery': 'waiting for delivery',
+	'components.oldest_from': 'oldest from',
+	'components.delivered': 'delivered to consumers',
+	'components.failed_open': 'failed and not resolved',
+	'components.resolve_failures': 'Resolve failures',
+	'components.tagline': 'Analysis of B3 equities and options',
+	'components.pages': 'Pages',
+	'components.newest': 'Newest',
+	'components.older': 'Older',
+	'components.state_waiting': 'Waiting',
+	'components.state_delivered': 'Delivered',
+	'components.state_failed': 'Failed',
+	'components.state_open': 'Needs attention',
+	'components.state_retried': 'Retried',
+	'components.state_archived': 'Archived',
+	'components.state_running': 'Running',
+	'components.state_succeeded': 'Succeeded'
+} as const;
+
+const pt: Record<keyof typeof en, string> = {
+	'components.cancel': 'Cancelar',
+	'components.events': 'Eventos',
+	'components.event': 'Evento',
+	'components.occurred': 'Ocorrido em',
+	'components.entity': 'Entidade',
+	'components.delivery': 'Entrega',
+	'components.waiting_delivery': 'aguardando entrega',
+	'components.oldest_from': 'o mais antigo de',
+	'components.delivered': 'entregues aos consumidores',
+	'components.failed_open': 'com falha e não resolvidos',
+	'components.resolve_failures': 'Resolver falhas',
+	'components.tagline': 'Análise de ações e opções da B3',
+	'components.pages': 'Páginas',
+	'components.newest': 'Mais recentes',
+	'components.older': 'Mais antigos',
+	'components.state_waiting': 'Aguardando',
+	'components.state_delivered': 'Entregue',
+	'components.state_failed': 'Falhou',
+	'components.state_open': 'Requer atenção',
+	'components.state_retried': 'Reprocessado',
+	'components.state_archived': 'Arquivado',
+	'components.state_running': 'Em execução',
+	'components.state_succeeded': 'Concluído'
+};
+
+export default { en, pt };

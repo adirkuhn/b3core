@@ -3,6 +3,7 @@
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call } from '#lib/api/client.ts';
 	import { messageFor } from '#lib/api/messages.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import Gate from '#lib/components/Gate.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import type { PageProps } from './$types';
@@ -22,15 +23,15 @@
 	}
 </script>
 
-<Gate title="Log in">
+<Gate title={t('auth.log_in')}>
 	<Notice {error} />
 	<form class="stack" onsubmit={logIn}>
 		<div class="field">
-			<label for="email">Email</label>
+			<label for="email">{t('auth.email')}</label>
 			<input id="email" type="email" autocomplete="username" required maxlength="254" bind:value={email} />
 		</div>
 		<div class="field">
-			<label for="password">Password</label>
+			<label for="password">{t('auth.password')}</label>
 			<input
 				id="password"
 				type="password"
@@ -40,7 +41,7 @@
 				bind:value={password}
 			/>
 		</div>
-		<button type="submit" disabled={action.busy}>Log in</button>
+		<button type="submit" disabled={action.busy}>{t('auth.log_in')}</button>
 	</form>
-	<a class="button" href="/api/v1/google/start" data-sveltekit-reload>Log in with Google</a>
+	<a class="button" href="/api/v1/google/start" data-sveltekit-reload>{t('auth.log_in_google')}</a>
 </Gate>

@@ -1344,7 +1344,14 @@ components:
           type: string
           enum: [above_average, below_average, overbought, oversold, near_support, near_resistance, mid_range, unconfirmed]
         trigger: { type: number, minimum: 0 }
-      example: { action: enter, direction: bearish, reason: below_average, trigger: 42.35 }
+        against:
+          type: array
+          maxItems: 3
+          description: >-
+            The horizons whose trend goes against the direction of the decision, from the short to the long one.
+            Absent when none does, or without a direction.
+          items: { $ref: "#/components/schemas/Horizon" }
+      example: { action: enter, direction: bearish, reason: below_average, trigger: 42.35, against: [long] }
     VolatilityRank:
       type: object
       additionalProperties: false

@@ -1,9 +1,10 @@
 <script lang="ts">
-	const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+	import { formatMoment } from '#lib/i18n/format.ts';
+
 	let { at }: { at: string } = $props();
 </script>
 
-<time datetime={at}>{format.format(new Date(at))}</time>
+<time datetime={at}>{formatMoment(at)}</time>
 
 <style>
 	time {

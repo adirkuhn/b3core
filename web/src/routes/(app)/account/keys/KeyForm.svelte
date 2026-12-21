@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 
 	const action = new Action();
@@ -24,28 +25,28 @@
 
 <form class="row" onsubmit={create}>
 	<div class="field">
-		<label for="name">Name</label>
-		<input id="name" required maxlength="100" placeholder="Spreadsheet" bind:value={name} />
+		<label for="name">{t('account.key_name')}</label>
+		<input id="name" required maxlength="100" placeholder={t('account.key_placeholder')} bind:value={name} />
 	</div>
 	<div class="field">
-		<label for="access">Access</label>
+		<label for="access">{t('account.access')}</label>
 		<select id="access" bind:value={access}>
-			<option value="read">Read</option>
-			<option value="write">Read and write</option>
+			<option value="read">{t('account.read')}</option>
+			<option value="write">{t('account.read_write')}</option>
 		</select>
 	</div>
 	<div class="field">
-		<label for="days">Valid for days</label>
+		<label for="days">{t('account.valid_days')}</label>
 		<input id="days" type="number" min="1" max="365" required bind:value={days} />
 	</div>
-	<button type="submit" disabled={action.busy}>Create key</button>
+	<button type="submit" disabled={action.busy}>{t('account.create_key')}</button>
 </form>
 <Notice error={action.error} />
 {#if token}
 	<div class="token" role="status">
-		<p>Copy this key now. It is not shown again, and whoever has it can act as you.</p>
+		<p>{t('account.copy_key')}</p>
 		<code>{token}</code>
-		<button type="button" onclick={() => (token = '')}>I have saved it</button>
+		<button type="button" onclick={() => (token = '')}>{t('account.key_saved')}</button>
 	</div>
 {/if}
 

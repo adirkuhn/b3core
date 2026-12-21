@@ -1,10 +1,12 @@
 <script lang="ts">
 	import type { Schemas } from '#lib/api/client.ts';
-	import { formatPercent, formatPrice, formatWhole } from '#lib/market/format.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
+	import { formatPercent, formatPrice, formatWhole } from '#lib/i18n/format.ts';
 	import { chainRows } from '#lib/market/series.ts';
 
 	let { options, spot }: { options: Schemas['OptionQuote'][]; spot: number } = $props();
 	const rows = $derived(chainRows(options));
+	const formatDelta = (n: number) => (n < 0 ? `−${formatPrice(-n)}` : formatPrice(n));
 </script>
 
 {#snippet side(option: Schemas['OptionQuote'] | undefined, itm: boolean)}
@@ -21,30 +23,30 @@
 	<td class={['number', { itm }]}>
 		{option?.reference_volatility === undefined ? '' : formatPercent(option.reference_volatility)}
 	</td>
-	<td class={['number', { itm }]}>{option?.greeks?.delta.toFixed(2) ?? ''}</td>
+	<td class={['number', { itm }]}>{option?.greeks ? formatDelta(option.greeks.delta) : ''}</td>
 {/snippet}
 
 {#snippet heads()}
-	<th>Ticker</th><th class="number">Last</th><th class="number">Bid</th><th class="number">Ask</th>
-	<th class="number">Open</th><th class="number">IV</th><th class="number">B3 IV</th><th class="number">
-		Delta
+	<th>{t('chain.ticker')}</th><th class="number">{t('chain.last')}</th><th class="number">
+		{t('chain.bid')}
 	</th>
+	<th class="number">{t('chain.ask')}</th><th class="number">{t('chain.open')}</th><th class="number">
+		{t('chain.iv')}
+	</th>
+	<th class="number">{t('chain.b3_iv')}</th><th class="number">{t('chain.delta')}</th>
 {/snippet}
 
-<p class="hint">
-	Shaded options are in the money. Open is the number of open contracts. IV is the volatility that explains
-	the last trade, and B3 IV the one that B3 uses for margins.
-</p>
+<p class="hint">{t('chain.hint')}</p>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="scroll" role="region" aria-label="Option chain" tabindex="0">
+<div class="scroll" role="region" aria-label={t('chain.label')} tabindex="0">
 	<table>
 		<thead>
 			<tr>
-				<th colspan="8" scope="colgroup">Calls</th><th class="number">Strike</th><th
+				<th colspan="8" scope="colgroup">{t('chain.calls')}</th><th class="number">{t('chain.strike')}</th><th
 					colspan="8"
 					scope="colgroup"
 				>
-					Puts
+					{t('chain.puts')}
 				</th>
 			</tr>
 			<tr>{@render heads()}<th></th>{@render heads()}</tr>

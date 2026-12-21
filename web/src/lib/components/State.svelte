@@ -1,23 +1,25 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/i18n.svelte.ts';
+
 	const labels = {
-		pending: 'Waiting',
-		published: 'Delivered',
-		dead: 'Failed',
-		open: 'Needs attention',
-		retried: 'Retried',
-		archived: 'Archived',
-		waiting: 'Waiting',
-		running: 'Running',
-		succeeded: 'Succeeded',
-		failed: 'Failed'
-	};
+		pending: 'components.state_waiting',
+		published: 'components.state_delivered',
+		dead: 'components.state_failed',
+		open: 'components.state_open',
+		retried: 'components.state_retried',
+		archived: 'components.state_archived',
+		waiting: 'components.state_waiting',
+		running: 'components.state_running',
+		succeeded: 'components.state_succeeded',
+		failed: 'components.state_failed'
+	} as const;
 	let { state }: { state: keyof typeof labels } = $props();
 	const attention = $derived(['dead', 'open', 'failed'].includes(state));
 	const active = $derived(['pending', 'waiting', 'running'].includes(state));
 </script>
 
 <span class={{ attention: attention, quiet: !attention && !active }}>
-	{labels[state]}
+	{t(labels[state])}
 </span>
 
 <style>

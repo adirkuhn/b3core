@@ -1,116 +1,162 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { formatPrice } from '#lib/market/format.ts';
-	import { formatChange, orders, sparkline } from '#lib/market/workspace.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
+	import { formatChange, formatPrice } from '#lib/i18n/format.ts';
+	import { kinds, orders, sparkline } from '#lib/market/workspace.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 	const current = $derived(page.params.ticker);
-	// The order stays when another asset is chosen.
 	const direction = (change = 0) => (change < 0 ? 'fall' : change > 0 ? 'rise' : 'flat');
-	const query = $derived(data.order === 'turnover' ? '' : `?order=${data.order}`);
+
+	// The filters stay when another asset is chosen.
+	function query(order: string, kind: string): string {
+		const q = new URLSearchParams();
+		if (order !== 'turnover') q.set('order', order);
+		if (kind !== 'all') q.set('kind', kind);
+		const text = q.toString();
+		return text ? `?${text}` : '';
+	}
+	const base = $derived(current ? `/assets/${current}` : '/assets');
 </script>
 
-<div class="workspace">
-	<aside aria-label="Assets">
-		<div class="order">
-			<label for="order" class="reader">Order</label>
-			<select id="order" value={data.order} onchange={(e) => goto(`?order=${e.currentTarget.value}`)}>
-				{#each orders as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-			</select>
-		</div>
-		<ul>
+<div class="filters">
+	<div class="wrap">
+		<nav class="seg" aria-label={t('list.order')}>
+			{#each orders as o (o.value)}
+				<a
+					href="{base}{query(o.value, data.kind)}"
+					aria-current={data.order === o.value ? 'true' : undefined}
+				>
+					{t(o.label)}
+				</a>
+			{/each}
+		</nav>
+		<nav class="seg" aria-label={t('list.kind')}>
+			{#each kinds as k (k.value)}
+				<a
+					href="{base}{query(data.order, k.value)}"
+					aria-current={data.kind === k.value ? 'true' : undefined}
+				>
+					{t(k.label)}
+				</a>
+			{/each}
+		</nav>
+		<ul class="strip" aria-label={t('list.label')}>
 			{#each data.assets as asset (asset.ticker)}
 				<li>
 					<a
-						href="/assets/{asset.ticker}{query}"
+						href="/assets/{asset.ticker}{query(data.order, data.kind)}"
 						aria-current={asset.ticker === current ? 'page' : undefined}
+						title={asset.name}
 					>
-						<span class="who"><b>{asset.ticker}</b><small>{asset.name}</small></span>
-						<svg viewBox="0 0 56 18" aria-hidden="true">
-							<polyline points={sparkline(asset.closes ?? [], 56, 18)} class={direction(asset.change)} />
-						</svg>
+						<b>{asset.ticker}</b>
 						<span class="number">
 							{formatPrice(asset.last_bar.close)}
 							{#if asset.change !== undefined}
-								<small class={direction(asset.change)}>
-									{formatChange(asset.change)}
-								</small>
+								<small class={direction(asset.change)}>{formatChange(asset.change)}</small>
 							{/if}
 						</span>
+						<svg viewBox="0 0 56 18" aria-hidden="true">
+							<polyline points={sparkline(asset.closes ?? [], 56, 18)} class={direction(asset.change)} />
+						</svg>
 					</a>
 				</li>
 			{/each}
 		</ul>
-	</aside>
-	{@render children()}
+	</div>
 </div>
+{@render children()}
 
 <style>
-	.workspace {
-		display: grid;
-		grid-template-columns: 16rem minmax(0, 1fr);
-		height: calc(100dvh - 3.2rem);
-	}
-	aside {
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
+	.filters {
 		background: var(--surface);
-		border-right: 1px solid var(--line);
-	}
-	.order {
-		padding: 0.5rem 0.75rem;
 		border-bottom: 1px solid var(--line);
 	}
-	select {
-		width: 100%;
-	}
-	ul {
-		flex: 1;
-		margin: 0;
-		padding: 0;
-		overflow-y: auto;
-		list-style: none;
-	}
-	a {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 3.5rem auto;
+	.wrap {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
-		padding: 0.35rem 0.75rem;
+		gap: 0.75rem 1.5rem;
+		max-width: 96rem;
+		margin: 0 auto;
+		padding: 0.9rem 1.5rem;
+	}
+	.seg {
+		display: inline-flex;
+		border: 1px solid var(--line);
+		border-radius: var(--radius);
+		max-width: 100%;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.seg a {
+		flex: none;
+	}
+	.seg a {
+		padding: 0.4rem 0.85rem;
+		border-right: 1px solid var(--line);
 		color: var(--ink);
 		text-decoration: none;
-		border-left: 3px solid transparent;
+		white-space: nowrap;
 	}
-	a:hover {
-		background: var(--paper);
+	.seg a:last-child {
+		border-right: 0;
 	}
-	a[aria-current] {
-		background: var(--band);
-		border-left-color: var(--accent);
+	.seg a[aria-current] {
+		background: var(--accent);
+		color: var(--on-accent);
+		font-weight: 600;
 	}
-	.who {
+	.strip {
+		display: flex;
+		flex: 1 1 100%;
+		gap: 0.6rem;
+		margin: 0;
+		padding: 0 0 0.35rem;
+		overflow-x: auto;
+		list-style: none;
+		scrollbar-width: thin;
+	}
+	.strip a {
 		display: grid;
-		min-width: 0;
+		grid-template-columns: auto auto;
+		grid-template-rows: auto auto;
+		align-items: center;
+		gap: 0.1rem 0.75rem;
+		min-width: 9.5rem;
+		padding: 0.4rem 0.7rem;
+		border: 1px solid var(--line);
+		border-radius: var(--radius);
+		background: var(--paper);
+		color: var(--ink);
+		text-decoration: none;
+	}
+	.strip a[aria-current] {
+		border-color: var(--accent);
+		background: var(--band);
+		box-shadow: inset 0 -3px 0 var(--accent);
+	}
+	.strip b {
+		font-weight: 650;
+	}
+	.number {
+		grid-row: span 2;
+		text-align: right;
 	}
 	small {
 		display: block;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-		color: var(--muted);
-		font-size: 0.75rem;
-	}
-	.number {
-		text-align: right;
+		font-size: 0.85rem;
 	}
 	small.rise {
 		color: var(--rise);
 	}
 	small.fall {
 		color: var(--fall);
+	}
+	svg {
+		width: 56px;
+		height: 18px;
 	}
 	polyline {
 		fill: none;
@@ -124,24 +170,8 @@
 		stroke: var(--muted);
 	}
 	@media (max-width: 62rem) {
-		.workspace {
-			display: block;
-			height: auto;
-		}
-		aside {
-			border-right: 0;
-			border-bottom: 1px solid var(--line);
-		}
-		ul {
-			display: flex;
-			overflow-x: auto;
-		}
-		a {
-			min-width: 10rem;
-			grid-template-columns: minmax(0, 1fr) auto;
-		}
-		svg {
-			display: none;
+		.wrap {
+			padding: 0.75rem 1rem;
 		}
 	}
 </style>

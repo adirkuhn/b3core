@@ -1710,14 +1710,33 @@
 					"trigger": {
 						"type": "number",
 						"minimum": 0
+					},
+					"against": {
+						"type": "array",
+						"maxItems": 3,
+						"description": "The horizons whose trend goes against the direction of the decision, from the short to the long one. Absent when none does, or without a direction.",
+						"items": {
+							"$ref": "#/components/schemas/Horizon"
+						}
 					}
 				},
 				"example": {
 					"action": "enter",
 					"direction": "bearish",
 					"reason": "below_average",
-					"trigger": 42.35
+					"trigger": 42.35,
+					"against": [
+						"long"
+					]
 				}
+			},
+			"Horizon": {
+				"type": "string",
+				"enum": [
+					"short",
+					"medium",
+					"long"
+				]
 			},
 			"VolatilityRank": {
 				"type": "object",
@@ -1898,14 +1917,6 @@
 						"$ref": "#/components/schemas/Figure"
 					}
 				}
-			},
-			"Horizon": {
-				"type": "string",
-				"enum": [
-					"short",
-					"medium",
-					"long"
-				]
 			},
 			"Trend": {
 				"type": "string",

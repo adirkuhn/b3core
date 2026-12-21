@@ -1,44 +1,54 @@
 <script lang="ts">
 	import { routesOf } from '#lib/docs/spec.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import Route from './Route.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	const example = $derived(`curl -H "Authorization: Bearer $B3CORE_KEY" ${location.origin}/api/v1/trades`);
 	const errors = [
-		['401 NOT_AUTHENTICATED', 'The key is wrong, has expired or was revoked.'],
-		['403 READ_ONLY_KEY', 'The key has read access, but the request changes data.'],
-		['403 MARKET_DATA_DISABLED', 'This platform does not give prices of B3 to programs.'],
-		['429 RATE_LIMITED', 'Wait for the seconds in Retry-After.']
+		['401 NOT_AUTHENTICATED', 'docs.error_auth'],
+		['403 READ_ONLY_KEY', 'docs.error_read_only'],
+		['403 MARKET_DATA_DISABLED', 'docs.error_market_data'],
+		['429 RATE_LIMITED', 'docs.error_rate']
 	] as const;
+	const codes: Record<string, string> = { remaining: 'RateLimit-Remaining', reset: 'RateLimit-Reset' };
+
+	/** Splits a text at its {placeholders}, which the page shows as code. */
+	function parts(text: string): { part: string; code: boolean }[] {
+		return text.split(/\{(\w+)\}/).map((part, i) => {
+			const code = i % 2 === 1;
+			return { part: code ? (codes[part] ?? part) : part, code };
+		});
+	}
 </script>
 
-<svelte:head><title>API reference | b3core</title></svelte:head>
+<svelte:head><title>{t('docs.title')} | b3core</title></svelte:head>
 
 <main class="stack">
 	<p><a href="/">b3core</a></p>
-	<h1>API reference</h1>
+	<h1>{t('docs.title')}</h1>
 	<p>
-		Create a key on your <a href="/account/keys">account page</a> and send it with each request. Keep it on a server:
-		web pages of other sites cannot call this API.
+		{t('docs.intro_before')} <a href="/account/keys">{t('docs.account_page')}</a>
+		{t('docs.intro_after')}
 	</p>
 	<pre>{example}</pre>
 	<p>
-		Times are in UTC and days are trading days in São Paulo. A list ends when <code>next_cursor</code> is
-		missing. Send it as <code>cursor</code> to get the next page. Ignore fields that you do not know, because new
-		ones may be added.
+		{#each parts(t('docs.times')) as { part, code }, i (i)}{#if code}<code>
+					{part}
+				</code>{:else}{part}{/if}{/each}
 	</p>
-	<p><a href="/openapi.json" download data-sveltekit-reload>Download the OpenAPI 3.1 contract</a></p>
+	<p><a href="/openapi.json" download data-sveltekit-reload>{t('docs.download')}</a></p>
 
-	<h2>Limits and errors</h2>
+	<h2>{t('docs.limits')}</h2>
 	<p>
-		<code>RateLimit-Remaining</code> says how many requests you have left, and <code>RateLimit-Reset</code> in
-		how many seconds you get new ones. Errors have a <code>code</code> for your program and a
-		<code>request_id</code> for questions.
+		{#each parts(t('docs.limits_text')) as { part, code }, i (i)}{#if code}<code>
+					{part}
+				</code>{:else}{part}{/if}{/each}
 	</p>
 	<dl>
 		{#each errors as [code, meaning] (code)}<dt><code>{code}</code></dt>
-			<dd>{meaning}</dd>{/each}
+			<dd>{t(meaning)}</dd>{/each}
 	</dl>
 
 	{#each data.spec.tags as tag (tag.name)}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Schemas } from '#lib/api/client.ts';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import State from './State.svelte';
 	import Time from './Time.svelte';
 
@@ -8,9 +9,15 @@
 
 <!-- A wide table scrolls inside its own region, which needs the keyboard focus. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="scroll" role="region" aria-label="Events" tabindex="0">
+<div class="scroll" role="region" aria-label={t('components.events')} tabindex="0">
 	<table>
-		<thead><tr><th>Event</th><th>Occurred</th><th>Entity</th><th>Delivery</th></tr></thead>
+		<thead>
+			<tr>
+				<th>{t('components.event')}</th><th>{t('components.occurred')}</th><th>
+					{t('components.entity')}
+				</th><th>{t('components.delivery')}</th>
+			</tr>
+		</thead>
 		<tbody>
 			{#each events as event (event.id)}
 				<tr>

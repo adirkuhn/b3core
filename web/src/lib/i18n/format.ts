@@ -1,0 +1,46 @@
+import { i18n, type Locale } from './i18n.svelte.ts';
+
+// Intl formatters are slow to build, so each is made once per language.
+function cached<T>(make: (locale: Locale) => T): () => T {
+	const made = new Map<Locale, T>();
+	return () => {
+		const locale = i18n.locale;
+		let value = made.get(locale);
+		if (!value) made.set(locale, (value = make(locale)));
+		return value;
+	};
+}
+
+const price = cached((l) => new Intl.NumberFormat(l, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const money = cached((l) => new Intl.NumberFormat(l, { style: 'currency', currency: 'BRL' }));
+const whole = cached((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 0 }));
+const decimal = cached((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 1 }));
+const compact = cached((l) => new Intl.NumberFormat(l, { notation: 'compact', maximumFractionDigits: 1 }));
+const share = cached((l) => new Intl.NumberFormat(l, { style: 'percent', maximumFractionDigits: 0 }));
+const precise = cached(
+	(l) => new Intl.NumberFormat(l, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })
+);
+const day = cached((l) => new Intl.DateTimeFormat(l, { dateStyle: 'medium', timeZone: 'UTC' }));
+const shortDay = cached(
+	(l) => new Intl.DateTimeFormat(l, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+);
+const moment = cached((l) => new Intl.DateTimeFormat(l, { dateStyle: 'short', timeStyle: 'medium' }));
+
+export const formatPrice = (n: number) => price().format(n);
+export const formatMoney = (n: number) => money().format(n);
+export const formatWhole = (n: number) => whole().format(n);
+export const formatDecimal = (n: number) => decimal().format(n);
+/** Big amounts such as volumes: 3.6B, 3,6 bi. */
+export const formatCompact = (n: number) => compact().format(n);
+export const formatShare = (n: number) => share().format(n);
+export const formatPercent = (n: number) => precise().format(n);
+/** A change with its sign, so that a fall is not told by colour alone: +1.5%, −0.8%. */
+export function formatChange(n: number): string {
+	const text = formatPercent(Math.abs(n));
+	if (text === formatPercent(0)) return text;
+	return `${n > 0 ? '+' : '−'}${text}`;
+}
+/** Days have no time zone, so they must not shift with the one of the reader. */
+export const formatDay = (text: string) => day().format(new Date(`${text}T00:00:00Z`));
+export const formatShortDay = (text: string) => shortDay().format(new Date(`${text}T00:00:00Z`));
+export const formatMoment = (at: string) => moment().format(new Date(at));

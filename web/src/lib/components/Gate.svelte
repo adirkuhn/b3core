@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { t } from '#lib/i18n/i18n.svelte.ts';
 	let { title, children }: { title: string; children: Snippet } = $props();
 </script>
 
@@ -12,7 +13,7 @@
 	</div>
 	<aside>
 		<p class="name">b3core</p>
-		<p>Analysis of B3 equities and options</p>
+		<p>{t('components.tagline')}</p>
 	</aside>
 </main>
 

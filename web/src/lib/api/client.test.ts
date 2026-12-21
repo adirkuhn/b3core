@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { answerWith, problem } from '#lib/testing.ts';
 import { api, ApiError, call } from './client';
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { describeError, messageFor } from './messages';
 
 describe('call', () => {
@@ -46,6 +47,16 @@ describe('messages', () => {
 		expect(messageFor('GOOGLE_NOT_LINKED')).toContain('Log in with your password');
 		expect(messageFor('<b>x</b>')).not.toContain('<b>');
 		expect(messageFor('constructor')).toBe(messageFor('anything'));
+		expect(messageFor('idea.buy')).toBe(messageFor('anything'));
+	});
+
+	it('speaks Portuguese', () => {
+		i18n.set('pt-BR');
+		expect(messageFor('WRONG_PASSWORD')).toBe('A senha atual está errada.');
+		expect(describeError(new ApiError(500, 'INTERNAL_ERROR', [], 'r-9'))).toBe(
+			'Algo deu errado no servidor. Informe o ID de requisição r-9.'
+		);
+		i18n.set('en');
 	});
 
 	it('adds the request ID only to unexpected errors', () => {

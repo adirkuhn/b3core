@@ -1050,7 +1050,10 @@ export interface components {
          *       "action": "enter",
          *       "direction": "bearish",
          *       "reason": "below_average",
-         *       "trigger": 42.35
+         *       "trigger": 42.35,
+         *       "against": [
+         *         "long"
+         *       ]
          *     }
          */
         Decision: {
@@ -1064,6 +1067,8 @@ export interface components {
             /** @enum {string} */
             reason: "above_average" | "below_average" | "overbought" | "oversold" | "near_support" | "near_resistance" | "mid_range" | "unconfirmed";
             trigger?: number;
+            /** @description The horizons whose trend goes against the direction of the decision, from the short to the long one. Absent when none does, or without a direction. */
+            against?: components["schemas"]["Horizon"][];
         };
         VolatilityRank: {
             /** @description 0 at the lowest and 1 at the highest volatility of the window */

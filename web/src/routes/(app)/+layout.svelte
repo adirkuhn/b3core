@@ -4,21 +4,22 @@
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
+	import { i18n, locales, t, type Locale } from '#lib/i18n/i18n.svelte.ts';
 	import AssetSearch from '#lib/market/AssetSearch.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 	const action = new Action();
 
-	const places = [
-		{ href: '/assets', label: 'Market' },
-		{ href: '/suggestions', label: 'Ideas' },
-		{ href: '/journal', label: 'Journal' }
-	];
+	const places = $derived([
+		{ href: '/assets', label: t('common.market') },
+		{ href: '/suggestions', label: t('common.ideas') },
+		{ href: '/journal', label: t('common.journal') }
+	]);
 	// Hiding the link is no authorisation: the API checks every request.
 	const tools = $derived([
-		...(data.user.platform_admin ? [{ href: '/admin', label: 'Admin' }] : []),
-		{ href: '/account', label: 'Account' }
+		...(data.user.platform_admin ? [{ href: '/admin', label: t('common.admin') }] : []),
+		{ href: '/account', label: t('common.account') }
 	]);
 
 	function isCurrent(href: string): boolean {
@@ -35,17 +36,21 @@
 
 <header>
 	<a class="name" href="/">b3core</a>
-	<nav aria-label="Main">
+	<nav aria-label={t('common.nav_main')}>
 		{#each places as { href, label } (href)}
 			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
 		{/each}
 	</nav>
 	<AssetSearch />
-	<nav class="tools" aria-label="Account">
+	<nav class="tools" aria-label={t('common.nav_account')}>
 		{#each tools as { href, label } (href)}
 			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
 		{/each}
-		<button type="button" class="quiet" onclick={logOut} disabled={action.busy}>Log out</button>
+		<label class="reader" for="language">{t('common.language')}</label>
+		<select id="language" value={i18n.locale} onchange={(e) => i18n.set(e.currentTarget.value as Locale)}>
+			{#each locales as l (l.value)}<option value={l.value} lang={l.value}>{l.label}</option>{/each}
+		</select>
+		<button type="button" class="quiet" onclick={logOut} disabled={action.busy}>{t('common.log_out')}</button>
 	</nav>
 </header>
 <main class={['stack', { workspace: page.url.pathname.startsWith('/assets') }]}>
@@ -104,6 +109,9 @@
 		display: block;
 		padding: 0;
 		max-width: none;
+	}
+	#language {
+		width: auto;
 	}
 	@media (max-width: 45rem) {
 		header {

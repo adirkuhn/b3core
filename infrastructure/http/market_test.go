@@ -86,7 +86,7 @@ func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmark
 			Patterns: []chart.Pattern{{Index: 3, Date: friday, Candle: chart.Hammer}},
 			Trend:    &chart.Line{From: chart.Point{Date: friday, Price: 10}, To: chart.Point{Date: friday, Price: 11}},
 			Decision: chart.Decision{Action: chart.Enter, Direction: chart.Bullish, Reason: chart.AboveAverage, Trigger: new(9.0)}},
-		Horizons: []chart.HorizonAnalysis{{Horizon: chart.Long, Trend: chart.TrendUp, Average: chart.SMA40W, AverageValue: 10.5,
+		Horizons: []chart.HorizonAnalysis{{Horizon: chart.Long, Trend: chart.TrendDown, Average: chart.SMA40W, AverageValue: 10.5,
 			Pivots:  []chart.Pivot{{Date: friday, Price: 9, Kind: chart.SwingLow}},
 			Zones:   []chart.Zone{zone},
 			Support: &zone, Patterns: []chart.Pattern{{Date: friday, Candle: chart.Hammer}},
@@ -210,8 +210,8 @@ func TestMarketParameters(t *testing.T) {
 	for _, want := range []string{`"indicators":{"rsi":60,"macd":0.4},"readings":{"sma20":"above","rsi":"bullish","macd":"crossed_up"},"candle":"morning_star"`,
 		`"pivots":[{"date":"2026-12-18","price":12,"kind":"high"}]`, `"patterns":[{"date":"2026-12-18","candle":"hammer"}]`,
 		`"trend":{"from":{"date":"2026-12-18","price":10},"to":{"date":"2026-12-18","price":11}}`,
-		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9}`,
-		`"horizons":[{"horizon":"long","interval":"week","trend":"up","average":{"name":"sma40w","value":10.5},"pivots":[{"date":"2026-12-18","price":9,"kind":"low"}],` +
+		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9,"against":["long"]}`,
+		`"horizons":[{"horizon":"long","interval":"week","trend":"down","average":{"name":"sma40w","value":10.5},"pivots":[{"date":"2026-12-18","price":9,"kind":"low"}],` +
 			`"zones":[{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]}],"support":{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]},` +
 			`"patterns":[{"date":"2026-12-18","candle":"hammer"}],` +
 			`"figure":{"kind":"rectangle","points":[{"date":"2026-12-18","price":12}],"line":{"from":{"date":"2026-12-18","price":12},"to":{"date":"2026-12-18","price":12}},` +

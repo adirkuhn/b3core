@@ -1,3 +1,5 @@
+import { t } from '#lib/i18n/i18n.svelte.ts';
+
 export type Schema = {
 	$ref?: string;
 	type?: string;
@@ -68,18 +70,18 @@ export function rowsOf(spec: Spec, schema: Schema, depth = 0): Row[] {
 
 export function typeOf(spec: Spec, schema: Schema): string {
 	const found = resolve(spec, schema);
-	if (found.type === 'array' && found.items) return `list of ${typeOf(spec, found.items)}`;
+	if (found.type === 'array' && found.items) return t('docs.list_of', { type: typeOf(spec, found.items) });
 	return found.format ?? found.type ?? 'any';
 }
 
 export function limitsOf(schema: Schema): string {
 	const parts = [schema.description];
-	if (schema.enum) parts.push(`One of ${schema.enum.join(', ')}`);
+	if (schema.enum) parts.push(t('docs.one_of', { values: schema.enum.join(', ') }));
 	if (schema.minimum !== undefined && schema.maximum !== undefined)
-		parts.push(`From ${schema.minimum} to ${schema.maximum}`);
-	else if (schema.minimum !== undefined) parts.push(`At least ${schema.minimum}`);
-	if (schema.maxLength !== undefined) parts.push(`At most ${schema.maxLength} characters`);
-	if (schema.default !== undefined) parts.push(`${schema.default} by default`);
+		parts.push(t('docs.from_to', { min: schema.minimum, max: schema.maximum }));
+	else if (schema.minimum !== undefined) parts.push(t('docs.at_least', { min: schema.minimum }));
+	if (schema.maxLength !== undefined) parts.push(t('docs.at_most_chars', { max: schema.maxLength }));
+	if (schema.default !== undefined) parts.push(t('docs.by_default', { value: String(schema.default) }));
 	return parts.filter(Boolean).join('. ');
 }
 
