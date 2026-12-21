@@ -52,7 +52,21 @@ it('shows the three measures apart', () => {
 	const odds = screen.getByRole('group', { name: 'Three independent measures' });
 	expect(odds.textContent).toContain('75%');
 	expect(odds.textContent).toContain('68%');
-	expect(odds.textContent).toContain('Unknown');
+	expect(odds.textContent).toContain('—');
+});
+
+it('opens with the money for the chosen units', async () => {
+	render(SuggestionCard, { suggestion, named: true });
+	const link = screen.getByRole('link', { name: 'ABCD4' });
+	expect(link.getAttribute('href')).toBe('/assets/ABCD4');
+	const amount = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
+	expect([amount('You receive'), amount('Largest profit'), amount('Largest loss')]).toEqual([
+		'R$70.00',
+		'R$70.00',
+		'R$230.00'
+	]);
+	await fireEvent.input(screen.getByLabelText('Units'), { target: { value: '200' } });
+	expect(amount('Largest loss')).toBe('R$460.00');
 });
 
 it('records an executed credit with a negative price', async () => {

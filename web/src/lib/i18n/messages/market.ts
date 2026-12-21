@@ -464,8 +464,6 @@ const en = {
 	'payoff.at': 'If the share closes at {price} on expiry: {result}',
 	'payoff.hint': 'Point at the graph to read the result at a price.',
 	'idea.size': 'Units',
-	'idea.you_pay': 'You pay {amount} for {units}',
-	'idea.you_receive': 'You receive {amount} for {units}',
 	'idea.entry': 'Entry (share price)',
 	'idea.target': 'Target',
 	'idea.stop': 'Stop',
@@ -481,7 +479,10 @@ const en = {
 	'chart.medium': 'medium',
 	'chart.long': 'long',
 	'chart.since': 'Price history starts on {day}.',
-	'chain.price': 'Share price'
+	'chain.price': 'Share price',
+	'idea.pay': 'You pay',
+	'idea.receive': 'You receive',
+	'idea.expires': 'expires {day}'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -951,8 +952,6 @@ const pt: Record<keyof typeof en, string> = {
 	'payoff.at': 'Se a ação fechar a {price} no vencimento: {result}',
 	'payoff.hint': 'Aponte no gráfico para ler o resultado num preço.',
 	'idea.size': 'Quantidade',
-	'idea.you_pay': 'Você paga {amount} por {units}',
-	'idea.you_receive': 'Você recebe {amount} por {units}',
 	'idea.entry': 'Entrada (preço da ação)',
 	'idea.target': 'Alvo',
 	'idea.stop': 'Stop',
@@ -968,7 +967,10 @@ const pt: Record<keyof typeof en, string> = {
 	'chart.medium': 'médio',
 	'chart.long': 'longo',
 	'chart.since': 'O histórico de preços começa em {day}.',
-	'chain.price': 'Preço da ação'
+	'chain.price': 'Preço da ação',
+	'idea.pay': 'Você paga',
+	'idea.receive': 'Você recebe',
+	'idea.expires': 'vence em {day}'
 };
 
 export default { en, pt };

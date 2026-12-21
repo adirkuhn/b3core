@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Pager from '#lib/components/Pager.svelte';
-	import { formatDay } from '#lib/i18n/format.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
 	import Tabs from '#lib/components/Tabs.svelte';
@@ -22,13 +21,7 @@
 {#if data.page.items.length}
 	<div class="cards">
 		{#each data.page.items as suggestion (suggestion.id)}
-			<section>
-				<p>
-					<a href="/assets/{suggestion.underlying}">{suggestion.underlying}</a>
-					{t('ideas.after', { day: formatDay(suggestion.date) })}
-				</p>
-				<SuggestionCard {suggestion} />
-			</section>
+			<SuggestionCard {suggestion} named />
 		{/each}
 	</div>
 {:else}
@@ -41,10 +34,5 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
 		gap: 1.5rem;
-	}
-	section {
-		display: grid;
-		gap: 0.4rem;
-		align-content: start;
 	}
 </style>

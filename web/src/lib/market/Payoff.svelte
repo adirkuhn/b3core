@@ -4,7 +4,7 @@
 	import { formatMoney, formatPrice } from '#lib/i18n/format.ts';
 	import { payoffPoints, priceRange, profitAt } from './payoff.ts';
 
-	type Mark = { price: number; label: string };
+	type Mark = { price: number; label: string; kind?: 'target' | 'stop' };
 	type Props = { legs: Schemas['Leg'][]; spot: number; marks?: Mark[]; height?: number };
 	let { legs, spot, marks = [], height = 260 }: Props = $props();
 
@@ -66,7 +66,13 @@
 		<polyline points={line} class="result" />
 		<line x1={x(spot)} x2={x(spot)} y1={pad.top} y2={height - pad.bottom} class="spot" />
 		{#each shown as mark (mark.label)}
-			<line x1={x(mark.price)} x2={x(mark.price)} y1={pad.top} y2={height - pad.bottom} class="mark" />
+			<line
+				x1={x(mark.price)}
+				x2={x(mark.price)}
+				y1={pad.top}
+				y2={height - pad.bottom}
+				class={['mark', mark.kind]}
+			/>
 		{/each}
 		{#if hover !== undefined}
 			<line x1={x(hover)} x2={x(hover)} y1={pad.top} y2={height - pad.bottom} class="cross" />
@@ -75,7 +81,7 @@
 	</svg>
 	<ul class="key">
 		<li><span class="swatch now"></span>{t('payoff.now', { price: formatPrice(spot) })}</li>
-		{#each shown as mark (mark.label)}<li><span class="swatch"></span>{mark.label}</li>{/each}
+		{#each shown as mark (mark.label)}<li><span class={['swatch', mark.kind]}></span>{mark.label}</li>{/each}
 	</ul>
 	<figcaption aria-live="polite">
 		{#if hover !== undefined}
@@ -115,11 +121,21 @@
 	.spot {
 		stroke: var(--accent);
 		stroke-width: 1.5;
-		stroke-dasharray: 4 3;
 	}
 	.mark {
 		stroke: var(--muted);
 		stroke-dasharray: 2 3;
+	}
+	/* Long dashes against dots, so that the two do not differ by colour alone. */
+	.mark.target {
+		stroke: var(--rise);
+		stroke-width: 2;
+		stroke-dasharray: 8 4;
+	}
+	.mark.stop {
+		stroke: var(--bad);
+		stroke-width: 2;
+		stroke-dasharray: 2 4;
 	}
 	.cross {
 		stroke: var(--line);
@@ -159,8 +175,14 @@
 		vertical-align: middle;
 		border-top: 2px dotted var(--muted);
 	}
+	.swatch.target {
+		border-top: 2px dashed var(--rise);
+	}
+	.swatch.stop {
+		border-top: 2px dotted var(--bad);
+	}
 	.swatch.now {
-		border-top: 2px dashed var(--accent);
+		border-top: 2px solid var(--accent);
 	}
 	figcaption {
 		min-height: 1.5rem;

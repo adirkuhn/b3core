@@ -7,8 +7,15 @@
 	import { formatDay, formatPrice, formatShare, scopeName, structureName } from './format.ts';
 	import Payoff from './Payoff.svelte';
 
-	type Props = { suggestion: Schemas['Suggestion']; chosen?: boolean; onchoose?: () => void; size?: number };
-	let { suggestion, chosen = false, onchoose, size = 100 }: Props = $props();
+	type Props = {
+		suggestion: Schemas['Suggestion'];
+		chosen?: boolean;
+		onchoose?: () => void;
+		size?: number;
+		/** Names the asset, for a list with ideas of several. */
+		named?: boolean;
+	};
+	let { suggestion, chosen = false, onchoose, size = 100, named = false }: Props = $props();
 
 	const action = new Action();
 	let decided = $state<Schemas['SuggestionStatus']>();
@@ -29,9 +36,19 @@
 	const targets = $derived([levels.target_lower, levels.target_upper].filter((n) => n !== undefined));
 	const stops = $derived([levels.stop_lower, levels.stop_upper].filter((n) => n !== undefined));
 	const marks = $derived([
-		...targets.map((price) => ({ price, label: t('idea.target_at', { price: formatPrice(price) }) })),
-		...stops.map((price) => ({ price, label: t('idea.stop_at', { price: formatPrice(price) }) }))
+		...targets.map((price) => ({
+			price,
+			kind: 'target' as const,
+			label: t('idea.target_at', { price: formatPrice(price) })
+		})),
+		...stops.map((price) => ({
+			price,
+			kind: 'stop' as const,
+			label: t('idea.stop_at', { price: formatPrice(price) })
+		}))
 	]);
+
+	const limit = (n: number | undefined) => (n === undefined ? t('idea.no_limit') : formatMoney(n * units));
 
 	const ignore = () =>
 		action.run(async () => {
@@ -52,11 +69,34 @@
 
 <article class={{ chosen }}>
 	<header>
-		<h3>{structureName(suggestion.structure)}</h3>
+		<div>
+			<h3>
+				{#if named}<a href="/assets/{suggestion.underlying}">{suggestion.underlying}</a>{/if}
+				{structureName(suggestion.structure)}
+			</h3>
+			<p class="when">
+				{#if named}{t('ideas.after', { day: formatDay(suggestion.date) })},{/if}
+				{t('idea.expires', { day: formatDay(suggestion.expiry) })}
+			</p>
+		</div>
 		{#if onchoose}
 			<button type="button" aria-pressed={chosen} onclick={onchoose}>{t('idea.show_levels')}</button>
 		{/if}
 	</header>
+	<dl class="figures">
+		<div>
+			<dt>{t(received ? 'idea.receive' : 'idea.pay')}</dt>
+			<dd>{formatMoney(Math.abs(suggestion.cost) * units)}</dd>
+		</div>
+		<div class="gain">
+			<dt>{t('idea.max_profit')}</dt>
+			<dd>{limit(suggestion.max_profit)}</dd>
+		</div>
+		<div class="loss">
+			<dt>{t('idea.max_loss')}</dt>
+			<dd>{limit(suggestion.max_loss)}</dd>
+		</div>
+	</dl>
 	<label class="size">
 		<span>{t('idea.size')}</span>
 		<input type="number" min="1" max="100000000" step="100" bind:value={quantity} />
@@ -75,22 +115,8 @@
 			</li>
 		{/each}
 	</ul>
-	<p class="money">
-		{t(received ? 'idea.you_receive' : 'idea.you_pay', {
-			amount: formatMoney(Math.abs(suggestion.cost) * units),
-			units: formatWhole(units)
-		})}
-	</p>
 	<Payoff legs={sized} spot={suggestion.levels.entry} {marks} height={200} />
 	<dl>
-		<dt>{t('idea.max_profit')}</dt>
-		<dd>
-			{suggestion.max_profit === undefined ? t('idea.no_limit') : formatMoney(suggestion.max_profit * units)}
-		</dd>
-		<dt>{t('idea.max_loss')}</dt>
-		<dd>
-			{suggestion.max_loss === undefined ? t('idea.no_limit') : formatMoney(suggestion.max_loss * units)}
-		</dd>
 		<dt>{t('idea.breakeven')}</dt>
 		<dd>
 			{new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(
@@ -107,8 +133,6 @@
 			<dt>{t('idea.stop')}</dt>
 			<dd>{stops.map(formatPrice).join(' · ')}</dd>
 		{/if}
-		<dt>{t('idea.expiry')}</dt>
-		<dd>{formatDay(suggestion.expiry)}</dd>
 	</dl>
 	<div class="odds" role="group" aria-label={t('idea.measures')}>
 		<div>
@@ -124,65 +148,70 @@
 				<strong>{formatShare(history.rate)}</strong>
 				<span>{t('idea.historical', { cases: history.cases, scope: scopeName(history.scope) })}</span>
 			{:else}
-				<strong>{t('idea.unknown')}</strong>
+				<strong>—</strong>
 				<span>{t('idea.few_cases')}</span>
 			{/if}
 		</div>
 	</div>
-	{#if status === 'open'}
-		{#if executing}
-			<form class="stack" onsubmit={execute}>
-				<div class="row">
-					<div class="field">
-						<label for="p-{suggestion.id}">{t(received ? 'idea.price_received' : 'idea.price_paid')}</label>
-						<input
-							id="p-{suggestion.id}"
-							type="number"
-							min="0"
-							max="1000000"
-							step="0.01"
-							required
-							value={price}
-							oninput={(e) => (typedPrice = e.currentTarget.valueAsNumber)}
-						/>
+	<div class="end">
+		{#if status === 'open'}
+			{#if executing}
+				<form class="stack" onsubmit={execute}>
+					<div class="row">
+						<div class="field">
+							<label for="p-{suggestion.id}">{t(received ? 'idea.price_received' : 'idea.price_paid')}</label>
+							<input
+								id="p-{suggestion.id}"
+								type="number"
+								min="0"
+								max="1000000"
+								step="0.01"
+								required
+								value={price}
+								oninput={(e) => (typedPrice = e.currentTarget.valueAsNumber)}
+							/>
+						</div>
+						<div class="field">
+							<label for="d-{suggestion.id}">{t('idea.day')}</label>
+							<input id="d-{suggestion.id}" type="date" min={suggestion.date} required bind:value={day} />
+						</div>
 					</div>
 					<div class="field">
-						<label for="d-{suggestion.id}">{t('idea.day')}</label>
-						<input id="d-{suggestion.id}" type="date" min={suggestion.date} required bind:value={day} />
+						<label for="n-{suggestion.id}">{t('idea.notes')}</label>
+						<textarea id="n-{suggestion.id}" rows="2" maxlength="1000" bind:value={notes}></textarea>
 					</div>
-				</div>
-				<div class="field">
-					<label for="n-{suggestion.id}">{t('idea.notes')}</label>
-					<textarea id="n-{suggestion.id}" rows="2" maxlength="1000" bind:value={notes}></textarea>
-				</div>
+					<div class="row">
+						<button type="submit" disabled={action.busy}>{t('idea.record')}</button>
+						<button type="button" onclick={() => (executing = false)}>{t('idea.cancel')}</button>
+					</div>
+				</form>
+			{:else}
 				<div class="row">
-					<button type="submit" disabled={action.busy}>{t('idea.record')}</button>
-					<button type="button" onclick={() => (executing = false)}>{t('idea.cancel')}</button>
+					<button type="button" class="main" onclick={() => (executing = true)}>
+						{t('idea.executed_it')}
+					</button>
+					<button type="button" onclick={ignore} disabled={action.busy}>{t('idea.ignore')}</button>
 				</div>
-			</form>
+			{/if}
+		{:else if status === 'executed'}
+			<p>{t('idea.executed')} <a href="/journal">{t('idea.open_journal')}</a></p>
 		{:else}
-			<div class="row">
-				<button type="button" onclick={() => (executing = true)}>{t('idea.executed_it')}</button>
-				<button type="button" onclick={ignore} disabled={action.busy}>{t('idea.ignore')}</button>
-			</div>
+			<p class="hint">{t('idea.ignored')}</p>
 		{/if}
-	{:else if status === 'executed'}
-		<p>{t('idea.executed')} <a href="/journal">{t('idea.open_journal')}</a></p>
-	{:else}
-		<p class="hint">{t('idea.ignored')}</p>
-	{/if}
+	</div>
 	<Notice error={action.error} />
 </article>
 
 <style>
 	article {
-		display: grid;
-		gap: 0.9rem;
-		align-content: start;
-		padding: 1rem;
+		display: flex;
+		flex-direction: column;
+		gap: 1.1rem;
+		height: 100%;
+		padding: 1.25rem;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		border-radius: var(--radius);
+		border-radius: 6px;
 	}
 	.chosen {
 		border-color: var(--accent);
@@ -190,11 +219,39 @@
 	header {
 		display: flex;
 		justify-content: space-between;
-		align-items: center;
+		align-items: start;
 		gap: 1rem;
+	}
+	h3 {
+		font-size: 1.25rem;
+		line-height: 1.3;
+	}
+	.when {
+		color: var(--muted);
 	}
 	button[aria-pressed='true'] {
 		background: var(--good-tint);
+	}
+	.figures {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
+		gap: 0.75rem 0.5rem;
+		padding: 0.85rem;
+		border-radius: var(--radius);
+		background: var(--paper);
+	}
+	.figures dd {
+		margin: 0;
+		font-size: 1.15rem;
+		font-weight: 650;
+		white-space: nowrap;
+		line-height: 1.3;
+	}
+	.gain dd {
+		color: var(--rise-text);
+	}
+	.loss dd {
+		color: var(--fall-text);
 	}
 	ul {
 		margin: 0;
@@ -210,13 +267,9 @@
 	.size input {
 		width: 8rem;
 	}
-	.money {
-		font-size: 1.25rem;
-		font-weight: 650;
-	}
 	dl {
 		grid-template-columns: max-content 1fr;
-		gap: 0.15rem 1.5rem;
+		gap: 0.25rem 1.5rem;
 	}
 	dd {
 		margin-bottom: 0;
@@ -225,7 +278,7 @@
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
 		gap: 1rem;
-		padding-top: 0.75rem;
+		padding-top: 1rem;
 		border-top: 1px solid var(--line);
 	}
 	.odds strong {
@@ -238,5 +291,16 @@
 		font-size: 0.875rem;
 		line-height: 1.35;
 		color: var(--muted);
+	}
+	/* Cards in a row end with their buttons on one line. */
+	.end {
+		margin-top: auto;
+	}
+	.main {
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+	.main:hover {
+		filter: brightness(1.12);
 	}
 </style>
