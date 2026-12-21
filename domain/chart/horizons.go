@@ -72,6 +72,8 @@ type HorizonAnalysis struct {
 	Support    *Zone
 	Resistance *Zone
 	Patterns   []Pattern
+	// Figure is nil when the last swing points form none.
+	Figure *Figure
 }
 
 // Horizons reads the short, medium and long horizons of daily bars. A horizon
@@ -122,6 +124,7 @@ func AnalyseHorizon(bars []Bar, h Horizon) (HorizonAnalysis, bool) {
 		gap = *atr / 2
 	}
 	a.Zones = Zones(a.Pivots, gap)
+	a.Figure = FigureOf(window, a.Pivots, gap)
 	a.Support, a.Resistance = NearestZones(a.Zones, last.Close)
 	return a, true
 }

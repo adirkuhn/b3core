@@ -89,7 +89,11 @@ func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmark
 		Horizons: []chart.HorizonAnalysis{{Horizon: chart.Long, Trend: chart.TrendUp, Average: chart.SMA40W, AverageValue: 10.5,
 			Pivots:  []chart.Pivot{{Date: friday, Price: 9, Kind: chart.SwingLow}},
 			Zones:   []chart.Zone{zone},
-			Support: &zone, Patterns: []chart.Pattern{{Date: friday, Candle: chart.Hammer}}}},
+			Support: &zone, Patterns: []chart.Pattern{{Date: friday, Candle: chart.Hammer}},
+			Figure: &chart.Figure{Kind: chart.Rectangle, Points: []chart.Point{{Date: friday, Price: 12}},
+				Line:      chart.Line{From: chart.Point{Date: friday, Price: 12}, To: chart.Point{Date: friday, Price: 12}},
+				Other:     &chart.Line{From: chart.Point{Date: friday, Price: 9}, To: chart.Point{Date: friday, Price: 9}},
+				Direction: chart.Bullish, Broken: true, Target: new(15.0)}}},
 		Agreement: &chart.Agreement{Kind: chart.Pullback, Direction: chart.TrendUp, Shared: []chart.SharedLevel{{Price: 9.05, Horizons: []chart.Horizon{chart.Short, chart.Long}}}}}, f.err
 }
 
@@ -209,7 +213,9 @@ func TestMarketParameters(t *testing.T) {
 		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9}`,
 		`"horizons":[{"horizon":"long","interval":"week","trend":"up","average":{"name":"sma40w","value":10.5},"pivots":[{"date":"2026-12-18","price":9,"kind":"low"}],` +
 			`"zones":[{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]}],"support":{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]},` +
-			`"patterns":[{"date":"2026-12-18","candle":"hammer"}]}]`,
+			`"patterns":[{"date":"2026-12-18","candle":"hammer"}],` +
+			`"figure":{"kind":"rectangle","points":[{"date":"2026-12-18","price":12}],"line":{"from":{"date":"2026-12-18","price":12},"to":{"date":"2026-12-18","price":12}},` +
+			`"other":{"from":{"date":"2026-12-18","price":9},"to":{"date":"2026-12-18","price":9}},"direction":"bullish","broken":true,"target":15}}]`,
 		`"agreement":{"kind":"pullback","direction":"up","shared":[{"price":9.05,"horizons":["short","long"]}]}`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("analysis without %s: %s", want, body)

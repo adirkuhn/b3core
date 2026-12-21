@@ -1130,6 +1130,58 @@ export interface components {
             support?: components["schemas"]["Zone"];
             resistance?: components["schemas"]["Zone"];
             patterns: components["schemas"]["Pattern"][];
+            figure?: components["schemas"]["Figure"];
+        };
+        /**
+         * @description The most telling figure that ends on one of the last two swing points of the horizon, absent when there is none. Prices closer than half an ATR count as equal.
+         * @example {
+         *       "kind": "double_top",
+         *       "points": [
+         *         {
+         *           "date": "2026-10-16",
+         *           "price": 59.79
+         *         },
+         *         {
+         *           "date": "2026-11-03",
+         *           "price": 54.1
+         *         },
+         *         {
+         *           "date": "2026-11-20",
+         *           "price": 59.5
+         *         }
+         *       ],
+         *       "line": {
+         *         "from": {
+         *           "date": "2026-11-03",
+         *           "price": 54.1
+         *         },
+         *         "to": {
+         *           "date": "2026-12-18",
+         *           "price": 54.1
+         *         }
+         *       },
+         *       "direction": "bearish",
+         *       "broken": false,
+         *       "target": 48.41
+         *     }
+         */
+        Figure: {
+            /** @enum {string} */
+            kind: "head_and_shoulders" | "inverse_head_and_shoulders" | "bull_flag" | "bear_flag" | "ascending_triangle" | "descending_triangle" | "symmetrical_triangle" | "rectangle" | "double_top" | "double_bottom";
+            points: components["schemas"]["PricePoint"][];
+            /** @description The line whose break confirms the figure, such as the neckline, carried on to the last session */
+            line: components["schemas"]["TrendLine"];
+            /** @description The opposite side of a triangle, a rectangle or a flag */
+            other?: components["schemas"]["TrendLine"];
+            /**
+             * @description Absent for a symmetrical triangle or a rectangle that the price has not left yet
+             * @enum {string}
+             */
+            direction?: "bullish" | "bearish";
+            /** @description The last close is beyond the line. A close that went beyond and came back is not a break */
+            broken: boolean;
+            /** @description The measured move from the line on the last session. Absent without a direction */
+            target?: number;
         };
         /** @enum {string} */
         Horizon: "short" | "medium" | "long";

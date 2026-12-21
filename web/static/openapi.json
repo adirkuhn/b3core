@@ -1893,6 +1893,9 @@
 						"items": {
 							"$ref": "#/components/schemas/Pattern"
 						}
+					},
+					"figure": {
+						"$ref": "#/components/schemas/Figure"
 					}
 				}
 			},
@@ -1953,6 +1956,96 @@
 						"2026-11-24",
 						"2026-12-16"
 					]
+				}
+			},
+			"Figure": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"kind",
+					"points",
+					"line",
+					"broken"
+				],
+				"description": "The most telling figure that ends on one of the last two swing points of the horizon, absent when there is none. Prices closer than half an ATR count as equal.",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"enum": [
+							"head_and_shoulders",
+							"inverse_head_and_shoulders",
+							"bull_flag",
+							"bear_flag",
+							"ascending_triangle",
+							"descending_triangle",
+							"symmetrical_triangle",
+							"rectangle",
+							"double_top",
+							"double_bottom"
+						]
+					},
+					"points": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 20,
+						"items": {
+							"$ref": "#/components/schemas/PricePoint"
+						}
+					},
+					"line": {
+						"$ref": "#/components/schemas/TrendLine",
+						"description": "The line whose break confirms the figure, such as the neckline, carried on to the last session"
+					},
+					"other": {
+						"$ref": "#/components/schemas/TrendLine",
+						"description": "The opposite side of a triangle, a rectangle or a flag"
+					},
+					"direction": {
+						"type": "string",
+						"enum": [
+							"bullish",
+							"bearish"
+						],
+						"description": "Absent for a symmetrical triangle or a rectangle that the price has not left yet"
+					},
+					"broken": {
+						"type": "boolean",
+						"description": "The last close is beyond the line. A close that went beyond and came back is not a break"
+					},
+					"target": {
+						"type": "number",
+						"description": "The measured move from the line on the last session. Absent without a direction"
+					}
+				},
+				"example": {
+					"kind": "double_top",
+					"points": [
+						{
+							"date": "2026-10-16",
+							"price": 59.79
+						},
+						{
+							"date": "2026-11-03",
+							"price": 54.1
+						},
+						{
+							"date": "2026-11-20",
+							"price": 59.5
+						}
+					],
+					"line": {
+						"from": {
+							"date": "2026-11-03",
+							"price": 54.1
+						},
+						"to": {
+							"date": "2026-12-18",
+							"price": 54.1
+						}
+					},
+					"direction": "bearish",
+					"broken": false,
+					"target": 48.41
 				}
 			},
 			"Agreement": {

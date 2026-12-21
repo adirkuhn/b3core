@@ -218,6 +218,25 @@ type horizonView struct {
 	Support    *zoneView     `json:"support,omitempty"`
 	Resistance *zoneView     `json:"resistance,omitempty"`
 	Patterns   []patternView `json:"patterns"`
+	Figure     *figureView   `json:"figure,omitempty"`
+}
+
+type figureView struct {
+	Kind      string      `json:"kind"`
+	Points    []pointView `json:"points"`
+	Line      lineView    `json:"line"`
+	Other     *lineView   `json:"other,omitempty"`
+	Direction string      `json:"direction,omitempty"`
+	Broken    bool        `json:"broken"`
+	Target    *float64    `json:"target,omitempty"`
+}
+
+func viewFigure(f *chart.Figure) *figureView {
+	if f == nil {
+		return nil
+	}
+	return &figureView{Kind: string(f.Kind), Points: mapped(f.Points, viewPoint), Line: *viewLine(&f.Line),
+		Other: viewLine(f.Other), Direction: string(f.Direction), Broken: f.Broken, Target: f.Target}
 }
 
 type sharedView struct {
@@ -239,8 +258,10 @@ func viewLine(l *chart.Line) *lineView {
 	if l == nil {
 		return nil
 	}
-	return &lineView{From: pointView{formatDate(l.From.Date), l.From.Price}, To: pointView{formatDate(l.To.Date), l.To.Price}}
+	return &lineView{From: viewPoint(l.From), To: viewPoint(l.To)}
 }
+
+func viewPoint(p chart.Point) pointView { return pointView{formatDate(p.Date), p.Price} }
 
 func viewPivot(p chart.Pivot) pivotView {
 	return pivotView{Date: formatDate(p.Date), Price: p.Price, Kind: string(p.Kind)}
@@ -257,7 +278,8 @@ func viewHorizon(h chart.HorizonAnalysis) horizonView {
 	}
 	view := horizonView{Horizon: string(h.Horizon), Interval: string(interval), Trend: string(h.Trend),
 		Average: averageView{string(h.Average), h.AverageValue}, Line: viewLine(h.Line),
-		Pivots: mapped(h.Pivots, viewPivot), Zones: mapped(h.Zones, viewZone), Patterns: mapped(h.Patterns, viewPattern)}
+		Pivots: mapped(h.Pivots, viewPivot), Zones: mapped(h.Zones, viewZone), Patterns: mapped(h.Patterns, viewPattern),
+		Figure: viewFigure(h.Figure)}
 	if h.Support != nil {
 		view.Support = new(viewZone(*h.Support))
 	}

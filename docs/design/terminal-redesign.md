@@ -203,3 +203,9 @@ The enter-or-wait decision uses this reading, so it says which horizon it follow
    - The page computes the series to draw in `web/src/lib/market/indicators.ts`. It tests the same values as the server.
    - Reference values: RSI against the StockCharts example. The others are against values derived by hand from a straight line, where an exponential average lags by (n − 1)/2 sessions.
    - OBV uses the financial volume, because that is what the bars carry.
+3. **Figures:** built. Each horizon gives at most one figure, the most telling one that ends on one of its last two swing points.
+   - **Order:** head and shoulders first, then flags, then triangles and rectangles, then double tops and bottoms.
+   - **Equal prices:** prices closer than half an ATR count as equal.
+   - **Broken:** the last close is beyond the confirming line. A close that went beyond the line and came back is a failed break, not a broken line.
+   - **Triangles:** they need sides that have not met yet. Without that rule, a steep fall read as a triangle with a target near zero.
+   - **Targets:** a target is the height of the figure moved from the line on the last session. The height is the opening swing for triangles and rectangles, and the pole for flags. A target that would fall to zero or below is left out.
