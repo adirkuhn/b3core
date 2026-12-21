@@ -163,7 +163,7 @@ export interface paths {
         };
         /**
          * List bars of minutes, days, weeks or months, oldest first. Prices are not adjusted for corporate actions
-         * @description The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session. Bars of minutes exist only for the sessions whose trades were imported, at most the newest 2600 are returned, and times without trades have no bar. From 60m on they count from the opening at 10:00, and the closing call belongs to the last bar of the session.
+         * @description The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session. Bars of minutes exist only for the sessions whose trades were imported, at most the newest 2600 are returned, and times without trades have no bar. Assets with delayed quotes also have provisional bars of the latest session until the official ones are imported. From 60m on they count from the opening at 10:00, and the closing call belongs to the last bar of the session.
          */
         get: operations["listBars"];
         put?: never;
@@ -884,6 +884,11 @@ export interface components {
             volume: number;
             /** @description Implied volatility at the money, such as 0.28 for 28%. Absent when unknown */
             volatility?: number;
+            /**
+             * @description Only on bars of minutes of the latest session, made from prices that are 15 minutes late, one per minute. Their average, trades, quantity and volume are 0, and moves within a minute are missing. The official bars replace them
+             * @constant
+             */
+            provisional?: true;
         };
         BarList: {
             items: components["schemas"]["Bar"][];

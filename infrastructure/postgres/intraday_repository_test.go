@@ -2,9 +2,12 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/market"
@@ -67,5 +70,48 @@ func TestIntradayBars(t *testing.T) {
 	})
 	if _, err := connectAs(t, pgtest.AppRole).Exec(t.Context(), "DELETE FROM intraday_bars"); err == nil {
 		t.Error("the app role can delete candles")
+	}
+}
+
+func TestProvisionalBarsGiveWayToTheOfficialOnes(t *testing.T) {
+	resetMarket(t)
+	var r postgres.MarketRepository
+	bar := func(date time.Time, minute int, price float64, provisional bool) market.IntradayBar {
+		b := market.IntradayBar{Start: calendar.At(date, minute), Open: price, High: price, Low: price, Close: price, Provisional: provisional}
+		if !provisional {
+			b.Trades, b.Quantity, b.Volume = 1, 100, 1000
+		}
+		return b
+	}
+	day := func(ticker string, bars ...market.IntradayBar) []market.IntradayDay {
+		return []market.IntradayDay{{Ticker: ticker, Bars: bars}}
+	}
+	write, read := asSystem(t, pgtest.IngestRole), asSystem(t, pgtest.AppRole)
+	official := bar(thursday, 600, 10, false)
+	early, late := bar(friday, 600, 11, true), bar(friday, 605, 11.005, true)
+	check := func(name string, to time.Time, sessions int, want ...market.IntradayBar) {
+		t.Helper()
+		read(func(ctx context.Context) error {
+			got, err := r.IntradayBars(ctx, "ABCD3", to, sessions)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: %+v", name, got)
+			}
+			return err
+		})
+	}
+	write(func(ctx context.Context) error {
+		return errors.Join(r.SaveDay(ctx, sampleDay(thursday, "x")), r.SaveIntraday(ctx, thursday, day("ABCD3", official), true),
+			r.SaveProvisional(ctx, day("ABCD3", early)),
+			// A later update replaces the earlier one, and unknown assets are ignored.
+			r.SaveProvisional(ctx, append(day("ABCD3", early, late), day("NONE3", early)...)))
+	})
+	check("today", friday, 5, official, early, late)
+	check("last session", friday, 1, early, late)
+	check("the day before", thursday, 5, official)
+	final := bar(friday, 600, 12, false)
+	write(func(ctx context.Context) error { return r.SaveIntraday(ctx, friday, day("ABCD3", final), false) })
+	check("after the close", friday, 5, official, final)
+	if _, err := connectAs(t, pgtest.AppRole).Exec(t.Context(), "UPDATE provisional_bars SET fetched_at = now()"); err == nil {
+		t.Error("the app role can change provisional candles")
 	}
 }

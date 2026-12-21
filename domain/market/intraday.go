@@ -34,6 +34,25 @@ type IntradayBar struct {
 	Trades   int
 	Quantity int64
 	Volume   float64
+	// Provisional candles come from the delayed prices of today, one per
+	// minute. They know no trades, and shorter moves are missing.
+	Provisional bool
+}
+
+// MinutePrice is the price of an asset at a minute of today.
+type MinutePrice struct {
+	At    time.Time
+	Price float64
+}
+
+// ProvisionalBars returns the candles of today until the official ones exist.
+// The prices are ordered by time.
+func ProvisionalBars(prices []MinutePrice) []IntradayBar {
+	bars := make([]IntradayBar, len(prices))
+	for i, p := range prices {
+		bars[i] = IntradayBar{Start: p.At, Open: p.Price, High: p.Price, Low: p.Price, Close: p.Price, Provisional: true}
+	}
+	return JoinIntraday(bars, IntradayMinutes)
 }
 
 // IntradayDay is a session of an asset, oldest candle first. Times without

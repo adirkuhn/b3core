@@ -250,3 +250,38 @@ func TestQuote(t *testing.T) {
 		t.Errorf("invalid ticker: %v", err)
 	}
 }
+
+func TestToday(t *testing.T) {
+	const path = "/mds/api/v1/DailyFluctuationHistory/ABCD4"
+	answer := func(s string) map[string][]byte { return map[string][]byte{path: []byte(s)} }
+	good := `{"BizSts":{"cd":"OK"},"Msg":{"dtTm":"2026-12-21 13:56:20"},"TradgFlr":{"TradgFlrSts":{},"date":"2026-12-21","scty":{"lstQtn":[` +
+		`{"closPric":41.06,"dtTm":"10:04:00","prcFlcn":0.9},{"closPric":41.04,"dtTm":"10:03:00","prcFlcn":0.86}],"symb":"ABCD4"}}}`
+	got, err := serve(t, answer(good)).Today(t.Context(), "ABCD4")
+	day := calendar.Date(2026, 12, 21)
+	if err != nil || len(got) != 2 || !got[0].At.Equal(calendar.At(day, 603)) || got[0].Price != 41.04 || !got[1].At.Equal(calendar.At(day, 604)) || got[1].Price != 41.06 {
+		t.Errorf("Today() = %+v, %v", got, err)
+	}
+	for name, body := range map[string]string{
+		"unknown":     `{"BizSts":{"cd":"NOK","desc":"Quotation not available."}}`,
+		"no prices":   `{"BizSts":{"cd":"OK"},"TradgFlr":{"date":"2026-12-21","scty":{"lstQtn":[],"symb":"ABCD4"}}}`,
+		"other asset": strings.Replace(good, `"symb":"ABCD4"`, `"symb":"ABCD3"`, 1),
+	} {
+		if _, err := serve(t, answer(body)).Today(t.Context(), "ABCD4"); !errors.Is(err, market.ErrNotPublished) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, body := range map[string]string{
+		"not JSON":   "<html>",
+		"bad day":    strings.Replace(good, `"date":"2026-12-21"`, `"date":"21/12"`, 1),
+		"bad time":   strings.Replace(good, "10:03:00", "25:03:00", 1),
+		"no price":   strings.Replace(good, "41.04", "0", 1),
+		"huge price": strings.Replace(good, "41.04", "1e12", 1),
+	} {
+		if got, err := serve(t, answer(body)).Today(t.Context(), "ABCD4"); err == nil || errors.Is(err, market.ErrNotPublished) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	if _, err := serve(t, nil).Today(t.Context(), "../../x"); err == nil || errors.Is(err, market.ErrNotPublished) {
+		t.Errorf("invalid ticker: %v", err)
+	}
+}

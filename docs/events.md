@@ -175,6 +175,7 @@ Delayed quotes were stored.
 | Payload field | Type | Description |
 |---|---|---|
 | `count` | integer | Number of assets with a new price |
+| `today` | integer | Number of assets with the prices of today by the minute |
 
 ## `market.intraday_bars.imported`
 

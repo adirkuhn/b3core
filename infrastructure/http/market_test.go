@@ -131,7 +131,8 @@ func (f fakeRequestRun) Execute(_ context.Context, in appjobs.RequestRunInput) (
 
 func (f *fakeMarket) Intraday(_ context.Context, _ string, to time.Time, sessions, minutes int) ([]market.IntradayBar, error) {
 	f.to, f.limit, f.minutes = to, sessions, minutes
-	return []market.IntradayBar{{Start: calendar.At(friday, 605), Open: 10, High: 12, Low: 9, Close: 11, Trades: 5, Quantity: 100, Volume: 1050}}, f.err
+	return []market.IntradayBar{{Start: calendar.At(friday, 605), Open: 10, High: 12, Low: 9, Close: 11, Trades: 5, Quantity: 100, Volume: 1050},
+		{Start: calendar.At(calendar.Date(2026, 12, 21), 600), Open: 11, High: 11, Low: 11, Close: 11, Provisional: true}}, f.err
 }
 
 func TestMarketResponsesMatchTheContract(t *testing.T) {
@@ -215,7 +216,8 @@ func TestMarketParameters(t *testing.T) {
 	}
 	body = get("/assets/ABCD3/bars?to=2026-12-18&interval=120m&limit=7")
 	if f.market.minutes != 120 || f.market.limit != 7 || !f.market.to.Equal(friday) ||
-		!strings.Contains(body, `{"date":"2026-12-18","time":"2026-12-18T10:05:00-03:00","open":10,"high":12,"low":9,"close":11,"average":10.5,`) {
+		!strings.Contains(body, `{"date":"2026-12-18","time":"2026-12-18T10:05:00-03:00","open":10,"high":12,"low":9,"close":11,"average":10.5,`) ||
+		!strings.Contains(body, `"volume":1050},{"date":"2026-12-21"`) || !strings.Contains(body, `"volume":0,"provisional":true}`) {
 		t.Errorf("minutes = %d, limit = %d, body = %s", f.market.minutes, f.market.limit, body)
 	}
 	body = get("/assets/ABCD3/analysis")

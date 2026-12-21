@@ -40,6 +40,7 @@ type RatesPayload struct {
 // QuotesPayload summarises an update.
 type QuotesPayload struct {
 	Count int `json:"count" doc:"Number of assets with a new price"`
+	Today int `json:"today" doc:"Number of assets with the prices of today by the minute"`
 }
 
 // JobRunPayload identifies a run of a job.
@@ -107,8 +108,8 @@ func NewRatesImported(tenantID uuid.UUID, from, to time.Time, count int, origin 
 }
 
 // NewQuotesUpdated reports new delayed quotes.
-func NewQuotesUpdated(tenantID uuid.UUID, date time.Time, count int, origin Origin, at time.Time) (Event, error) {
-	return newEvent(quotesUpdated, tenantID, sessionURI(date), origin, at, QuotesPayload{Count: count})
+func NewQuotesUpdated(tenantID uuid.UUID, date time.Time, count, today int, origin Origin, at time.Time) (Event, error) {
+	return newEvent(quotesUpdated, tenantID, sessionURI(date), origin, at, QuotesPayload{Count: count, Today: today})
 }
 
 // NewJobRunRequested reports a manual trigger.

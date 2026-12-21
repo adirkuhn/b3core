@@ -1,6 +1,7 @@
 package market_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -79,5 +80,23 @@ func TestIntradayMustMatchTheDailyBar(t *testing.T) {
 func TestAtIsLocalTime(t *testing.T) {
 	if got := calendar.At(calendar.Date(2026, 12, 18), 605).Format(time.RFC3339); got != "2026-12-18T10:05:00-03:00" {
 		t.Errorf("At() = %s", got)
+	}
+}
+
+func TestProvisionalBars(t *testing.T) {
+	at := func(minute int, price float64) market.MinutePrice {
+		return market.MinutePrice{At: calendar.At(calendar.Date(2026, 12, 21), minute), Price: price}
+	}
+	got := market.ProvisionalBars([]market.MinutePrice{at(603, 41), at(604, 40.9), at(605, 41.2), at(609, 41.1), at(615, 41.3)})
+	want := []market.IntradayBar{
+		{Start: at(600, 0).At, Open: 41, High: 41, Low: 40.9, Close: 40.9, Provisional: true},
+		{Start: at(605, 0).At, Open: 41.2, High: 41.2, Low: 41.1, Close: 41.1, Provisional: true},
+		{Start: at(615, 0).At, Open: 41.3, High: 41.3, Low: 41.3, Close: 41.3, Provisional: true},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ProvisionalBars() = %+v", got)
+	}
+	if hour := market.JoinIntraday(got, 60); len(hour) != 1 || !hour[0].Provisional || hour[0].High != 41.3 {
+		t.Errorf("joined = %+v", hour)
 	}
 }

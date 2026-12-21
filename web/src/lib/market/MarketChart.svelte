@@ -50,6 +50,7 @@
 		volumeAverage
 	} from './indicators.ts';
 	import { barTime, movingAverage, type Point } from './series.ts';
+	import { faded } from './today.ts';
 	import { mergeRows, type PlacedStrike, type StrikeInterest } from './workspace.ts';
 
 	let {
@@ -58,7 +59,8 @@
 		analysis,
 		strikes = [],
 		expiry,
-		idea
+		idea,
+		quote
 	}: {
 		ticker: string;
 		daily: Schemas['Bar'][];
@@ -66,6 +68,8 @@
 		strikes?: StrikeInterest[];
 		expiry?: string | undefined;
 		idea?: Schemas['Levels'] | undefined;
+		/** The delayed quote, only while it is newer than the last close. */
+		quote?: Schemas['DelayedQuote'] | undefined;
 	} = $props();
 
 	type Overlay = 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200' | 'bollinger';
@@ -225,6 +229,8 @@
 		void dark; // Draws again with the other colours.
 		const locale = i18n.locale; // and in the other language.
 		const data = bars;
+		const official = data.filter((b) => !b.provisional); // only these know the volume
+		const live = isIntraday(interval) ? quote : undefined;
 		const chart: IChartApi = createChart(box, {
 			autoSize: true,
 			layout: {
@@ -257,10 +263,16 @@
 			wickDownColor: color('--fall'),
 			priceLineVisible: false,
 			// On the axis, a level at the last price would show the same number twice.
-			lastValueVisible: !narrow || !levels.some((l) => Math.abs(l.price / close - 1) < 0.005)
+			lastValueVisible: !narrow || !(live || levels.some((l) => Math.abs(l.price / close - 1) < 0.005))
 		});
 		candles.setData(
-			data.map((b) => ({ time: barTime(b) as Time, open: b.open, high: b.high, low: b.low, close: b.close }))
+			data.map((b) => {
+				const candle = { time: barTime(b) as Time, open: b.open, high: b.high, low: b.low, close: b.close };
+				if (!b.provisional) return candle;
+				const edge = faded(color(b.close >= b.open ? '--rise' : '--fall'));
+				const fill = b.close >= b.open ? color('--surface') : edge;
+				return { ...candle, color: fill, borderColor: edge, wickColor: edge };
+			})
 		);
 		const addLine = (points: Point[], c: string, pane = 0, style = LineStyle.Solid, title = '') => {
 			const s = chart.addSeries(
@@ -306,13 +318,13 @@
 					pane
 				);
 				v.setData(
-					data.map((b) => ({
+					official.map((b) => ({
 						time: barTime(b) as Time,
 						value: b.volume,
 						color: color(b.close >= b.open ? '--rise' : '--fall')
 					}))
 				);
-				addLine(volumeAverage(data), color('--average-2'), pane, LineStyle.Solid, t('ind.volume'));
+				addLine(volumeAverage(official), color('--average-2'), pane, LineStyle.Solid, t('ind.volume'));
 			} else if (p.key === 'rsi') {
 				const s = addLine(relativeStrength(data), color('--accent'), pane, LineStyle.Solid, 'RSI');
 				priceLine(s, 70, '70', color('--muted'));
@@ -346,7 +358,7 @@
 				addLine(d.minus, color('--fall'), pane, LineStyle.Dashed, '−DI');
 				priceLine(a, 25, '25', color('--muted'));
 			} else {
-				addLine(onBalanceVolume(data), color('--accent'), pane, LineStyle.Solid, 'OBV').applyOptions({
+				addLine(onBalanceVolume(official), color('--accent'), pane, LineStyle.Solid, 'OBV').applyOptions({
 					priceFormat: compact
 				});
 			}
@@ -373,6 +385,23 @@
 				note: horizonsOf(l),
 				low: l.low,
 				high: l.high
+			});
+		}
+		if (live) {
+			const c = color('--ink');
+			candles.createPriceLine({
+				price: live.price,
+				color: c,
+				lineWidth: 1,
+				lineStyle: LineStyle.Dotted,
+				axisLabelVisible: narrow,
+				title: ''
+			});
+			drawn.push({
+				y: 0,
+				text: t('today.line', { minutes: live.delay_minutes }),
+				value: live.price,
+				color: c
 			});
 		}
 		const decision = analysis.chart?.decision;
@@ -683,7 +712,11 @@
 						<span class={legendChange < 0 ? 'fall' : 'rise'}>{formatChange(legendChange)}</span>
 					{/if}
 				</span>
-				<span class="more">{t('chart.volume')} <b>R$ {formatCompact(legendBar.volume)}</b></span>
+				{#if legendBar.provisional}
+					<span>{t('today.provisional')}</span>
+				{:else}
+					<span class="more">{t('chart.volume')} <b>R$ {formatCompact(legendBar.volume)}</b></span>
+				{/if}
 			</p>
 		{/if}
 		<div class={['bands', { wide: shown.ladder && strikes.length }]} aria-hidden="true">
@@ -737,6 +770,7 @@
 		{/if}
 		{#if idea}<span style:--c="var(--accent)">{t('chart.key.idea')}</span>{/if}
 		{#if isIntraday(interval)}
+			{#if bars?.some((b) => b.provisional)}<span class="plain">{t('today.key')}</span>{/if}
 			<span class="plain">{t('chart.daily_basis')}</span>
 			{#if bars?.length}
 				<span class="plain">

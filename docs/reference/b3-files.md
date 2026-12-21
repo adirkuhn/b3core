@@ -335,7 +335,7 @@ These answers feed pages of B3. They are not documented and can change without n
 | Data | Address | Tested |
 |---|---|---|
 | Delayed quote | `cotacao.b3.com.br/mds/api/v1/instrumentQuotation/<ticker>` | Shares and traded options. Options without trades answer "Quotation not available" |
-| Prices per minute | `cotacao.b3.com.br/mds/api/v1/DailyFluctuationHistory/<ticker>` | Latest session only |
+| Prices per minute | `cotacao.b3.com.br/mds/api/v1/DailyFluctuationHistory/<ticker>` | Latest session only, 15 minutes late, price without volume. Read by `delayed_quotes` for the provisional candles of today |
 | Dividends | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetListedCashDividends/<base64 JSON>` | 343 entries for Petrobras |
 | Index composition | `sistemaswebb3-listados.b3.com.br/indexProxy/indexCall/GetPortfolioDay/<base64 JSON>` | 76 shares of the Ibovespa, with weights |
 | Company events | `.../CompanyCall/GetListedSupplementCompany/<base64 JSON>` | Timed out twice |

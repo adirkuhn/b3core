@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/internal/fetch"
 )
@@ -118,4 +120,58 @@ func (c Client) Quote(ctx context.Context, ticker string) (market.DelayedQuote, 
 	q := answer.Trad[0].Scty.SctyQtn
 	return market.DelayedQuote{Ticker: ticker, Price: q.Price, Open: q.Open, High: q.High, Low: q.Low, Change: q.Change / 100,
 		FetchedAt: time.Now().UTC()}, nil
+}
+
+// maxPrice is far above any real price, and fits the storage.
+const maxPrice = 1e6
+
+// Today returns the prices of the latest session by the minute, oldest first,
+// or ErrNotPublished. They are as late as the quotes.
+func (c Client) Today(ctx context.Context, ticker string) ([]market.MinutePrice, error) {
+	if !validTicker.MatchString(ticker) {
+		return nil, errors.New("b3: invalid ticker")
+	}
+	body, err := c.api.Get(ctx, c.hosts.Quotes+"/mds/api/v1/DailyFluctuationHistory/"+ticker)
+	if err != nil {
+		return nil, err
+	}
+	var answer struct {
+		BizSts struct {
+			Cd string `json:"cd"`
+		}
+		TradgFlr struct {
+			Date string `json:"date"`
+			Scty struct {
+				Prices []struct {
+					Price float64 `json:"closPric"`
+					Time  string  `json:"dtTm"`
+				} `json:"lstQtn"`
+				Symbol string `json:"symb"`
+			} `json:"scty"`
+		}
+	}
+	if err := json.Unmarshal(body, &answer); err != nil {
+		return nil, fmt.Errorf("decode prices of today: %w", err)
+	}
+	session := answer.TradgFlr
+	if answer.BizSts.Cd != "OK" || session.Scty.Symbol != ticker || len(session.Scty.Prices) == 0 {
+		return nil, market.ErrNotPublished
+	}
+	day, err := time.Parse(time.DateOnly, session.Date)
+	if err != nil {
+		return nil, fmt.Errorf("decode prices of today: %w", err)
+	}
+	prices := make([]market.MinutePrice, len(session.Scty.Prices))
+	for i, p := range session.Scty.Prices {
+		clock, err := time.Parse(time.TimeOnly, p.Time)
+		if err != nil {
+			return nil, fmt.Errorf("decode prices of today: %w", err)
+		}
+		if p.Price <= 0 || p.Price > maxPrice {
+			return nil, fmt.Errorf("b3: impossible price at %s", p.Time)
+		}
+		prices[i] = market.MinutePrice{At: calendar.At(day, clock.Hour()*60+clock.Minute()), Price: p.Price}
+	}
+	slices.SortStableFunc(prices, func(a, b market.MinutePrice) int { return a.At.Compare(b.At) })
+	return prices, nil
 }

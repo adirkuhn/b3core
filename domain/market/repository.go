@@ -26,6 +26,9 @@ type Writer interface {
 	// SaveIntraday stores the candles of a session. The session counts as
 	// imported only when it is complete.
 	SaveIntraday(ctx context.Context, date time.Time, days []IntradayDay, complete bool) error
+	// SaveProvisional replaces the candles of today of these assets. It
+	// ignores assets that have not been imported.
+	SaveProvisional(ctx context.Context, days []IntradayDay) error
 	// FileSessionsSince returns the sessions of a file imported from a date on.
 	FileSessionsSince(ctx context.Context, file ReferenceFile, from time.Time) ([]time.Time, error)
 }
@@ -68,7 +71,8 @@ type Reader interface {
 	Quote(ctx context.Context, ticker string) (*DelayedQuote, error)
 	// Bars returns the last bars up to a date, oldest first.
 	Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]AssetBar, error)
-	// IntradayBars returns the candles of the last sessions up to a date, oldest first.
+	// IntradayBars returns the candles of the last sessions up to a date,
+	// oldest first. A session without official candles has the provisional ones.
 	IntradayBars(ctx context.Context, ticker string, to time.Time, sessions int) ([]IntradayBar, error)
 	// Expiries returns the expiries traded in the last session of the asset.
 	Expiries(ctx context.Context, ticker string) ([]time.Time, error)

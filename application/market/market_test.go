@@ -58,6 +58,10 @@ type world struct {
 	intraday      []market.IntradayDay
 	savedIntraday []market.IntradayDay
 	complete      bool
+
+	todayErr   error
+	todayAsked []string
+	savedToday []market.IntradayDay
 }
 
 func (w *world) WithTenant(ctx context.Context, id uuid.UUID, fn func(context.Context) error) error {
@@ -89,6 +93,23 @@ func (w *world) Quote(_ context.Context, ticker string) (market.DelayedQuote, er
 		return market.DelayedQuote{}, market.ErrNotPublished
 	}
 	return market.DelayedQuote{Ticker: ticker, Price: 1}, w.noTx()
+}
+func (w *world) Today(_ context.Context, ticker string) ([]market.MinutePrice, error) {
+	w.todayAsked = append(w.todayAsked, ticker)
+	if ticker == "XYZW4" {
+		return nil, market.ErrNotPublished
+	}
+	if w.todayErr != nil {
+		return nil, w.todayErr
+	}
+	return []market.MinutePrice{{At: calendar.At(friday, 603), Price: 1}}, w.noTx()
+}
+func (w *world) SaveProvisional(_ context.Context, days []market.IntradayDay) error {
+	if !w.inTx {
+		return errors.New("candles must be saved in a transaction")
+	}
+	w.savedToday = days
+	return nil
 }
 func (w *world) SaveDay(_ context.Context, day market.Day) error { w.savedDay = &day; return nil }
 func (w *world) SaveRates(_ context.Context, rates []market.Rate) error {
@@ -183,9 +204,23 @@ func TestUpdateQuotes(t *testing.T) {
 	if err != nil || n != 2 || len(w.savedQuotes) != 2 || !slices.Equal(w.events, []string{"market.delayed_quotes.updated"}) {
 		t.Errorf("n = %d, %v, world = %+v", n, err, w)
 	}
+	if len(w.savedToday) != 1 || w.savedToday[0].Ticker != "ABCD3" || len(w.savedToday[0].Bars) != 1 || !w.savedToday[0].Bars[0].Provisional {
+		t.Errorf("today = %+v", w.savedToday)
+	}
 	none := &world{}
 	if n, err := app.NewUpdateQuotes(none, stored{}, none.store(), 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); n != 0 || err != nil || none.events != nil {
 		t.Errorf("no tickers: %d, %v", n, err)
+	}
+}
+
+// The prices of today are an extra, so their failure must not cost the quotes,
+// and a source that is down is not asked again for every asset.
+func TestUpdateQuotesSurvivesWithoutThePricesOfToday(t *testing.T) {
+	w := &world{todayErr: errors.New("status 500")}
+	tickers := stored{values: map[string]string{settings.QuotesTickers: "ABCD3,ABCD4,ABCD5,ABCD6,ABCD7"}}
+	n, err := app.NewUpdateQuotes(w, tickers, w.store(), 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	if err != nil || n != 5 || len(w.savedQuotes) != 5 || w.savedToday != nil || len(w.todayAsked) != 3 {
+		t.Errorf("n = %d, %v, asked %v, saved %v", n, err, w.todayAsked, w.savedToday)
 	}
 }
 

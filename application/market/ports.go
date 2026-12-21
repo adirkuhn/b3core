@@ -20,9 +20,11 @@ type RateSource interface {
 	Rates(ctx context.Context, from, to time.Time) ([]market.Rate, error)
 }
 
-// QuoteSource delivers a delayed quote, or market.ErrNotPublished.
+// QuoteSource delivers delayed prices, or market.ErrNotPublished.
 type QuoteSource interface {
 	Quote(ctx context.Context, ticker string) (market.DelayedQuote, error)
+	// Today returns the prices of the latest session, oldest first.
+	Today(ctx context.Context, ticker string) ([]market.MinutePrice, error)
 }
 
 // TradeSource delivers the candles of the given assets in a session, or

@@ -5,6 +5,7 @@
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatMoney, formatWhole } from '#lib/i18n/format.ts';
 	import { formatDay, formatPrice, formatShare, scopeName, structureName } from './format.ts';
+	import Distances from './Distances.svelte';
 	import Payoff from './Payoff.svelte';
 
 	type Props = {
@@ -14,8 +15,10 @@
 		size?: number;
 		/** Names the asset, for a list with ideas of several. */
 		named?: boolean;
+		/** The delayed quote, only while it is newer than the last close. */
+		quote?: Schemas['DelayedQuote'] | undefined;
 	};
-	let { suggestion, chosen = false, onchoose, size = 100, named = false }: Props = $props();
+	let { suggestion, chosen = false, onchoose, size = 100, named = false, quote }: Props = $props();
 
 	const action = new Action();
 	let decided = $state<Schemas['SuggestionStatus']>();
@@ -134,6 +137,16 @@
 			<dd>{stops.map(formatPrice).join(' · ')}</dd>
 		{/if}
 	</dl>
+	{#if quote}
+		<Distances
+			{quote}
+			levels={[
+				{ name: t('idea.entry'), price: levels.entry },
+				...targets.map((price) => ({ name: t('idea.target'), price })),
+				...stops.map((price) => ({ name: t('idea.stop'), price }))
+			]}
+		/>
+	{/if}
 	<div class="odds" role="group" aria-label={t('idea.measures')}>
 		<div>
 			<strong>{formatShare(suggestion.prob_chart)}</strong>

@@ -41,6 +41,8 @@ type barView struct {
 	Quantity   int64      `json:"quantity"`
 	Volume     float64    `json:"volume"`
 	Volatility *float64   `json:"volatility,omitempty"`
+	// Provisional marks the candles of today from delayed prices.
+	Provisional bool `json:"provisional,omitempty"`
 }
 
 type assetView struct {
@@ -503,7 +505,7 @@ var intradayMinutes = map[string]int{"5m": 5, "15m": 15, "30m": 30, "60m": 60, "
 
 func viewIntraday(b market.IntradayBar) barView {
 	view := barView{Date: b.Start.Format(time.DateOnly), Time: &b.Start, Open: b.Open, High: b.High, Low: b.Low, Close: b.Close,
-		Trades: b.Trades, Quantity: b.Quantity, Volume: b.Volume}
+		Trades: b.Trades, Quantity: b.Quantity, Volume: b.Volume, Provisional: b.Provisional}
 	if b.Quantity > 0 {
 		view.Average = b.Volume / float64(b.Quantity)
 	}

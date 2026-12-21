@@ -10,7 +10,12 @@ import (
 	"github.com/adirkuhn/b3core/domain/settings"
 )
 
-// UpdateQuotes stores the delayed quotes of the configured assets.
+// maxTodayFailures is after how many failures the prices of today are left
+// alone until the next update.
+const maxTodayFailures = 3
+
+// UpdateQuotes stores the delayed quotes of the configured assets, and their
+// prices of today.
 type UpdateQuotes struct {
 	source   QuoteSource
 	settings settings.Repository
@@ -24,7 +29,8 @@ func NewUpdateQuotes(source QuoteSource, settings settings.Repository, store Sto
 	return &UpdateQuotes{source, settings, store, pause}
 }
 
-// Execute returns the number of quotes. It skips assets without a quote.
+// Execute returns the number of quotes. It skips assets without a quote. The
+// prices of today are an extra: without them the quotes are stored all the same.
 func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, error) {
 	var tickers []string
 	err := uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
@@ -36,12 +42,12 @@ func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, er
 		return 0, err
 	}
 	var quotes []market.DelayedQuote
+	var days []market.IntradayDay
+	failures := 0
 	for i, ticker := range tickers {
 		if i > 0 {
-			select {
-			case <-ctx.Done():
-				return 0, ctx.Err()
-			case <-time.After(uc.pause):
+			if err := uc.wait(ctx); err != nil {
+				return 0, err
 			}
 		}
 		quote, err := uc.source.Quote(ctx, ticker)
@@ -52,11 +58,24 @@ func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, er
 			return 0, err
 		}
 		quotes = append(quotes, quote)
+		if failures == maxTodayFailures {
+			continue
+		}
+		if err := uc.wait(ctx); err != nil {
+			return 0, err
+		}
+		prices, err := uc.source.Today(ctx, ticker)
+		switch {
+		case err == nil:
+			days = append(days, market.IntradayDay{Ticker: ticker, Bars: market.ProvisionalBars(prices)})
+		case !errors.Is(err, market.ErrNotPublished):
+			failures++
+		}
 	}
 	if len(quotes) == 0 {
 		return 0, nil
 	}
-	event, err := events.NewQuotesUpdated(settings.SystemTenant, input.Date, len(quotes), input.Origin, uc.store.Clock.Now())
+	event, err := events.NewQuotesUpdated(settings.SystemTenant, input.Date, len(quotes), len(days), input.Origin, uc.store.Clock.Now())
 	if err != nil {
 		return 0, err
 	}
@@ -64,6 +83,21 @@ func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, er
 		if err := uc.store.Writer.SaveQuotes(ctx, quotes); err != nil {
 			return err
 		}
+		if len(days) > 0 {
+			if err := uc.store.Writer.SaveProvisional(ctx, days); err != nil {
+				return err
+			}
+		}
 		return uc.store.Recorder.Record(ctx, event)
 	})
+}
+
+// wait pauses between two requests.
+func (uc *UpdateQuotes) wait(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(uc.pause):
+		return nil
+	}
 }

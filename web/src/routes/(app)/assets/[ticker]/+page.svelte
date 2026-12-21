@@ -7,8 +7,10 @@
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatChange, formatDay, formatMoment, formatPrice } from '#lib/i18n/format.ts';
 	import { decisionText } from '#lib/market/explain.ts';
+	import Distances from '#lib/market/Distances.svelte';
 	import MarketChart from '#lib/market/MarketChart.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
+	import { freshQuote } from '#lib/market/today.ts';
 	import { strikeInterest, summary } from '#lib/market/workspace.ts';
 	import Builder from './Builder.svelte';
 	import Details from './Details.svelte';
@@ -20,6 +22,7 @@
 	let { data }: PageProps = $props();
 	const asset = $derived(data.detail.asset);
 	const quote = $derived(data.detail.delayed_quote);
+	const fresh = $derived(freshQuote(quote, asset.last_bar.date));
 	const close = $derived(asset.last_bar.close);
 	const previous = $derived(data.bars.at(-2)?.close);
 	const change = $derived(previous ? close / previous - 1 : undefined);
@@ -108,6 +111,18 @@
 				<h2>{decision.title}</h2>
 				<p>{decision.reason}</p>
 				{#if decision.against}<p class="against">{decision.against}</p>{/if}
+				{#if fresh}
+					<Distances
+						quote={fresh}
+						levels={[
+							{
+								// The trigger is the stop of an entry, or the price that would allow one.
+								name: t(chart.decision.action === 'enter' ? 'chart.stop' : 'chart.entry'),
+								price: chart.decision.trigger
+							}
+						]}
+					/>
+				{/if}
 			</div>
 		{/if}
 	</section>
@@ -119,6 +134,7 @@
 		{strikes}
 		expiry={data.chain.expiry}
 		{idea}
+		quote={fresh}
 	/>
 
 	<Horizons analysis={data.analysis} />
@@ -152,6 +168,7 @@
 					{#each suggestions as suggestion (suggestion.id)}
 						<SuggestionCard
 							{suggestion}
+							quote={fresh}
 							chosen={chosen === suggestion.id}
 							onchoose={() => (chosen = suggestion.id)}
 						/>

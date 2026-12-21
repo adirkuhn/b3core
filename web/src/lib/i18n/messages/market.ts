@@ -518,7 +518,12 @@ const en = {
 	'chart.no_candles': 'No candles of minutes for this asset yet.',
 	'chart.daily_basis': 'Levels and the trigger come from the daily candles.',
 	'chart.minutes_span':
-		'Candles of minutes from {from} to {to}. Sessions with holes in the files of B3 are left out.'
+		'Candles of minutes from {from} to {to}. Sessions with holes in the files of B3 are left out.',
+	'today.from': 'Price {minutes} minutes ago: {price}. Distance to each level:',
+	'today.line': 'Delayed {minutes} min',
+	'today.provisional': 'Provisional, without volume',
+	'today.key':
+		'Lighter candles are today: provisional, 15 minutes late, without volume. The official ones replace them after the close.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -1042,7 +1047,12 @@ const pt: Record<keyof typeof en, string> = {
 	'chart.no_candles': 'Ainda não há candles de minutos deste ativo.',
 	'chart.daily_basis': 'Os níveis e o gatilho vêm dos candles diários.',
 	'chart.minutes_span':
-		'Candles de minutos de {from} a {to}. Pregões com falhas nos arquivos da B3 ficam de fora.'
+		'Candles de minutos de {from} a {to}. Pregões com falhas nos arquivos da B3 ficam de fora.',
+	'today.from': 'Preço de {minutes} minutos atrás: {price}. Distância até cada nível:',
+	'today.line': 'Atraso {minutes} min',
+	'today.provisional': 'Provisório, sem volume',
+	'today.key':
+		'Candles mais claros são de hoje: provisórios, com 15 minutos de atraso e sem volume. Os oficiais entram no lugar após o fechamento.'
 };
 
 export default { en, pt };
