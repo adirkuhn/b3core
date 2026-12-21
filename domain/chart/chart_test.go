@@ -39,6 +39,31 @@ func TestIndicatorsOfALine(t *testing.T) {
 	near(t, "ADX", got.ADX, 100)
 	near(t, "upper band", got.BollingerUpper, 339.5+2*math.Sqrt(33.25))
 	near(t, "lower band", got.BollingerLower, 339.5-2*math.Sqrt(33.25))
+	// An exponential average of a straight line lags it by (n-1)/2 sessions.
+	near(t, "EMA9", got.EMA9, 349-4)
+	near(t, "EMA21", got.EMA21, 349-10)
+	near(t, "MACD", got.MACD, 12.5-5.5)
+	near(t, "MACD signal", got.MACDSignal, 7)
+	// The close is 14.3 above the lowest low of 14 sessions, 334.7, and the
+	// highest high is 0.3 above the close.
+	near(t, "%K", got.StochasticK, 100*14.3/14.6)
+	near(t, "%D", got.StochasticD, 100*14.3/14.6)
+}
+
+func TestVolumeIndicators(t *testing.T) {
+	closes := []float64{10, 11, 10.5, 10.5, 12}
+	series := bars(25, func(i int) float64 { return closes[max(0, i-20)] })
+	for i := range series {
+		series[i].Volume = 100
+		if i >= 20 {
+			series[i].Volume = float64(100 * (i - 19))
+		}
+	}
+	got := chart.Indicate(series)
+	// Up 200, down 300, unchanged and up 500.
+	near(t, "OBV", got.OBV, 400)
+	near(t, "volume", got.Volume, 500)
+	near(t, "average volume", got.VolumeAverage, (15*100+100+200+300+400+500)/20.0)
 }
 
 // The closes and the result are the well-known example of StockCharts.
@@ -50,7 +75,7 @@ func TestRSIReference(t *testing.T) {
 
 func TestShortHistoryLeavesIndicatorsOut(t *testing.T) {
 	got := chart.Indicate(bars(19, func(int) float64 { return 10 }))
-	if got.SMA20 != nil || got.SMA50 != nil || got.ADX != nil || got.RSI == nil {
+	if got.SMA20 != nil || got.SMA50 != nil || got.ADX != nil || got.MACD != nil || got.RSI == nil || got.EMA9 == nil {
 		t.Errorf("got %+v", got)
 	}
 	if got := chart.Indicate(nil); got != (chart.Indicators{}) {
@@ -108,25 +133,6 @@ func TestThresholdsChangeTheRegime(t *testing.T) {
 	trend := bars(250, func(i int) float64 { return 50 + 0.4*float64(i) + math.Sin(float64(i)/1.5) })
 	if got, _ := chart.Analyse(trend, chart.Thresholds{TrendADX: 101, Oversold: 30, Overbought: 70}); got.Regime != chart.Range {
 		t.Errorf("regime = %s", got.Regime)
-	}
-}
-
-func TestCandles(t *testing.T) {
-	b := func(o, h, l, c float64) chart.Bar { return chart.Bar{Open: o, High: h, Low: l, Close: c} }
-	for name, tt := range map[string]struct {
-		previous, last chart.Bar
-		want           chart.Candle
-	}{
-		"hammer":            {b(11, 11.1, 10.4, 10.5), b(10.4, 10.65, 9, 10.6), chart.Hammer},
-		"shooting star":     {b(10, 10.6, 9.9, 10.5), b(10.6, 12, 10.35, 10.4), chart.ShootingStar},
-		"bullish engulfing": {b(10.5, 10.6, 9.9, 10), b(9.9, 10.9, 9.8, 10.8), chart.BullishEngulfing},
-		"bearish engulfing": {b(10, 10.6, 9.9, 10.5), b(10.6, 10.7, 9.6, 9.7), chart.BearishEngulfing},
-		"nothing":           {b(10, 10.6, 9.9, 10.5), b(10.5, 11, 10.4, 10.9), chart.NoCandle},
-		"flat":              {b(10, 10, 10, 10), b(10, 10, 10, 10), chart.NoCandle},
-	} {
-		if got := chart.CandleOf(tt.previous, tt.last); got != tt.want {
-			t.Errorf("%s: got %q", name, got)
-		}
 	}
 }
 

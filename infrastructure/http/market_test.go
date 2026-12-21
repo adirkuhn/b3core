@@ -80,7 +80,8 @@ func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmark
 	return appmarket.Analysis{Ticker: "ABCD3", Date: friday, Close: 11, Sessions: 250, Volatility: new(0.3),
 		VolatilityRank: &pricing.VolatilityRank{Value: 0.5, Sessions: 252}, Calendar: calendar.ContextOf(friday),
 		Chart: &chart.Analysis{Regime: chart.Uptrend, Score: 0.8, Checks: []chart.Check{{Name: "strong_trend", Supports: true}},
-			Indicators: chart.Indicators{RSI: new(60.0)}, Candle: chart.Hammer, Support: 9, Resistance: 12,
+			Indicators: chart.Indicators{RSI: new(60.0), MACD: new(0.4)}, Candle: chart.MorningStar,
+			Readings: chart.Readings{SMA20: chart.Above, RSI: chart.RSIBullish, MACD: chart.MACDCrossedUp}, Support: 9, Resistance: 12,
 			Pivots:   []chart.Pivot{{Index: 3, Date: friday, Price: 12, Kind: chart.SwingHigh}},
 			Patterns: []chart.Pattern{{Index: 3, Date: friday, Candle: chart.Hammer}},
 			Trend:    &chart.Line{From: chart.Point{Date: friday, Price: 10}, To: chart.Point{Date: friday, Price: 11}},
@@ -202,7 +203,8 @@ func TestMarketParameters(t *testing.T) {
 		t.Errorf("interval = %q", f.market.interval)
 	}
 	body = get("/assets/ABCD3/analysis")
-	for _, want := range []string{`"pivots":[{"date":"2026-12-18","price":12,"kind":"high"}]`, `"patterns":[{"date":"2026-12-18","candle":"hammer"}]`,
+	for _, want := range []string{`"indicators":{"rsi":60,"macd":0.4},"readings":{"sma20":"above","rsi":"bullish","macd":"crossed_up"},"candle":"morning_star"`,
+		`"pivots":[{"date":"2026-12-18","price":12,"kind":"high"}]`, `"patterns":[{"date":"2026-12-18","candle":"hammer"}]`,
 		`"trend":{"from":{"date":"2026-12-18","price":10},"to":{"date":"2026-12-18","price":11}}`,
 		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9}`,
 		`"horizons":[{"horizon":"long","interval":"week","trend":"up","average":{"name":"sma40w","value":10.5},"pivots":[{"date":"2026-12-18","price":9,"kind":"low"}],` +

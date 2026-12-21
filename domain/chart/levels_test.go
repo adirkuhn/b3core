@@ -68,7 +68,8 @@ func TestATieIsOnePivot(t *testing.T) {
 
 func TestPatternsCountAtSwingPointsAndOnTheLastSession(t *testing.T) {
 	b := zigzag(30, func(int) float64 { return 1 })
-	// A hammer at the price of the bar, so that the swing points stay where they are.
+	// A hammer shape at the price of the bar, so that the swing points stay where
+	// they are. After a rise the same shape is a hanging man.
 	hammer := func(i int) {
 		c := b[i].Close
 		b[i] = chart.Bar{Date: b[i].Date, Open: c - 0.2, High: c + 0.05, Low: c - 0.7, Close: c}
@@ -78,7 +79,7 @@ func TestPatternsCountAtSwingPointsAndOnTheLastSession(t *testing.T) {
 	hammer(29) // last session
 	var at []int
 	for _, p := range chart.Patterns(b, chart.Pivots(b, 3)) {
-		if p.Candle == chart.Hammer {
+		if p.Candle == chart.Hammer || p.Candle == chart.HangingMan {
 			at = append(at, p.Index)
 		}
 	}

@@ -910,6 +910,81 @@ export interface components {
             minus_di?: number;
             bollinger_upper?: number;
             bollinger_lower?: number;
+            ema9?: number;
+            ema21?: number;
+            /** @description EMA 12 less EMA 26 of the closes */
+            macd?: number;
+            /** @description EMA 9 of the MACD */
+            macd_signal?: number;
+            /** @description Where the close stands in the range of 14 sessions */
+            stochastic_k?: number;
+            /** @description Average of 3 sessions of the stochastic K */
+            stochastic_d?: number;
+            /** @description On-balance volume */
+            obv?: number;
+            /** @description Financial volume of the last session */
+            volume?: number;
+            /** @description Average financial volume of 20 sessions */
+            volume_average?: number;
+        };
+        /**
+         * @description Where the close stands against an average
+         * @enum {string}
+         */
+        Side: "above" | "below";
+        /**
+         * @description What each indicator means for the last session, as codes that the page turns into sentences. A reading is absent when its indicator has no value.
+         * @example {
+         *       "sma20": "below",
+         *       "rsi": "bearish",
+         *       "macd": "below_signal",
+         *       "adx": "strong_down",
+         *       "volume": "normal"
+         *     }
+         */
+        Readings: {
+            ema9?: components["schemas"]["Side"];
+            ema21?: components["schemas"]["Side"];
+            sma20?: components["schemas"]["Side"];
+            sma50?: components["schemas"]["Side"];
+            sma200?: components["schemas"]["Side"];
+            /**
+             * @description At or beyond 70 or 30
+             * @enum {string}
+             */
+            rsi?: "overbought" | "bullish" | "bearish" | "oversold";
+            /**
+             * @description K at or beyond 80 or 20
+             * @enum {string}
+             */
+            stochastic?: "overbought" | "oversold" | "rising" | "falling";
+            /**
+             * @description A crossing counts for 3 sessions
+             * @enum {string}
+             */
+            macd?: "crossed_up" | "crossed_down" | "above_signal" | "below_signal";
+            /**
+             * @description ADX against the trend threshold
+             * @enum {string}
+             */
+            adx?: "strong_up" | "strong_down" | "weak";
+            /** @enum {string} */
+            bollinger?: "above_upper" | "upper_half" | "lower_half" | "below_lower";
+            /**
+             * @description ATR under 1.5% or over 3% of the close
+             * @enum {string}
+             */
+            atr?: "low" | "normal" | "high";
+            /**
+             * @description At least 1.5 or at most 0.5 times the average
+             * @enum {string}
+             */
+            volume?: "high" | "normal" | "low";
+            /**
+             * @description OBV against the close over 20 sessions
+             * @enum {string}
+             */
+            obv?: "confirms_rise" | "confirms_fall" | "diverges_rise" | "diverges_fall";
         };
         ChartAnalysis: {
             regime: components["schemas"]["Regime"];
@@ -917,6 +992,7 @@ export interface components {
             score: number;
             checks: components["schemas"]["RegimeCheck"][];
             indicators: components["schemas"]["Indicators"];
+            readings: components["schemas"]["Readings"];
             /** @description Absent when no pattern is recognised */
             candle?: components["schemas"]["Candle"];
             support: number;
@@ -928,8 +1004,11 @@ export interface components {
             trend?: components["schemas"]["TrendLine"];
             decision: components["schemas"]["Decision"];
         };
-        /** @enum {string} */
-        Candle: "hammer" | "bullish_engulfing" | "shooting_star" | "bearish_engulfing";
+        /**
+         * @description A pattern of one to three sessions. Reversal patterns count only after a move in the other direction: the same shape is a hammer after a fall and a hanging man after a rise.
+         * @enum {string}
+         */
+        Candle: "doji" | "hammer" | "inverted_hammer" | "hanging_man" | "shooting_star" | "bullish_marubozu" | "bearish_marubozu" | "bullish_engulfing" | "bearish_engulfing" | "bullish_harami" | "bearish_harami" | "piercing_line" | "dark_cloud_cover" | "morning_star" | "evening_star" | "three_white_soldiers" | "three_black_crows";
         /**
          * @example {
          *       "date": "2026-10-16",

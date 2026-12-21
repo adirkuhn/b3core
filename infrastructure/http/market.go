@@ -85,6 +85,37 @@ type indicatorsView struct {
 	MinusDI        *float64 `json:"minus_di,omitempty"`
 	BollingerUpper *float64 `json:"bollinger_upper,omitempty"`
 	BollingerLower *float64 `json:"bollinger_lower,omitempty"`
+	EMA9           *float64 `json:"ema9,omitempty"`
+	EMA21          *float64 `json:"ema21,omitempty"`
+	MACD           *float64 `json:"macd,omitempty"`
+	MACDSignal     *float64 `json:"macd_signal,omitempty"`
+	StochasticK    *float64 `json:"stochastic_k,omitempty"`
+	StochasticD    *float64 `json:"stochastic_d,omitempty"`
+	OBV            *float64 `json:"obv,omitempty"`
+	Volume         *float64 `json:"volume,omitempty"`
+	VolumeAverage  *float64 `json:"volume_average,omitempty"`
+}
+
+type readingsView struct {
+	EMA9       string `json:"ema9,omitempty"`
+	EMA21      string `json:"ema21,omitempty"`
+	SMA20      string `json:"sma20,omitempty"`
+	SMA50      string `json:"sma50,omitempty"`
+	SMA200     string `json:"sma200,omitempty"`
+	RSI        string `json:"rsi,omitempty"`
+	Stochastic string `json:"stochastic,omitempty"`
+	MACD       string `json:"macd,omitempty"`
+	ADX        string `json:"adx,omitempty"`
+	Bollinger  string `json:"bollinger,omitempty"`
+	ATR        string `json:"atr,omitempty"`
+	Volume     string `json:"volume,omitempty"`
+	OBV        string `json:"obv,omitempty"`
+}
+
+func viewReadings(r chart.Readings) readingsView {
+	return readingsView{EMA9: string(r.EMA9), EMA21: string(r.EMA21), SMA20: string(r.SMA20), SMA50: string(r.SMA50),
+		SMA200: string(r.SMA200), RSI: string(r.RSI), Stochastic: string(r.Stochastic), MACD: string(r.MACD),
+		ADX: string(r.ADX), Bollinger: string(r.Bollinger), ATR: string(r.ATR), Volume: string(r.Volume), OBV: string(r.OBV)}
 }
 
 type chartView struct {
@@ -92,6 +123,7 @@ type chartView struct {
 	Score      float64        `json:"score"`
 	Checks     []checkView    `json:"checks"`
 	Indicators indicatorsView `json:"indicators"`
+	Readings   readingsView   `json:"readings"`
 	Candle     string         `json:"candle,omitempty"`
 	Support    float64        `json:"support"`
 	Resistance float64        `json:"resistance"`
@@ -330,6 +362,7 @@ func viewAnalysis(a appmarket.Analysis) analysisView {
 			Regime: string(c.Regime), Score: c.Score, Candle: string(c.Candle), Support: c.Support, Resistance: c.Resistance,
 			Checks:     mapped(c.Checks, func(check chart.Check) checkView { return checkView(check) }),
 			Indicators: indicatorsView(c.Indicators),
+			Readings:   viewReadings(c.Readings),
 			Pivots:     mapped(c.Pivots, viewPivot),
 			Patterns:   mapped(c.Patterns, viewPattern),
 			Decision: decisionView{Action: string(c.Decision.Action), Direction: string(c.Decision.Direction),

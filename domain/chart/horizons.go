@@ -172,15 +172,11 @@ func lastTwo(pivots []Pivot, kind PivotKind) []float64 {
 // EMA is the exponential average of the closes, started from the simple
 // average of the first n. It is nil for a shorter history.
 func EMA(bars []Bar, n int) *float64 {
-	if len(bars) < n {
+	values := emaOf(closes(bars), n)
+	if values == nil {
 		return nil
 	}
-	value := *sma(bars[:n], n)
-	k := 2 / float64(n+1)
-	for _, b := range bars[n:] {
-		value += k * (b.Close - value)
-	}
-	return &value
+	return new(values[len(values)-1])
 }
 
 // Zone is a band of prices where the price turned.

@@ -192,3 +192,14 @@ The enter-or-wait decision uses this reading, so it says which horizon it follow
 7. Calendar counts of zero read as "today".
 8. Every check of a regime, such as "beyond sma20", says what it tested and what it found for this asset ("The close, 40.69, is under the 20-day average, 41.03"), and the checks together end in one sentence on what they mean ("All four signs of a downtrend agree: the price is under its averages, the short average is under the long one and still falling").
 9. The whole page is in Portuguese (pt-BR) and English, chosen by the browser and switchable in the header. Numbers, dates and money follow the language: 40,69 and R$ 78,00 in Portuguese. The API keeps codes and never sends sentences.
+
+### Progress
+
+1. **Horizons, zones and agreement:** built. The long horizon needs about 45 weeks, so it stays absent until the history covers them.
+2. **Indicators and candle patterns:** built.
+   - The analysis gains EMA 9 and 21, MACD and its signal, the stochastic K and D, OBV, and the volume with its 20-session average.
+   - It also gains `readings`: one code per indicator for the "i" sentences, such as `rsi: bearish` or `obv: diverges_fall`.
+   - All 17 candle patterns are recognised. Reversal patterns need a move of 5 sessions in the other direction, so the same shape is a hammer after a fall and a hanging man after a rise. A long body is 1.5 times the average body of the 10 sessions before it.
+   - The page computes the series to draw in `web/src/lib/market/indicators.ts`. It tests the same values as the server.
+   - Reference values: RSI against the StockCharts example. The others are against values derived by hand from a straight line, where an exponential average lags by (n − 1)/2 sessions.
+   - OBV uses the financial volume, because that is what the bars carry.

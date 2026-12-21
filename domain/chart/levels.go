@@ -67,7 +67,7 @@ func Patterns(bars []Bar, pivots []Pivot) []Pattern {
 		if !near[i] && i != len(bars)-1 {
 			continue
 		}
-		if c := CandleOf(bars[i-1], bars[i]); c != NoCandle {
+		if c := CandleAt(bars, i); c != NoCandle {
 			out = append(out, Pattern{i, bars[i].Date, c})
 		}
 	}

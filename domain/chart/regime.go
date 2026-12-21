@@ -39,7 +39,9 @@ type Analysis struct {
 	Score      float64
 	Checks     []Check
 	Indicators Indicators
-	Candle     Candle
+	// Readings say what the indicators mean for the last session.
+	Readings Readings
+	Candle   Candle
 	// Support and Resistance are the extremes of the last 20 sessions.
 	Support    float64
 	Resistance float64
@@ -67,7 +69,8 @@ func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
 		return Analysis{}, false
 	}
 	last := bars[len(bars)-1]
-	a := Analysis{Indicators: Indicate(bars), Candle: CandleOf(bars[len(bars)-2], last)}
+	a := Analysis{Indicators: Indicate(bars), Candle: CandleAt(bars, len(bars)-1)}
+	a.Readings = Read(bars, a.Indicators, t)
 	a.Support, a.Resistance = extremes(bars[len(bars)-levelBars:])
 	for _, candidate := range []struct {
 		regime Regime
