@@ -1,6 +1,6 @@
 # Redesign of the terminal
 
-**Status: approved. Building; see Progress.**
+**Status: built. See Progress.**
 
 ## What is wrong
 
