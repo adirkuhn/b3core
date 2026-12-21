@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,11 +154,22 @@ func (r *record) addTo(day *market.Day) {
 	trades, quantity := int(r.number(148, 152)), r.number(153, 170)
 	if !isOption {
 		bar.Distribution = int(r.number(243, 245))
-		day.Assets = append(day.Assets, market.AssetBar{
+		asset := market.AssetBar{
 			Asset: market.Asset{Ticker: ticker, ISIN: isin, Name: r.text(28, 39), Kind: kind,
 				Class: strings.Join(strings.Fields(r.text(40, 49)), " ")},
 			Bar: bar, Average: price(96, 108), Trades: trades, Quantity: quantity,
-		})
+		}
+		// B3 can list an asset again with its ex-rights mark. The last row counts.
+		if i := slices.IndexFunc(day.Assets, func(a market.AssetBar) bool { return a.Ticker == ticker }); i >= 0 {
+			day.Assets[i] = asset
+		} else {
+			day.Assets = append(day.Assets, asset)
+		}
+		return
+	}
+	// An option quoted per many shares can be worth less than the smallest
+	// stored price, 0.0001. The price in the file is in centavos.
+	if float64(r.number(109, 121))*100 < factor {
 		return
 	}
 	strike := price(189, 201)

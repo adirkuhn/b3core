@@ -97,12 +97,41 @@ func TestParse(t *testing.T) {
 func TestParseReadsBothEncodings(t *testing.T) {
 	latin1, utf8 := sample[0], sample[0]
 	latin1.name, utf8.name = "FROTA\xc2", "FROTA\u00c2"
+	utf8.ticker = "ABCD3"
 	day, err := b3.Parse(bytes.NewReader(file(latin1, utf8)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if day.Assets[0].Name != "FROTA\u00c2" || day.Assets[1].Name != "FROTA\u00c2" {
 		t.Errorf("names = %q, %q", day.Assets[0].Name, day.Assets[1].Name)
+	}
+}
+
+// Some options are quoted per 1,000 or 1,000,000 shares. Below the smallest
+// stored price one share is worth nothing, and the rest of the day still counts.
+func TestParseLeavesOutOptionsWithoutValue(t *testing.T) {
+	worthless, smallest := sample[7], sample[7]
+	worthless.ticker, worthless.close, worthless.factor = "ABCDA401", 9999, 1_000_000
+	smallest.ticker, smallest.close, smallest.factor = "ABCDA402", 100, 10_000
+	day, err := b3.Parse(bytes.NewReader(file(sample[0], worthless, sample[7], smallest)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(day.Assets) != 1 || len(day.Options) != 2 || day.Options[0].Ticker != "ABCDA400" || day.Options[1].Ticker != "ABCDA402" {
+		t.Errorf("day = %+v", day)
+	}
+}
+
+// A file can list an asset twice, the second time with its ex-rights mark.
+func TestParseKeepsTheLastRowOfAnAsset(t *testing.T) {
+	marked := sample[2]
+	marked.class = "CI  ER"
+	day, err := b3.Parse(bytes.NewReader(file(sample[2], sample[0], marked)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(day.Assets) != 2 || day.Assets[0].Ticker != "FUND11" || day.Assets[0].Class != "CI ER" || day.Assets[1].Ticker != "ABCD4" {
+		t.Errorf("assets = %+v", day.Assets)
 	}
 }
 
