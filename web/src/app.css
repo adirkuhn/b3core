@@ -18,6 +18,9 @@
 	/* Chart colours, checked for colour blindness against --surface. */
 	--rise: light-dark(#008d9b, #0fa3ad);
 	--fall: light-dark(#c4530a, #d9702f);
+	/* The same colours, dark or light enough for small text. */
+	--rise-text: light-dark(#00707b, #35bcc6);
+	--fall-text: light-dark(#a84300, #ec9560);
 	--average-1: light-dark(#7a4fd0, #9a7be0);
 	--average-2: light-dark(#a87700, #a98a1e);
 	--average-3: light-dark(#2563c9, #6d9cf0);
@@ -98,6 +101,11 @@ select {
 	font: inherit;
 	min-height: 2.5rem;
 	border-radius: var(--radius);
+}
+
+::placeholder {
+	color: var(--muted);
+	opacity: 1;
 }
 
 input,

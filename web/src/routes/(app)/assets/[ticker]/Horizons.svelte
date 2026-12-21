@@ -3,9 +3,12 @@
 	import Info from '#lib/components/Info.svelte';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatDay, formatPrice } from '#lib/i18n/format.ts';
+	import { levelsFor } from '#lib/market/chart.ts';
 	import { agreementText, candleName, figureText, horizonName, trendName } from '#lib/market/explain.ts';
 
 	let { analysis }: { analysis: Schemas['Analysis'] } = $props();
+	// The same levels as the chart draws.
+	const shared = $derived(levelsFor(analysis.horizons, 'all', analysis.close).filter((l) => l.shared));
 	const zone = (z: Schemas['Zone'] | undefined) =>
 		z ? (z.low === z.high ? formatPrice(z.low) : `${formatPrice(z.low)} – ${formatPrice(z.high)}`) : '—';
 
@@ -52,9 +55,9 @@
 		{#if analysis.agreement}
 			<p class="reading">
 				{agreementText(analysis.agreement)}
-				{#if analysis.agreement.shared.length}
+				{#if shared.length}
 					{t('page.shared', {
-						levels: analysis.agreement.shared
+						levels: shared
 							.map((s) => `${formatPrice(s.price)} (${s.horizons.map(horizonName).join(' + ')})`)
 							.join(', ')
 					})}
@@ -94,11 +97,11 @@
 		white-space: nowrap;
 	}
 	.up {
-		color: var(--rise);
+		color: var(--rise-text);
 		font-weight: 600;
 	}
 	.down {
-		color: var(--fall);
+		color: var(--fall-text);
 		font-weight: 600;
 	}
 	.mark {

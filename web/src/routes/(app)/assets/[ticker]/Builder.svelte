@@ -243,7 +243,7 @@
 		color: var(--muted);
 	}
 	.error {
-		color: var(--fall);
+		color: var(--fall-text);
 	}
 	.warn {
 		padding: 0.7rem 1rem;

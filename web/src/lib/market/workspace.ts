@@ -2,6 +2,7 @@ import type { Schemas } from '#lib/api/client.ts';
 import { t } from '#lib/i18n/i18n.svelte.ts';
 import { formatPrice, formatShare } from '#lib/i18n/format.ts';
 import type { MessageKey } from '#lib/i18n/messages.ts';
+import { nearestLevels } from './chart.ts';
 import { candleName } from './explain.ts';
 
 export { formatChange } from '#lib/i18n/format.ts';
@@ -29,10 +30,19 @@ export type Kind = (typeof kinds)[number]['value'];
 export function summary(analysis: Schemas['Analysis']): string {
 	const chart = analysis.chart;
 	if (!chart) return t('decision.none');
-	let text = t('page.sentence', {
+	const { support, resistance } = nearestLevels(analysis.horizons, analysis.close);
+	const place =
+		support && resistance
+			? 'page.sentence'
+			: support
+				? 'page.sentence_above'
+				: resistance
+					? 'page.sentence_under'
+					: 'page.sentence_alone';
+	let text = t(place, {
 		regime: t(`regime.${chart.regime}`),
-		support: formatPrice(chart.support),
-		resistance: formatPrice(chart.resistance)
+		support: support ? formatPrice(support.price) : '',
+		resistance: resistance ? formatPrice(resistance.price) : ''
 	});
 	if (chart.candle)
 		text += ` ${t('page.sentence_candle', { candle: candleName(chart.candle).toLowerCase() })}`;

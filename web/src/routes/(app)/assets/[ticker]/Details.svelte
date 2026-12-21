@@ -167,11 +167,11 @@
 		gap: 0.25rem;
 	}
 	.mark {
-		color: var(--rise);
+		color: var(--rise-text);
 		font-weight: 700;
 	}
 	.against .mark {
-		color: var(--fall);
+		color: var(--fall-text);
 	}
 	.together {
 		padding: 0.8rem 1rem;

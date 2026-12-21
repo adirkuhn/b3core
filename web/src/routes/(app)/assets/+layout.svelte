@@ -22,26 +22,28 @@
 
 <div class="filters">
 	<div class="wrap">
-		<nav class="seg" aria-label={t('list.order')}>
-			{#each orders as o (o.value)}
-				<a
-					href="{base}{query(o.value, data.kind)}"
-					aria-current={data.order === o.value ? 'true' : undefined}
-				>
-					{t(o.label)}
-				</a>
-			{/each}
-		</nav>
-		<nav class="seg" aria-label={t('list.kind')}>
-			{#each kinds as k (k.value)}
-				<a
-					href="{base}{query(data.order, k.value)}"
-					aria-current={data.kind === k.value ? 'true' : undefined}
-				>
-					{t(k.label)}
-				</a>
-			{/each}
-		</nav>
+		<div class="choices">
+			<nav class="seg" aria-label={t('list.order')}>
+				{#each orders as o (o.value)}
+					<a
+						href="{base}{query(o.value, data.kind)}"
+						aria-current={data.order === o.value ? 'true' : undefined}
+					>
+						{t(o.label)}
+					</a>
+				{/each}
+			</nav>
+			<nav class="seg" aria-label={t('list.kind')}>
+				{#each kinds as k (k.value)}
+					<a
+						href="{base}{query(data.order, k.value)}"
+						aria-current={data.kind === k.value ? 'true' : undefined}
+					>
+						{t(k.label)}
+					</a>
+				{/each}
+			</nav>
+		</div>
 		<ul class="strip" aria-label={t('list.label')}>
 			{#each data.assets as asset (asset.ticker)}
 				<li>
@@ -81,6 +83,12 @@
 		max-width: 96rem;
 		margin: 0 auto;
 		padding: 0.9rem 1.5rem;
+	}
+	.choices {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem 1.5rem;
+		min-width: 0;
 	}
 	.seg {
 		display: inline-flex;
@@ -149,10 +157,10 @@
 		font-size: 0.85rem;
 	}
 	small.rise {
-		color: var(--rise);
+		color: var(--rise-text);
 	}
 	small.fall {
-		color: var(--fall);
+		color: var(--fall-text);
 	}
 	svg {
 		width: 56px;
@@ -171,7 +179,19 @@
 	}
 	@media (max-width: 62rem) {
 		.wrap {
-			padding: 0.75rem 1rem;
+			gap: 0.6rem;
+			padding: 0.6rem 1rem;
+		}
+		/* One row that scrolls, so that the chart starts higher. */
+		.choices {
+			flex-wrap: nowrap;
+			gap: 0.6rem;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+		.seg {
+			flex: none;
+			max-width: none;
 		}
 	}
 </style>

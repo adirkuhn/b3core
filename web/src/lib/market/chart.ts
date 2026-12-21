@@ -79,12 +79,30 @@ export function levelsFor(
 	return levels.slice(0, mostLevels).toSorted((a, b) => b.price - a.price);
 }
 
-/** Labels at the height of their line, pushed down where they would touch the one above. */
-export function placeLabels<T extends { y: number }>(items: T[], gap: number): (T & { ly: number })[] {
+/** The first support under the price and the first resistance over it, of any horizon. */
+export function nearestLevels(horizons: Schemas['HorizonAnalysis'][], close: number) {
+	const levels = levelsFor(horizons, 'all', close);
+	return {
+		support: levels.find((l) => l.kind === 'support'),
+		resistance: levels.findLast((l) => l.kind === 'resistance')
+	};
+}
+
+/** Labels at the height of their line, moved apart where they would touch and kept above the end. */
+export function placeLabels<T extends { y: number }>(
+	items: T[],
+	gap: number,
+	end = Infinity
+): (T & { ly: number })[] {
 	const placed: (T & { ly: number })[] = [];
 	for (const item of items.toSorted((a, b) => a.y - b.y)) {
 		const above = placed.at(-1);
 		placed.push({ ...item, ly: above && item.y - above.ly < gap ? above.ly + gap : item.y });
+	}
+	let limit = end;
+	for (const item of placed.toReversed()) {
+		item.ly = Math.min(item.ly, limit);
+		limit = item.ly - gap;
 	}
 	return placed;
 }

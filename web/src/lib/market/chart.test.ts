@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
-import { levelsFor, patternMarks, placeLabels, visibleBars } from './chart.ts';
+import { levelsFor, nearestLevels, patternMarks, placeLabels, visibleBars } from './chart.ts';
 
 const zone = (low: number, high: number, strength = 2): Schemas['Zone'] => ({
 	low,
@@ -60,7 +60,22 @@ describe('levels', () => {
 	});
 });
 
+describe('nearest levels', () => {
+	it('are the first ones under and over the price', () => {
+		const { support, resistance } = nearestLevels(horizons, 40.69);
+		expect([support?.price, support?.horizons]).toEqual([40.5, ['short', 'medium']]);
+		expect([resistance?.low, resistance?.horizons]).toEqual([42.6, ['short']]);
+		expect(nearestLevels([], 40.69)).toEqual({ support: undefined, resistance: undefined });
+	});
+});
+
 describe('labels', () => {
+	it('stays inside the chart, pushing the ones above up', () => {
+		expect(placeLabels([{ y: 180 }, { y: 190 }, { y: 20 }], 26, 200).map((l) => l.ly)).toEqual([
+			20, 174, 200
+		]);
+	});
+
 	it('pushes apart labels that would touch, in order from the top', () => {
 		expect(placeLabels([{ y: 100 }, { y: 50 }, { y: 60 }, { y: 200 }], 26).map((l) => l.ly)).toEqual([
 			50, 76, 102, 200

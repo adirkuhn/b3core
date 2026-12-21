@@ -192,7 +192,7 @@
 <style>
 	.page {
 		display: grid;
-		gap: 2rem;
+		gap: 1.5rem;
 		max-width: 96rem;
 		margin: 0 auto;
 		padding: 1.5rem 1.5rem 4rem;
@@ -209,7 +209,7 @@
 	}
 	.who {
 		display: grid;
-		gap: 0.5rem;
+		gap: 0.35rem;
 	}
 	h1 {
 		display: flex;
@@ -240,10 +240,10 @@
 		color: var(--muted);
 	}
 	.rise {
-		color: var(--rise);
+		color: var(--rise-text);
 	}
 	.fall {
-		color: var(--fall);
+		color: var(--fall-text);
 	}
 	.sentence {
 		max-width: 62rem;
@@ -276,7 +276,7 @@
 		display: flex;
 		gap: 0.25rem;
 		overflow-x: auto;
-		margin-bottom: -2rem;
+		margin-bottom: -1.5rem;
 		border-bottom: 1px solid var(--line);
 	}
 	.tabs button {

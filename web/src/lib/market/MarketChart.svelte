@@ -135,6 +135,8 @@
 
 	let box = $state<HTMLDivElement>();
 	let dark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
+	// Small screens have no room for names beside the chart, only for prices on the axis.
+	let narrow = $state(matchMedia('(max-width: 62rem)').matches);
 	let hovered = $state<string>();
 	const legendBar = $derived(bars?.find((b) => b.date === hovered) ?? bars?.at(-1));
 	const legendIndex = $derived(legendBar && bars ? bars.indexOf(legendBar) : -1);
@@ -145,10 +147,18 @@
 	);
 
 	$effect(() => {
-		const query = matchMedia('(prefers-color-scheme: dark)');
-		const update = () => (dark = query.matches);
-		query.addEventListener('change', update);
-		return () => query.removeEventListener('change', update);
+		const scheme = matchMedia('(prefers-color-scheme: dark)');
+		const size = matchMedia('(max-width: 62rem)');
+		const update = () => {
+			dark = scheme.matches;
+			narrow = size.matches;
+		};
+		scheme.addEventListener('change', update);
+		size.addEventListener('change', update);
+		return () => {
+			scheme.removeEventListener('change', update);
+			size.removeEventListener('change', update);
+		};
 	});
 
 	// The canvas cannot use CSS variables, so this resolves them.
@@ -162,18 +172,15 @@
 		return value;
 	}
 
-	type Label = { y: number; text: string; value: number; color: string; heavy?: boolean };
+	type Label = { y: number; text: string; note?: string; value: number; color: string };
 	type Band = { top: number; height: number; color: string };
 	let labels = $state<(Label & { ly: number })[]>([]);
 	let bands = $state<Band[]>([]);
 	let placed = $state<PlacedStrike[]>([]);
 	const most = $derived(Math.max(1, ...placed.map((s) => Math.max(s.calls, s.puts))));
 
-	function levelName(l: Level): string {
-		const kind = t(l.kind === 'support' ? 'chart.support' : 'chart.resistance');
-		if (l.shared) return `${kind} · ${l.horizons.map(horizonName).join(' + ')}`;
-		return horizon === 'all' ? `${kind} · ${horizonName(l.horizons[0] ?? 'short')}` : kind;
-	}
+	const levelName = (l: Level) => t(l.kind === 'support' ? 'chart.support' : 'chart.resistance');
+	const horizonsOf = (l: Level) => l.horizons.map((h) => t(`chart.${h}`)).join(' + ');
 
 	const line = (points: Point[]) => points.map((p) => ({ time: p.time as Time, value: p.value }));
 	const priceLine = (series: ISeriesApi<'Line'>, price: number, title: string, c: string) =>
@@ -216,7 +223,9 @@
 			downColor: color('--fall'),
 			borderDownColor: color('--fall'),
 			wickDownColor: color('--fall'),
-			priceLineVisible: false
+			priceLineVisible: false,
+			// On the axis, a level at the last price would show the same number twice.
+			lastValueVisible: !narrow || !levels.some((l) => Math.abs(l.price / close - 1) < 0.005)
 		});
 		candles.setData(
 			data.map((b) => ({ time: b.date as Time, open: b.open, high: b.high, low: b.low, close: b.close }))
@@ -312,7 +321,7 @@
 			chart.panes()[pane]?.setHeight(144);
 		});
 
-		// Levels: their lines carry no text; the names stand at the left, apart.
+		// Levels: their lines carry no text; the names stand beside the axis.
 		const drawn: (Label & { low?: number; high?: number })[] = [];
 		for (const l of levels) {
 			const c = color(l.kind === 'support' ? '--rise' : '--fall');
@@ -321,7 +330,7 @@
 				color: c,
 				lineWidth: l.shared ? 3 : 2,
 				lineStyle: LineStyle.Solid,
-				axisLabelVisible: true,
+				axisLabelVisible: narrow,
 				title: ''
 			});
 			drawn.push({
@@ -329,7 +338,7 @@
 				text: levelName(l),
 				value: l.price,
 				color: c,
-				heavy: l.shared,
+				note: horizonsOf(l),
 				low: l.low,
 				high: l.high
 			});
@@ -342,7 +351,7 @@
 				color: c,
 				lineWidth: 2,
 				lineStyle: LineStyle.Dashed,
-				axisLabelVisible: true,
+				axisLabelVisible: narrow,
 				title: ''
 			});
 			drawn.push({ y: 0, text: t('chart.trigger'), value: decision.trigger, color: c });
@@ -356,7 +365,7 @@
 					color: c,
 					lineWidth: 2,
 					lineStyle: style,
-					axisLabelVisible: true,
+					axisLabelVisible: narrow,
 					title: ''
 				});
 				drawn.push({ y: 0, text, value: price, color: c });
@@ -405,14 +414,14 @@
 				.setData(points.map((p) => ({ time: p.date as Time, value: p.price })));
 			lineOf(figure.line, c, LineStyle.Solid, 3);
 			if (figure.other) lineOf(figure.other, color('--muted'), LineStyle.Dashed, 1);
-			drawn.push({ y: 0, text: t('chart.neckline'), value: figure.line.to.price, color: c, heavy: true });
+			drawn.push({ y: 0, text: t('chart.neckline'), value: figure.line.to.price, color: c });
 			if (figure.target !== undefined) {
 				candles.createPriceLine({
 					price: figure.target,
 					color: c,
 					lineWidth: 2,
 					lineStyle: LineStyle.SparseDotted,
-					axisLabelVisible: true,
+					axisLabelVisible: narrow,
 					title: ''
 				});
 				drawn.push({
@@ -490,12 +499,13 @@
 						const at = y(d.value);
 						return at === null || at < 0 || at > height ? [] : [{ ...d, y: at }];
 					}),
-					28
-				).map((l) => ({ ...l, ly: Math.max(l.ly, 44) }));
+					40,
+					height - 20
+				);
 				placed = mergeRows(
 					strikes.flatMap((s) => {
 						const at = y(s.strike);
-						return at === null || at < 40 || at > height - 10 ? [] : [{ ...s, y: at }];
+						return at === null || at < 60 || at > height - 10 || !(s.calls + s.puts) ? [] : [{ ...s, y: at }];
 					}),
 					16
 				);
@@ -513,64 +523,61 @@
 	});
 </script>
 
-<div class="toolbar">
-	<div class="group">
-		<span class="name" id="interval">{t('chart.candles')}</span>
-		<div class="seg" role="group" aria-labelledby="interval">
-			{#each ['day', 'week', 'month'] as const as value (value)}
-				<button type="button" aria-pressed={interval === value} onclick={() => (interval = value)}>
-					{t(`chart.${value}`)}
-				</button>
-			{/each}
-			{#each [60, 120, 240] as minutes (minutes)}
-				<button type="button" disabled title={t('chart.intraday')}>{minutes} min</button>
-			{/each}
-		</div>
+{#snippet levelChoice(id: string)}
+	<span class="name" {id}>{t('chart.levels')}</span>
+	<div class="seg" role="group" aria-labelledby={id}>
+		{#each choices as value (value)}
+			<button type="button" aria-pressed={horizon === value} onclick={() => (horizon = value)}>
+				{value === 'all' ? t('chart.all') : horizonName(value)}
+			</button>
+		{/each}
 	</div>
-	<div class="group">
-		<span class="name" id="period">{t('chart.period')}</span>
-		<div class="seg" role="group" aria-labelledby="period">
-			{#each ['3M', '6M', '1Y', '2Y'] as const as value (value)}
-				<button type="button" aria-pressed={period === value} onclick={() => (period = value)}>
-					{value}
-				</button>
-			{/each}
-		</div>
-	</div>
-	{#if choices.length > 1}
+{/snippet}
+
+<figure style:--panes={openPanes.length}>
+	<div class="toolbar">
 		<div class="group">
-			<span class="name" id="horizon">{t('chart.levels')}</span>
-			<div class="seg" role="group" aria-labelledby="horizon">
-				{#each choices as value (value)}
-					<button type="button" aria-pressed={horizon === value} onclick={() => (horizon = value)}>
-						{value === 'all' ? t('chart.all') : horizonName(value)}
+			<span class="name" id="interval">{t('chart.candles')}</span>
+			<div class="seg" role="group" aria-labelledby="interval">
+				{#each ['day', 'week', 'month'] as const as value (value)}
+					<button type="button" aria-pressed={interval === value} onclick={() => (interval = value)}>
+						{t(`chart.${value}`)}
 					</button>
 				{/each}
 			</div>
 		</div>
-	{/if}
-	<details class="menu">
-		<summary>{t('chart.indicators', { n: count })}</summary>
-		<div class="list">
-			<p>{t('chart.on_price')}</p>
-			{#each overlays as o (o.key)}
-				<label>
-					<input type="checkbox" bind:checked={shown[o.key]} /><i style:--key="var({o.color})"></i>{o.label}
-				</label>
-			{/each}
-			<p>{t('chart.in_panes')}</p>
-			{#each panes as p (p.key)}
-				<label><input type="checkbox" bind:checked={shown[p.key]} />{p.label}</label>
-			{/each}
-			<p>{t('chart.marks')}</p>
-			{#each marks as m (m.key)}
-				<label><input type="checkbox" bind:checked={shown[m.key]} />{m.label}</label>
-			{/each}
+		<div class="group">
+			<span class="name" id="period">{t('chart.period')}</span>
+			<div class="seg" role="group" aria-labelledby="period">
+				{#each ['3M', '6M', '1Y', '2Y'] as const as value (value)}
+					<button type="button" aria-pressed={period === value} onclick={() => (period = value)}>
+						{value}
+					</button>
+				{/each}
+			</div>
 		</div>
-	</details>
-</div>
-
-<figure style:--panes={openPanes.length}>
+		{#if choices.length > 1}<div class="group wide">{@render levelChoice('horizon')}</div>{/if}
+		<details class="menu">
+			<summary>{t('chart.indicators', { n: count })}</summary>
+			<div class="list">
+				{#if choices.length > 1}<div class="group small">{@render levelChoice('horizon-small')}</div>{/if}
+				<p>{t('chart.on_price')}</p>
+				{#each overlays as o (o.key)}
+					<label>
+						<input type="checkbox" bind:checked={shown[o.key]} /><i style:--key="var({o.color})"></i>{o.label}
+					</label>
+				{/each}
+				<p>{t('chart.in_panes')}</p>
+				{#each panes as p (p.key)}
+					<label><input type="checkbox" bind:checked={shown[p.key]} />{p.label}</label>
+				{/each}
+				<p>{t('chart.marks')}</p>
+				{#each marks as m (m.key)}
+					<label><input type="checkbox" bind:checked={shown[m.key]} />{m.label}</label>
+				{/each}
+			</div>
+		</details>
+	</div>
 	<div class="box">
 		<div class="chart" bind:this={box} role="img" aria-label={t('chart.label', { ticker })}></div>
 		{#if !bars}
@@ -579,19 +586,19 @@
 		{#if legendBar}
 			<p class="legend" aria-hidden="true">
 				<span><b>{formatDay(legendBar.date)}</b></span>
-				<span>{t('chart.open')} <b>{formatPrice(legendBar.open)}</b></span>
-				<span>{t('chart.high')} <b>{formatPrice(legendBar.high)}</b></span>
-				<span>{t('chart.low')} <b>{formatPrice(legendBar.low)}</b></span>
+				<span class="more">{t('chart.open')} <b>{formatPrice(legendBar.open)}</b></span>
+				<span class="more">{t('chart.high')} <b>{formatPrice(legendBar.high)}</b></span>
+				<span class="more">{t('chart.low')} <b>{formatPrice(legendBar.low)}</b></span>
 				<span>
 					{t('chart.close')} <b>{formatPrice(legendBar.close)}</b>
 					{#if legendChange !== undefined}
 						<span class={legendChange < 0 ? 'fall' : 'rise'}>{formatChange(legendChange)}</span>
 					{/if}
 				</span>
-				<span>{t('chart.volume')} <b>R$ {formatCompact(legendBar.volume)}</b></span>
+				<span class="more">{t('chart.volume')} <b>R$ {formatCompact(legendBar.volume)}</b></span>
 			</p>
 		{/if}
-		<div class={['levels', { wide: shown.ladder && strikes.length }]} aria-hidden="true">
+		<div class={['bands', { wide: shown.ladder && strikes.length }]} aria-hidden="true">
 			{#each bands as band, i (i)}
 				<div
 					class="band"
@@ -600,10 +607,14 @@
 					style:--c={band.color}
 				></div>
 			{/each}
+		</div>
+		<!-- The table of horizons has the same levels as text. -->
+		<div class="names" aria-hidden="true">
 			{#each labels as label, i (i)}
 				<span class="tick" style:top="{label.y}px" style:--c={label.color}></span>
-				<span class={['label', { heavy: label.heavy }]} style:top="{label.ly}px" style:--c={label.color}>
-					{label.text}<small>{formatPrice(label.value)}</small>
+				<span class="label" style:top="{label.ly}px" style:--c={label.color}>
+					<b>{label.text} {formatPrice(label.value)}</b>
+					{#if label.note}<small>{label.note}</small>{/if}
 				</span>
 			{/each}
 		</div>
@@ -628,15 +639,18 @@
 		{/if}
 	</div>
 	<figcaption>
-		{#if levels.length}<span style:--c="var(--rise)">{t('chart.key.zones')}</span>{/if}
+		{#if levels.length}<span class="zones">{t('chart.key.zones')}</span>{/if}
 		{#if analysis.horizons.some((h) => h.line)}
 			<span style:--c="var(--ink)" style:--s="dotted">{t('chart.key.trend')}</span>
 		{/if}
-		{#if shown.patterns}<span style:--c="var(--rise)">{t('chart.key.patterns')}</span>{/if}
+		{#if shown.patterns}<span class="arrows">{t('chart.key.patterns')}</span>{/if}
 		{#if figure}
 			<span style:--c="var(--accent)">{t('chart.key.figure', { name: figureName(figure.kind) })}</span>
 		{/if}
 		{#if idea}<span style:--c="var(--accent)">{t('chart.key.idea')}</span>{/if}
+		{#if bars?.[0] && bars.length < visibleBars(period, interval)}
+			<span class="plain">{t('chart.since', { day: formatDay(bars[0].date) })}</span>
+		{/if}
 	</figcaption>
 </figure>
 
@@ -645,8 +659,9 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.75rem 2rem;
-		padding: 0.5rem 0 1rem;
+		gap: 0.6rem 1.75rem;
+		padding: 0.75rem 1rem;
+		border-bottom: 1px solid var(--line);
 	}
 	.group {
 		display: flex;
@@ -687,13 +702,11 @@
 		color: var(--on-accent);
 		font-weight: 600;
 	}
-	.seg button:disabled {
-		color: var(--muted);
-		opacity: 0.6;
-		cursor: not-allowed;
-	}
 	.menu {
 		position: relative;
+	}
+	.group.small {
+		display: none;
 	}
 	.menu summary {
 		padding: 0.4rem 0.8rem;
@@ -764,7 +777,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.15rem 1.1rem;
-		max-width: calc(100% - 16rem);
+		max-width: calc(100% - 29rem);
 		margin: 0;
 		padding: 0.25rem 0.6rem;
 		border-radius: var(--radius);
@@ -778,20 +791,20 @@
 		font-weight: 600;
 	}
 	.rise {
-		color: var(--rise);
+		color: var(--rise-text);
 	}
 	.fall {
-		color: var(--fall);
+		color: var(--fall-text);
 	}
-	.levels {
+	.bands {
 		position: absolute;
 		z-index: 3;
-		inset: 0 4.5rem 0 0;
+		inset: 0 calc(9.5rem + 4.5rem) 0 0;
 		overflow: hidden;
 		pointer-events: none;
 	}
-	.levels.wide {
-		right: calc(14rem + 4.5rem);
+	.bands.wide {
+		right: calc(14rem + 9.5rem + 4.5rem);
 	}
 	.band {
 		position: absolute;
@@ -799,32 +812,34 @@
 		right: 0;
 		background: color-mix(in srgb, var(--c) 9%, transparent);
 	}
+	.names {
+		position: relative;
+		flex: 0 0 9.5rem;
+		overflow: hidden;
+		font-size: 0.85rem;
+		line-height: 1.25;
+	}
 	.tick {
 		position: absolute;
 		left: 0;
-		width: 0.6rem;
+		width: 0.5rem;
 		border-top: 2px solid var(--c);
 	}
 	.label {
 		position: absolute;
-		left: 0.6rem;
+		left: 0.75rem;
 		transform: translateY(-50%);
-		padding: 0.15rem 0.55rem;
-		border-radius: 3px;
-		background: var(--c);
-		color: #fff;
-		font-size: 0.85rem;
-		font-weight: 600;
+		padding-left: 0.5rem;
+		border-left: 3px solid var(--c);
 		white-space: nowrap;
-		box-shadow: 0 0 0 2px var(--surface);
 	}
-	.label.heavy {
-		outline: 2px solid var(--ink);
+	.label b {
+		display: block;
+		font-weight: 600;
 	}
 	.label small {
-		margin-left: 0.4rem;
-		font-size: 0.85rem;
-		font-weight: 500;
+		color: var(--muted);
+		font-size: 0.8125rem;
 	}
 	.ladder {
 		position: relative;
@@ -855,7 +870,7 @@
 		left: 0;
 		right: 0;
 		display: grid;
-		grid-template-columns: 3.4rem 1fr 3rem;
+		grid-template-columns: 3.2rem 1fr 4.2rem;
 		align-items: center;
 		gap: 0.35rem;
 		padding: 0 0.5rem;
@@ -903,12 +918,43 @@
 		vertical-align: middle;
 		border-top: 2px var(--s, solid) var(--c);
 	}
+	figcaption .zones::before {
+		height: 0.7rem;
+		border: 0;
+		background: color-mix(in srgb, var(--rise) 25%, transparent);
+	}
+	figcaption .arrows::before {
+		content: '▲';
+		width: auto;
+		border: 0;
+		color: var(--rise-text);
+		font-size: 0.75rem;
+	}
+	figcaption .plain::before {
+		content: none;
+	}
 	@media (max-width: 62rem) {
-		.ladder {
+		.ladder,
+		.names,
+		.legend .more,
+		.group.wide,
+		.toolbar .name {
 			display: none;
 		}
-		.levels.wide {
+		.bands,
+		.bands.wide {
 			right: 4.5rem;
+		}
+		.toolbar {
+			gap: 0.6rem;
+			padding: 0.6rem;
+		}
+		.group.small {
+			display: flex;
+		}
+		.menu .list {
+			right: 0;
+			left: auto;
 		}
 		.legend {
 			max-width: calc(100% - 5rem);

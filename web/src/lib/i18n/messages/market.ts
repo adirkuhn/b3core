@@ -97,12 +97,13 @@ const en = {
 	'check.broke_recent_low.no': 'The close, {close}, has not passed the lows of the 7 sessions before.',
 	'check.broke_recent_low.against': 'no new low yet',
 	'check.bullish_candle_at_support.yes':
-		'The last session formed a bullish pattern within a day’s range of support, {support}.',
-	'check.bullish_candle_at_support.no': 'No bullish pattern formed near support, {support}.',
+		'The last session formed a bullish pattern within a day’s range of the 20-session low, {support}.',
+	'check.bullish_candle_at_support.no': 'No bullish pattern formed near the 20-session low, {support}.',
 	'check.bullish_candle_at_support.against': 'no bullish candle at support',
 	'check.bearish_candle_at_resistance.yes':
-		'The last session formed a bearish pattern within a day’s range of resistance, {resistance}.',
-	'check.bearish_candle_at_resistance.no': 'No bearish pattern formed near resistance, {resistance}.',
+		'The last session formed a bearish pattern within a day’s range of the 20-session high, {resistance}.',
+	'check.bearish_candle_at_resistance.no':
+		'No bearish pattern formed near the 20-session high, {resistance}.',
 	'check.bearish_candle_at_resistance.against': 'no bearish candle at resistance',
 	'check.label.strong_trend': 'Strong trend',
 	'check.label.beyond_sma20': 'Beyond the 20-day average',
@@ -215,11 +216,11 @@ const en = {
 	'decision.above_average.bearish':
 		'{regime}, but the price is above its 20-day average. Enter a bearish idea when it closes under {trigger}.',
 	'decision.near_support':
-		'Sideways and within a day’s range of support, {trigger}. The idea fails below it.',
+		'Sideways and within a day’s range of the 20-session low, {trigger}. The idea fails below it.',
 	'decision.near_resistance':
-		'Sideways and within a day’s range of resistance, {trigger}. The idea fails above it.',
+		'Sideways and within a day’s range of the 20-session high, {trigger}. The idea fails above it.',
 	'decision.mid_range':
-		'In the middle of the range. Wait for support, {support}, or resistance, {resistance}.',
+		'In the middle of the range. Wait for the 20-session low, {support}, or high, {resistance}.',
 	'decision.unconfirmed.bullish':
 		'The price may be turning up, but has not closed above its 20-day average, {trigger}, yet.',
 	'decision.unconfirmed.bearish':
@@ -278,7 +279,6 @@ const en = {
 	'chart.day': 'Day',
 	'chart.week': 'Week',
 	'chart.month': 'Month',
-	'chart.intraday': 'Needs intraday prices, which B3 does not publish for free yet',
 	'chart.period': 'Period',
 	'chart.levels': 'Levels',
 	'chart.all': 'All',
@@ -297,16 +297,15 @@ const en = {
 	'chart.volume': 'Volume',
 	'chart.support': 'Support',
 	'chart.resistance': 'Resistance',
-	'chart.shared': 'Shared',
 	'chart.target': 'Target',
 	'chart.entry': 'Entry',
 	'chart.stop': 'Stop',
 	'chart.trigger': 'Trigger',
 	'chart.trend_line': 'Trend line',
 	'chart.neckline': 'Confirming line',
-	'chart.key.zones': 'Shaded: support and resistance zones; a thicker line is shared by horizons',
-	'chart.key.trend': 'Dotted: trend lines through the last swings',
-	'chart.key.patterns': 'Arrows: candle patterns at swing points',
+	'chart.key.zones': 'Support and resistance zones; a thicker line is shared by horizons',
+	'chart.key.trend': 'Trend lines through the last swings',
+	'chart.key.patterns': 'Candle patterns at swing points',
 	'chart.key.figure': '{name}: its points, the line that confirms it and its target',
 	'chart.key.idea': 'Entry, stop and target of the chosen idea',
 	'chart.loading': 'Loading the bars…',
@@ -474,7 +473,14 @@ const en = {
 	'idea.stop_at': 'stop {price}',
 	'structure.custom': 'Your strategy',
 	'builder.record': 'Save to record in the journal',
-	'builder.saved': 'Saved. Record it in the journal when you execute it:'
+	'builder.saved': 'Saved. Record it in the journal when you execute it:',
+	'page.sentence_above': '{regime}, above support at {support}.',
+	'page.sentence_under': '{regime}, under resistance at {resistance}.',
+	'page.sentence_alone': '{regime}.',
+	'chart.short': 'short',
+	'chart.medium': 'medium',
+	'chart.long': 'long',
+	'chart.since': 'Price history starts on {day}.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -576,13 +582,14 @@ const pt: Record<keyof typeof en, string> = {
 	'check.broke_recent_low.no': 'O fechamento, {close}, não passou das mínimas dos 7 pregões anteriores.',
 	'check.broke_recent_low.against': 'ainda sem nova mínima',
 	'check.bullish_candle_at_support.yes':
-		'O último pregão formou um padrão de alta a menos de uma variação diária do suporte, {support}.',
-	'check.bullish_candle_at_support.no': 'Nenhum padrão de alta se formou perto do suporte, {support}.',
+		'O último pregão formou um padrão de alta a menos de uma variação diária da mínima de 20 pregões, {support}.',
+	'check.bullish_candle_at_support.no':
+		'Nenhum padrão de alta se formou perto da mínima de 20 pregões, {support}.',
 	'check.bullish_candle_at_support.against': 'sem candle de alta no suporte',
 	'check.bearish_candle_at_resistance.yes':
-		'O último pregão formou um padrão de baixa a menos de uma variação diária da resistência, {resistance}.',
+		'O último pregão formou um padrão de baixa a menos de uma variação diária da máxima de 20 pregões, {resistance}.',
 	'check.bearish_candle_at_resistance.no':
-		'Nenhum padrão de baixa se formou perto da resistência, {resistance}.',
+		'Nenhum padrão de baixa se formou perto da máxima de 20 pregões, {resistance}.',
 	'check.bearish_candle_at_resistance.against': 'sem candle de baixa na resistência',
 	'check.label.strong_trend': 'Tendência forte',
 	'check.label.beyond_sma20': 'Além da média de 20 dias',
@@ -698,10 +705,11 @@ const pt: Record<keyof typeof en, string> = {
 	'decision.above_average.bearish':
 		'{regime}, mas o preço está acima da média de 20 dias. Entre numa ideia de baixa quando fechar abaixo de {trigger}.',
 	'decision.near_support':
-		'Lateral e a menos de uma variação diária do suporte, {trigger}. A ideia falha abaixo dele.',
+		'Lateral e a menos de uma variação diária da mínima de 20 pregões, {trigger}. A ideia falha abaixo dela.',
 	'decision.near_resistance':
-		'Lateral e a menos de uma variação diária da resistência, {trigger}. A ideia falha acima dela.',
-	'decision.mid_range': 'No meio da faixa. Aguarde o suporte, {support}, ou a resistência, {resistance}.',
+		'Lateral e a menos de uma variação diária da máxima de 20 pregões, {trigger}. A ideia falha acima dela.',
+	'decision.mid_range':
+		'No meio da faixa. Aguarde a mínima de 20 pregões, {support}, ou a máxima, {resistance}.',
 	'decision.unconfirmed.bullish':
 		'O preço pode estar virando para cima, mas ainda não fechou acima da média de 20 dias, {trigger}.',
 	'decision.unconfirmed.bearish':
@@ -757,7 +765,6 @@ const pt: Record<keyof typeof en, string> = {
 	'chart.day': 'Dia',
 	'chart.week': 'Semana',
 	'chart.month': 'Mês',
-	'chart.intraday': 'Precisa de preços intradiários, que a B3 ainda não publica de graça',
 	'chart.period': 'Período',
 	'chart.levels': 'Níveis',
 	'chart.all': 'Todos',
@@ -776,17 +783,15 @@ const pt: Record<keyof typeof en, string> = {
 	'chart.volume': 'Volume',
 	'chart.support': 'Suporte',
 	'chart.resistance': 'Resistência',
-	'chart.shared': 'Compartilhado',
 	'chart.target': 'Alvo',
 	'chart.entry': 'Entrada',
 	'chart.stop': 'Stop',
 	'chart.trigger': 'Gatilho',
 	'chart.trend_line': 'Linha de tendência',
 	'chart.neckline': 'Linha de confirmação',
-	'chart.key.zones':
-		'Sombreado: zonas de suporte e resistência; linha mais grossa é compartilhada entre horizontes',
-	'chart.key.trend': 'Pontilhado: linhas de tendência pelos últimos topos ou fundos',
-	'chart.key.patterns': 'Setas: padrões de candle em topos e fundos',
+	'chart.key.zones': 'Zonas de suporte e resistência; linha mais grossa é compartilhada entre horizontes',
+	'chart.key.trend': 'Linhas de tendência pelos últimos topos ou fundos',
+	'chart.key.patterns': 'Padrões de candle em topos e fundos',
 	'chart.key.figure': '{name}: seus pontos, a linha que o confirma e o alvo',
 	'chart.key.idea': 'Entrada, stop e alvo da ideia escolhida',
 	'chart.loading': 'Carregando as barras…',
@@ -954,7 +959,14 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.stop_at': 'stop {price}',
 	'structure.custom': 'Sua estratégia',
 	'builder.record': 'Salvar para registrar no diário',
-	'builder.saved': 'Salva. Registre no diário quando executar:'
+	'builder.saved': 'Salva. Registre no diário quando executar:',
+	'page.sentence_above': '{regime}, acima do suporte em {support}.',
+	'page.sentence_under': '{regime}, abaixo da resistência em {resistance}.',
+	'page.sentence_alone': '{regime}.',
+	'chart.short': 'curto',
+	'chart.medium': 'médio',
+	'chart.long': 'longo',
+	'chart.since': 'O histórico de preços começa em {day}.'
 };
 
 export default { en, pt };

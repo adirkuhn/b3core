@@ -3,17 +3,24 @@ import type { Schemas } from '#lib/api/client.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { formatChange, mergeRows, rankMatches, sparkline, strikeInterest, summary } from './workspace.ts';
 
+const zone = (low: number, high: number) => ({ low, high, strength: 1, touches: [] });
+
 const analysis = (chart?: Partial<Schemas['ChartAnalysis']>, rank?: number) =>
 	({
 		sessions: 96,
+		close: 40.69,
+		horizons: [
+			{ horizon: 'short', support: zone(40.41, 40.41), resistance: zone(42.68, 43.23) },
+			{ horizon: 'medium', support: zone(40.41, 40.97), resistance: zone(48, 48) }
+		],
 		chart: chart && { regime: 'downtrend', support: 38.73, resistance: 44.87, ...chart },
 		volatility_rank: rank === undefined ? undefined : { value: rank, sessions: 96 }
-	}) as Schemas['Analysis'];
+	}) as unknown as Schemas['Analysis'];
 
 describe('summary', () => {
 	it('says where the price stands and what options cost', () => {
 		expect(summary(analysis({}, 0.12))).toBe(
-			'Downtrend, between support at 38.73 and resistance at 44.87. Options are cheap: IV Rank 12% of 96 sessions.'
+			'Downtrend, between support at 40.69 and resistance at 42.96. Options are cheap: IV Rank 12% of 96 sessions.'
 		);
 		expect(summary(analysis({ regime: 'range' }, 0.5))).toContain('Moving sideways');
 		expect(summary(analysis({ regime: 'range' }, 0.5))).toContain('fairly priced');
@@ -25,15 +32,21 @@ describe('summary', () => {
 
 	it('leaves out what it does not know', () => {
 		expect(summary(analysis({ regime: 'uptrend' }))).toBe(
-			'Uptrend, between support at 38.73 and resistance at 44.87.'
+			'Uptrend, between support at 40.69 and resistance at 42.96.'
 		);
 		expect(summary(analysis())).toBe('Too few sessions since the last corporate action to read the chart.');
+	});
+
+	it('names only the levels that the chart shows', () => {
+		const low = { ...analysis({}), horizons: [{ horizon: 'short', resistance: zone(43, 43) }] };
+		expect(summary(low as unknown as Schemas['Analysis'])).toBe('Downtrend, under resistance at 43.00.');
+		expect(summary({ ...analysis({}), horizons: [] })).toBe('Downtrend.');
 	});
 
 	it('speaks Portuguese', () => {
 		i18n.set('pt-BR');
 		expect(summary(analysis({}, 0.12))).toBe(
-			'Tendência de baixa, entre o suporte em 38,73 e a resistência em 44,87. Opções baratas: IV Rank 12% de 96 pregões.'
+			'Tendência de baixa, entre o suporte em 40,69 e a resistência em 42,96. Opções baratas: IV Rank 12% de 96 pregões.'
 		);
 		expect(formatChange(-0.004)).toBe('−0,4%');
 		i18n.set('en');
