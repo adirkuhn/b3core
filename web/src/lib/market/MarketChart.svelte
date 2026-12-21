@@ -15,14 +15,26 @@
 	} from 'lightweight-charts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatChange, formatCompact, formatDay, formatPrice, formatShortDay } from '#lib/i18n/format.ts';
 	import {
+		formatChange,
+		formatCompact,
+		formatClock,
+		formatDay,
+		formatPrice,
+		formatShortDay
+	} from '#lib/i18n/format.ts';
+	import {
+		candlesOf,
+		isIntraday,
 		levelsFor,
+		minutes,
+		nearPrices,
 		patternMarks,
 		placeLabels,
 		visibleBars,
 		type HorizonChoice,
 		type Interval,
+		type ShortPeriod,
 		type Level,
 		type Period
 	} from './chart.ts';
@@ -37,7 +49,7 @@
 		stochastic,
 		volumeAverage
 	} from './indicators.ts';
-	import { movingAverage, type Point } from './series.ts';
+	import { barTime, movingAverage, type Point } from './series.ts';
 	import { mergeRows, type PlacedStrike, type StrikeInterest } from './workspace.ts';
 
 	let {
@@ -60,12 +72,12 @@
 	type Pane = 'volume' | 'rsi' | 'macd' | 'stochastic' | 'adx' | 'obv';
 	type Mark = 'patterns' | 'swings' | 'ladder';
 	const overlays: { key: Overlay; label: string; color: string; style?: LineStyle }[] = $derived([
-		{ key: 'ema9', label: t('ind.ema9'), color: '--average-3' },
-		{ key: 'ema21', label: t('ind.ema21'), color: '--average-4' },
-		{ key: 'sma20', label: t('ind.sma20'), color: '--average-1' },
-		{ key: 'sma50', label: t('ind.sma50'), color: '--average-2' },
-		{ key: 'sma200', label: t('ind.sma200'), color: '--ink', style: LineStyle.Dashed },
-		{ key: 'bollinger', label: t('ind.bollinger'), color: '--muted', style: LineStyle.Dotted }
+		{ key: 'ema9', label: t('chart.ema9'), color: '--average-3' },
+		{ key: 'ema21', label: t('chart.ema21'), color: '--average-4' },
+		{ key: 'sma20', label: t('chart.sma20'), color: '--average-1' },
+		{ key: 'sma50', label: t('chart.sma50'), color: '--average-2' },
+		{ key: 'sma200', label: t('chart.sma200'), color: '--ink', style: LineStyle.Dashed },
+		{ key: 'bollinger', label: t('chart.bollinger'), color: '--muted', style: LineStyle.Dotted }
 	]);
 	const panes: { key: Pane; label: string }[] = $derived([
 		{ key: 'volume', label: t('ind.volume') },
@@ -75,6 +87,8 @@
 		{ key: 'adx', label: t('ind.adx') },
 		{ key: 'obv', label: t('ind.obv') }
 	]);
+	// Patterns and swings belong to daily candles, and small screens have no room for the contracts.
+	const usable = (m: Mark) => (m === 'ladder' ? !narrow : !isIntraday(interval));
 	const marks: { key: Mark; label: string }[] = $derived([
 		{ key: 'patterns', label: t('chart.patterns') },
 		{ key: 'swings', label: t('chart.swings') },
@@ -82,7 +96,7 @@
 	]);
 
 	// The default is quiet: one average and the patterns; everything else is a click away.
-	let shown = $state<Record<Overlay | Pane | Mark, boolean>>({
+	const usual: Record<Overlay | Pane | Mark, boolean> = {
 		ema9: false,
 		ema21: false,
 		sma20: true,
@@ -98,16 +112,29 @@
 		patterns: true,
 		swings: false,
 		ladder: true
-	});
-	const count = $derived(Object.entries(shown).filter(([k, on]) => on && k !== 'ladder').length);
+	};
+	let shown = $state({ ...usual });
+	let menuOpen = $state(false);
+	const count = $derived(
+		Object.entries(shown).filter(
+			([k, on]) => on && k !== 'ladder' && !(isIntraday(interval) && marks.some((m) => m.key === k))
+		).length
+	);
 	const openPanes = $derived(panes.filter((p) => shown[p.key]));
 
 	let interval = $state<Interval>('day');
 	let period = $state<Period>('1Y');
+	// Short candles start with a week, so that each stays wide enough to read.
+	let picked = $state<ShortPeriod>();
+	const shortPeriod = $derived(picked ?? (['5m', '15m', '30m'].includes(interval) ? '5D' : '1M'));
 	let horizon = $state<HorizonChoice>('all');
+	const longer = ['day', 'week', 'month'] as const;
+	const intervalName = (value: Interval) =>
+		isIntraday(value) ? `${value.slice(0, -1)} min` : t(`chart.${value}`);
+	const levelChoice = (value: HorizonChoice) => (value === 'all' ? t('chart.all') : horizonName(value));
 	const choices = $derived<HorizonChoice[]>(['all', ...analysis.horizons.map((h) => h.horizon)]);
 
-	// Weeks and months come from the API on demand; days come with the page.
+	// All but the days come from the API on demand; days come with the page.
 	let fetched = $state<Partial<Record<Interval, Schemas['Bar'][]>>>({});
 	let failed = $state(false);
 	const bars = $derived(interval === 'day' ? daily : fetched[interval]);
@@ -138,7 +165,7 @@
 	// Small screens have no room for names beside the chart, only for prices on the axis.
 	let narrow = $state(matchMedia('(max-width: 62rem)').matches);
 	let hovered = $state<string>();
-	const legendBar = $derived(bars?.find((b) => b.date === hovered) ?? bars?.at(-1));
+	const legendBar = $derived(bars?.find((b) => String(barTime(b)) === hovered) ?? bars?.at(-1));
 	const legendIndex = $derived(legendBar && bars ? bars.indexOf(legendBar) : -1);
 	const legendChange = $derived(
 		bars && legendIndex > 0 && legendBar
@@ -209,7 +236,12 @@
 			},
 			grid: { vertLines: { visible: false }, horzLines: { color: color('--line') } },
 			rightPriceScale: { borderVisible: false },
-			timeScale: { borderColor: color('--line'), rightOffset: 4 },
+			timeScale: {
+				borderColor: color('--line'),
+				rightOffset: 4,
+				timeVisible: isIntraday(interval),
+				secondsVisible: false
+			},
 			localization: { locale, priceFormatter: formatPrice },
 			crosshair: { mode: 0 },
 			handleScroll: { mouseWheel: false },
@@ -228,7 +260,7 @@
 			lastValueVisible: !narrow || !levels.some((l) => Math.abs(l.price / close - 1) < 0.005)
 		});
 		candles.setData(
-			data.map((b) => ({ time: b.date as Time, open: b.open, high: b.high, low: b.low, close: b.close }))
+			data.map((b) => ({ time: barTime(b) as Time, open: b.open, high: b.high, low: b.low, close: b.close }))
 		);
 		const addLine = (points: Point[], c: string, pane = 0, style = LineStyle.Solid, title = '') => {
 			const s = chart.addSeries(
@@ -275,7 +307,7 @@
 				);
 				v.setData(
 					data.map((b) => ({
-						time: b.date as Time,
+						time: barTime(b) as Time,
 						value: b.volume,
 						color: color(b.close >= b.open ? '--rise' : '--fall')
 					}))
@@ -376,8 +408,7 @@
 		}
 
 		// Trend lines and the figure belong to the bars of their horizon.
-		const onScale = (h: Schemas['HorizonAnalysis']) =>
-			(h.interval === 'week') === (interval === 'week') && interval !== 'month';
+		const onScale = (h: Schemas['HorizonAnalysis']) => h.interval === interval;
 		const lineOf = (l: Schemas['TrendLine'], c: string, style: LineStyle, width: 1 | 2 | 3 = 2) => {
 			const points = [l.from, l.to].filter((p, i, all) => i === 0 || p.date > (all[0]?.date ?? ''));
 			if (points.length < 2) return;
@@ -433,8 +464,10 @@
 			}
 		}
 
-		// Every level stays in view.
-		const prices = drawn.map((d) => d.value);
+		const n = isIntraday(interval) ? candlesOf(data, shortPeriod) : visibleBars(period, interval);
+		// Every level stays in view, but candles of minutes move too little for the far ones.
+		const all = drawn.map((d) => d.value);
+		const prices = isIntraday(interval) ? nearPrices(all, data.slice(-n)) : all;
 		const provider: AutoscaleInfoProvider = (original) => {
 			const info = original();
 			if (!info?.priceRange || !prices.length) return info;
@@ -475,7 +508,6 @@
 		].toSorted((a, b) => String(a.time).localeCompare(String(b.time)));
 		createSeriesMarkers(candles, markers);
 
-		const n = visibleBars(period, interval);
 		chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - n) - 2, to: data.length + 3 });
 		chart.subscribeCrosshairMove(({ time }) => (hovered = time?.toString()));
 
@@ -523,12 +555,19 @@
 	});
 </script>
 
-{#snippet levelChoice(id: string)}
-	<span class="name" {id}>{t('chart.levels')}</span>
+{#snippet choice<T extends string>(
+	name: string,
+	id: string,
+	values: readonly T[],
+	chosen: string,
+	label: (value: T) => string,
+	pick: (value: T) => void
+)}
+	<span class="name" {id}>{name}</span>
 	<div class="seg" role="group" aria-labelledby={id}>
-		{#each choices as value (value)}
-			<button type="button" aria-pressed={horizon === value} onclick={() => (horizon = value)}>
-				{value === 'all' ? t('chart.all') : horizonName(value)}
+		{#each values as value (value)}
+			<button type="button" aria-pressed={chosen === value} onclick={() => pick(value)}>
+				{label(value)}
 			</button>
 		{/each}
 	</div>
@@ -536,56 +575,105 @@
 
 <figure style:--panes={openPanes.length}>
 	<div class="toolbar">
-		<div class="group">
+		<div class="group candles">
 			<span class="name" id="interval">{t('chart.candles')}</span>
-			<div class="seg" role="group" aria-labelledby="interval">
-				{#each ['day', 'week', 'month'] as const as value (value)}
-					<button type="button" aria-pressed={interval === value} onclick={() => (interval = value)}>
-						{t(`chart.${value}`)}
-					</button>
-				{/each}
-			</div>
+			{#each [minutes, longer] as values, i (i)}
+				<div class="seg" role="group" aria-labelledby="interval">
+					{#each values as value (value)}
+						<button type="button" aria-pressed={interval === value} onclick={() => (interval = value)}>
+							{intervalName(value)}
+						</button>
+					{/each}
+				</div>
+			{/each}
 		</div>
+		<!-- Nine buttons do not fit on a phone. -->
+		<label class="group pick">
+			<span class="name">{t('chart.candles')}</span>
+			<select bind:value={interval}>
+				{#each [...minutes, ...longer] as value (value)}<option {value}>{intervalName(value)}</option>{/each}
+			</select>
+		</label>
 		<div class="group">
-			<span class="name" id="period">{t('chart.period')}</span>
-			<div class="seg" role="group" aria-labelledby="period">
-				{#each ['3M', '6M', '1Y', '2Y'] as const as value (value)}
-					<button type="button" aria-pressed={period === value} onclick={() => (period = value)}>
-						{value}
-					</button>
-				{/each}
-			</div>
+			{#if isIntraday(interval)}
+				{@render choice(
+					t('chart.period'),
+					'period',
+					['1D', '5D', '1M', 'max'] as const,
+					shortPeriod,
+					(v) => t(`chart.${v}`),
+					(v) => (picked = v)
+				)}
+			{:else}
+				{@render choice(
+					t('chart.period'),
+					'period',
+					['3M', '6M', '1Y', '2Y'] as const,
+					period,
+					(v) => t(`chart.${v}`),
+					(v) => (period = v)
+				)}
+			{/if}
 		</div>
-		{#if choices.length > 1}<div class="group wide">{@render levelChoice('horizon')}</div>{/if}
-		<details class="menu">
-			<summary>{t('chart.indicators', { n: count })}</summary>
-			<div class="list">
-				{#if choices.length > 1}<div class="group small">{@render levelChoice('horizon-small')}</div>{/if}
-				<p>{t('chart.on_price')}</p>
+		{#if choices.length > 1}
+			<div class="group">
+				{@render choice(t('chart.levels'), 'horizon', choices, horizon, levelChoice, (v) => (horizon = v))}
+			</div>
+		{/if}
+		<button
+			type="button"
+			class="open"
+			aria-expanded={menuOpen}
+			aria-controls="indicators"
+			onclick={() => (menuOpen = !menuOpen)}
+		>
+			{t('chart.indicators', { n: count })}
+			<span aria-hidden="true">{menuOpen ? '▴' : '▾'}</span>
+		</button>
+	</div>
+	{#if menuOpen}
+		<!-- Over the chart, not on it, so that every change shows at once. -->
+		<div class="menu" id="indicators">
+			<fieldset class="two">
+				<legend>{t('chart.on_price')}</legend>
 				{#each overlays as o (o.key)}
 					<label>
-						<input type="checkbox" bind:checked={shown[o.key]} /><i style:--key="var({o.color})"></i>{o.label}
+						<input type="checkbox" bind:checked={shown[o.key]} />
+						<i style:--key="var({o.color})"></i>{o.label}
 					</label>
 				{/each}
-				<p>{t('chart.in_panes')}</p>
+			</fieldset>
+			<fieldset class="two">
+				<legend>{t('chart.in_panes')}</legend>
 				{#each panes as p (p.key)}
 					<label><input type="checkbox" bind:checked={shown[p.key]} />{p.label}</label>
 				{/each}
-				<p>{t('chart.marks')}</p>
-				{#each marks as m (m.key)}
-					<label><input type="checkbox" bind:checked={shown[m.key]} />{m.label}</label>
-				{/each}
-			</div>
-		</details>
-	</div>
+			</fieldset>
+			{#if marks.some((m) => usable(m.key))}
+				<fieldset>
+					<legend>{t('chart.marks')}</legend>
+					{#each marks as m (m.key)}
+						{#if usable(m.key)}
+							<label><input type="checkbox" bind:checked={shown[m.key]} />{m.label}</label>
+						{/if}
+					{/each}
+				</fieldset>
+			{/if}
+			<button type="button" class="reset" onclick={() => (shown = { ...usual })}>{t('chart.reset')}</button>
+		</div>
+	{/if}
 	<div class="box">
 		<div class="chart" bind:this={box} role="img" aria-label={t('chart.label', { ticker })}></div>
 		{#if !bars}
-			<p class="loading">{failed ? '—' : t('chart.loading')}</p>
+			<p class="loading">{failed ? t('chart.failed') : t('chart.loading')}</p>
+		{:else if !bars.length}
+			<p class="loading">{t('chart.no_candles')}</p>
 		{/if}
 		{#if legendBar}
 			<p class="legend" aria-hidden="true">
-				<span><b>{formatDay(legendBar.date)}</b></span>
+				<span>
+					<b>{formatDay(legendBar.date)}{legendBar.time ? `, ${formatClock(legendBar.time)}` : ''}</b>
+				</span>
 				<span class="more">{t('chart.open')} <b>{formatPrice(legendBar.open)}</b></span>
 				<span class="more">{t('chart.high')} <b>{formatPrice(legendBar.high)}</b></span>
 				<span class="more">{t('chart.low')} <b>{formatPrice(legendBar.low)}</b></span>
@@ -640,15 +728,25 @@
 	</div>
 	<figcaption>
 		{#if levels.length}<span class="zones">{t('chart.key.zones')}</span>{/if}
-		{#if analysis.horizons.some((h) => h.line)}
+		{#if analysis.horizons.some((h) => h.line && h.interval === interval)}
 			<span style:--c="var(--ink)" style:--s="dotted">{t('chart.key.trend')}</span>
 		{/if}
-		{#if shown.patterns}<span class="arrows">{t('chart.key.patterns')}</span>{/if}
+		{#if shown.patterns && !isIntraday(interval)}<span class="arrows">{t('chart.key.patterns')}</span>{/if}
 		{#if figure}
 			<span style:--c="var(--accent)">{t('chart.key.figure', { name: figureName(figure.kind) })}</span>
 		{/if}
 		{#if idea}<span style:--c="var(--accent)">{t('chart.key.idea')}</span>{/if}
-		{#if bars?.[0] && bars.length < visibleBars(period, interval)}
+		{#if isIntraday(interval)}
+			<span class="plain">{t('chart.daily_basis')}</span>
+			{#if bars?.length}
+				<span class="plain">
+					{t('chart.minutes_span', {
+						from: formatDay(bars[0]?.date ?? ''),
+						to: formatDay(bars.at(-1)?.date ?? '')
+					})}
+				</span>
+			{/if}
+		{:else if bars?.[0] && bars.length < visibleBars(period, interval)}
 			<span class="plain">{t('chart.since', { day: formatDay(bars[0].date) })}</span>
 		{/if}
 	</figcaption>
@@ -702,50 +800,57 @@
 		color: var(--on-accent);
 		font-weight: 600;
 	}
-	.menu {
-		position: relative;
+	.open {
+		gap: 0.5rem;
+		margin-left: auto;
 	}
-	.group.small {
+	.open[aria-expanded='true'] {
+		background: var(--good-tint);
+	}
+	.pick {
 		display: none;
 	}
-	.menu summary {
-		padding: 0.4rem 0.8rem;
-		border: 1px solid var(--line);
-		border-radius: var(--radius);
-		background: var(--surface);
-		cursor: pointer;
-	}
-	.menu .list {
-		position: absolute;
-		z-index: 10;
-		top: calc(100% + 0.4rem);
-		left: 0;
+	.menu {
 		display: grid;
-		gap: 0.35rem;
-		min-width: 17rem;
-		padding: 0.75rem 1rem;
-		background: var(--surface);
-		border: 1px solid var(--line);
-		border-radius: 6px;
-		box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.15);
+		grid-template-columns: 5fr 6fr 3fr auto;
+		align-items: start;
+		gap: 1rem 2.5rem;
+		padding: 1rem 1.25rem 1.25rem;
+		border-bottom: 1px solid var(--line);
 	}
-	.list p {
-		margin: 0.4rem 0 0;
+	.menu fieldset {
+		display: grid;
+		align-content: start;
+		gap: 0 1.5rem;
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+	.menu .two {
+		grid-template-columns: 1fr 1fr;
+	}
+	.menu legend {
+		padding: 0 0 0.35rem;
 		color: var(--muted);
-		font-size: 0.85rem;
+		font-size: 0.9rem;
 	}
-	.list label {
+	.menu label {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.6rem;
+		min-height: 2.25rem;
 		cursor: pointer;
 	}
-	.list i {
-		display: inline-block;
+	.menu i {
+		flex: none;
 		width: 1rem;
 		height: 3px;
 		border-radius: 2px;
 		background: var(--key);
+	}
+	.reset {
+		align-self: end;
 	}
 	figure {
 		margin: 0;
@@ -937,8 +1042,8 @@
 		.ladder,
 		.names,
 		.legend .more,
-		.group.wide,
-		.toolbar .name {
+		.toolbar .name,
+		.group.candles {
 			display: none;
 		}
 		.bands,
@@ -949,15 +1054,24 @@
 			gap: 0.6rem;
 			padding: 0.6rem;
 		}
-		.group.small {
+		.pick {
 			display: flex;
+		}
+		.pick select {
+			width: auto;
 		}
 		.toolbar .seg button {
 			padding-inline: 0.6rem;
 		}
-		.menu .list {
-			right: 0;
-			left: auto;
+		.menu {
+			grid-template-columns: 1fr;
+			padding: 0.75rem;
+		}
+		.menu .two {
+			column-gap: 0.75rem;
+		}
+		.reset {
+			justify-self: start;
 		}
 		.legend {
 			max-width: calc(100% - 5rem);

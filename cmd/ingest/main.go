@@ -67,6 +67,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.History:       work(market.NewImportHistory(rates, runs, store)),
 		domain.B3Premiums:    work(market.NewImportOptionReferences(marketdata.PremiumFile, exchange, store)),
 		domain.B3PriceReport: work(market.NewImportOptionReferences(marketdata.PriceReport, exchange, store)),
+		domain.Intraday:      work(market.NewImportIntraday(exchange, store)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
 			settings, recorder, now)),
 	})

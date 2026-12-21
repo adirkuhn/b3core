@@ -3,7 +3,14 @@ import { candleName } from './explain.ts';
 
 export type HorizonChoice = Schemas['Horizon'] | 'all';
 export type Period = '3M' | '6M' | '1Y' | '2Y';
-export type Interval = 'day' | 'week' | 'month';
+export type Minutes = '5m' | '15m' | '30m' | '60m' | '120m' | '240m';
+export type LongInterval = 'day' | 'week' | 'month';
+export type Interval = LongInterval | Minutes;
+export type ShortPeriod = '1D' | '5D' | '1M' | 'max';
+
+export const minutes: Minutes[] = ['5m', '15m', '30m', '60m', '120m', '240m'];
+export const isIntraday = (interval: Interval): interval is Minutes =>
+	(minutes as Interval[]).includes(interval);
 
 export type Level = {
 	low: number;
@@ -108,11 +115,27 @@ export function placeLabels<T extends { y: number }>(
 }
 
 const sessions: Record<Period, number> = { '3M': 63, '6M': 126, '1Y': 252, '2Y': 504 };
-const perBar: Record<Interval, number> = { day: 1, week: 5, month: 21 };
+const perBar: Record<LongInterval, number> = { day: 1, week: 5, month: 21 };
 
 /** How many bars of an interval cover a period. */
-export const visibleBars = (period: Period, interval: Interval) =>
+export const visibleBars = (period: Period, interval: LongInterval) =>
 	Math.ceil(sessions[period] / perBar[interval]);
+
+const shortSessions: Record<ShortPeriod, number> = { '1D': 1, '5D': 5, '1M': 21, max: Infinity };
+
+/** How many candles of minutes the last sessions of a period have. */
+export function candlesOf(bars: Schemas['Bar'][], period: ShortPeriod): number {
+	const days = [...new Set(bars.map((b) => b.date))].slice(-shortSessions[period]);
+	return bars.filter((b) => b.date >= (days[0] ?? '')).length;
+}
+
+/** The prices within half a height of the bars; further ones would flatten candles of minutes. */
+export function nearPrices(prices: number[], bars: Schemas['Bar'][]): number[] {
+	const low = Math.min(...bars.map((b) => b.low));
+	const high = Math.max(...bars.map((b) => b.high));
+	const room = (high - low) / 2;
+	return prices.filter((p) => p >= low - room && p <= high + room);
+}
 
 const bullish = new Set<Schemas['Candle']>([
 	'hammer',

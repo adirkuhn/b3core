@@ -1,5 +1,5 @@
 import type { Schemas } from '#lib/api/client.ts';
-import { movingAverage, type Point } from './series.ts';
+import { barTime, movingAverage, type Point } from './series.ts';
 
 // The page draws the series; the server reads their last values with the same
 // definitions (domain/chart/indicators.go). Both test the same reference values.
@@ -26,7 +26,7 @@ function emaOf(values: number[], n: number): number[] {
 function dated(bars: Bar[], values: number[]): Point[] {
 	return bars
 		.slice(bars.length - values.length)
-		.map((bar, i) => ({ time: bar.date, value: values[i] ?? NaN }));
+		.map((bar, i) => ({ time: barTime(bar), value: values[i] ?? NaN }));
 }
 
 /** Each session with the one before it, from the second session on. */
@@ -76,7 +76,7 @@ export function relativeStrength(bars: Bar[]): Point[] {
 			loss = smooth(loss, down);
 		}
 		if (i >= period) {
-			out.push({ time: bar.date, value: gain + loss === 0 ? 50 : (100 * gain) / (gain + loss) });
+			out.push({ time: barTime(bar), value: gain + loss === 0 ? 50 : (100 * gain) / (gain + loss) });
 		}
 	}
 	return out;
@@ -149,12 +149,12 @@ export function directional(bars: Bar[]) {
 		const dx = plus + minus > 0 ? (100 * Math.abs(plus - minus)) / (plus + minus) : 0;
 		if (i < period) continue;
 		strength = i < 2 * period ? strength + dx / period : smooth(strength, dx);
-		atr.push({ time: b.date, value: tr });
+		atr.push({ time: barTime(b), value: tr });
 		if (tr > 0) {
-			plusDI.push({ time: b.date, value: (100 * plus) / tr });
-			minusDI.push({ time: b.date, value: (100 * minus) / tr });
+			plusDI.push({ time: barTime(b), value: (100 * plus) / tr });
+			minusDI.push({ time: barTime(b), value: (100 * minus) / tr });
 		}
-		if (i >= 2 * period - 1) adx.push({ time: b.date, value: strength });
+		if (i >= 2 * period - 1) adx.push({ time: barTime(b), value: strength });
 	}
 	return { atr, plus: plusDI, minus: minusDI, adx };
 }
@@ -166,7 +166,7 @@ export function onBalanceVolume(bars: Bar[]): Point[] {
 	return bars.map((b) => {
 		if (previous) total += Math.sign(b.close - previous.close) * b.volume;
 		previous = b;
-		return { time: b.date, value: total };
+		return { time: barTime(b), value: total };
 	});
 }
 
@@ -176,7 +176,7 @@ export function volumeAverage(bars: Bar[], n = 20): Point[] {
 	let sum = 0;
 	bars.forEach((bar, i) => {
 		sum += bar.volume - (bars[i - n]?.volume ?? 0);
-		if (i >= n - 1) points.push({ time: bar.date, value: sum / n });
+		if (i >= n - 1) points.push({ time: barTime(bar), value: sum / n });
 	});
 	return points;
 }

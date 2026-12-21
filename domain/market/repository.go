@@ -21,6 +21,11 @@ type Writer interface {
 	// returns how many it matched. Options that were not traded get a row
 	// without trades. The session counts as imported for the file.
 	SaveReferences(ctx context.Context, file ReferenceFile, date time.Time, refs []OptionReference, versions int) (int, error)
+	// AssetsOn returns the bars of all assets in a session.
+	AssetsOn(ctx context.Context, date time.Time) ([]AssetBar, error)
+	// SaveIntraday stores the candles of a session. The session counts as
+	// imported only when it is complete.
+	SaveIntraday(ctx context.Context, date time.Time, days []IntradayDay, complete bool) error
 	// FileSessionsSince returns the sessions of a file imported from a date on.
 	FileSessionsSince(ctx context.Context, file ReferenceFile, from time.Time) ([]time.Time, error)
 }
@@ -63,6 +68,8 @@ type Reader interface {
 	Quote(ctx context.Context, ticker string) (*DelayedQuote, error)
 	// Bars returns the last bars up to a date, oldest first.
 	Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]AssetBar, error)
+	// IntradayBars returns the candles of the last sessions up to a date, oldest first.
+	IntradayBars(ctx context.Context, ticker string, to time.Time, sessions int) ([]IntradayBar, error)
 	// Expiries returns the expiries traded in the last session of the asset.
 	Expiries(ctx context.Context, ticker string) ([]time.Time, error)
 	// Chain returns the options of one expiry in the last session of the

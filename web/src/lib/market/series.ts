@@ -1,6 +1,14 @@
 import type { Schemas } from '#lib/api/client.ts';
 
-export type Point = { time: string; value: number };
+export type BarTime = string | number;
+export type Point = { time: BarTime; value: number };
+
+/**
+ * Where a bar stands on the chart: its day, or its time in São Paulo. The
+ * chart shows moments in UTC, so the local time is given as if it were UTC.
+ */
+export const barTime = (bar: Schemas['Bar']): BarTime =>
+	bar.time ? Date.parse(`${bar.time.slice(0, 19)}Z`) / 1000 : bar.date;
 
 /** The moving average of the closing prices, from the first full window on. */
 export function movingAverage(bars: Schemas['Bar'][], length: number): Point[] {
@@ -8,7 +16,7 @@ export function movingAverage(bars: Schemas['Bar'][], length: number): Point[] {
 	let sum = 0;
 	bars.forEach((bar, i) => {
 		sum += bar.close - (bars[i - length]?.close ?? 0);
-		if (i >= length - 1) points.push({ time: bar.date, value: sum / length });
+		if (i >= length - 1) points.push({ time: barTime(bar), value: sum / length });
 	});
 	return points;
 }

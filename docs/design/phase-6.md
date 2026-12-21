@@ -16,7 +16,7 @@ Import every file that B3 publishes per session, on schedule, with its meaning d
 | Rates | TS | Typed table | Risk-free rate per expiry instead of one Selic rate |
 | Indices | IR | Typed table | Ibovespa and market breadth |
 | Dividends | Website, per company | Typed table | Adjusted charts |
-| Minute prices | Website, per chosen asset | Typed table | Intraday chart. Only the latest session exists, so history starts with the first import |
+| Intraday prices | Trades of `arquivos.b3.com.br` | Typed table | Candles of 5 to 240 minutes. Only about 20 sessions stay online, so history starts with the first import |
 | Reference | II, ID, PU, RF, CT, CV, MM | Records | API |
 | Fees | TX, VA, UN, DI | Records | Costs in the journal, later |
 | Risk | MT, LD, LA, FP, FR, AI, PG, MP, MO, CN | Records, last 5 sessions | API |
@@ -26,7 +26,7 @@ Import every file that B3 publishes per session, on schedule, with its meaning d
 - **Risk scenarios and MatrizRisco.** One session is 27 GB to download, and the surface file alone is 24 GB. This machine has about 11 GB free.
 - **SPRE, SPRD and SecurityList.** They repeat PR and IN. Ticks and order sizes of SecurityList can follow when something needs them.
 - **Files that B3 stopped.** BE, PT, IC, IV, IS, RV, HF, LB and GL stay in the reference only.
-- **`arquivos.b3.com.br`**, which needs a captcha.
+- **The other files of `arquivos.b3.com.br`**, which need a captcha. The trades do not.
 
 ## Decisions
 
@@ -141,6 +141,6 @@ PE and PR are built, before the catalogue, because the redesign needs their data
 1. ~~PE and PR. The chain shows open interest and the volatility of B3.~~ Done.
 2. Catalogue, generated reference and parsers for records, measured storage.
 3. IN, TS and IR.
-4. Dividends and minute prices.
+4. Dividends. ~~Intraday prices.~~ Done: candles of five minutes from the trades, job `intraday_prices`. Decisions, levels and ideas stay on daily prices.
 5. Remaining files as records, with their API and admin page.
 6. Comparison of the backtest, then the switch to the volatility of B3.

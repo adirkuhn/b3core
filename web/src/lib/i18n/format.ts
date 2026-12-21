@@ -43,4 +43,6 @@ export function formatChange(n: number): string {
 /** Days have no time zone, so they must not shift with the one of the reader. */
 export const formatDay = (text: string) => day().format(new Date(`${text}T00:00:00Z`));
 export const formatShortDay = (text: string) => shortDay().format(new Date(`${text}T00:00:00Z`));
+/** The time in a moment as it was written, such as 10:05. */
+export const formatClock = (at: string) => at.slice(11, 16);
 export const formatMoment = (at: string) => moment().format(new Date(at));

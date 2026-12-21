@@ -29,16 +29,18 @@ const (
 var tickerPattern = regexp.MustCompile(`^[A-Z0-9]{5,12}$`)
 
 type barView struct {
-	Date       string   `json:"date"`
-	Open       float64  `json:"open"`
-	High       float64  `json:"high"`
-	Low        float64  `json:"low"`
-	Close      float64  `json:"close"`
-	Average    float64  `json:"average"`
-	Trades     int      `json:"trades"`
-	Quantity   int64    `json:"quantity"`
-	Volume     float64  `json:"volume"`
-	Volatility *float64 `json:"volatility,omitempty"`
+	Date string `json:"date"`
+	// Time is the start of an intraday candle.
+	Time       *time.Time `json:"time,omitempty"`
+	Open       float64    `json:"open"`
+	High       float64    `json:"high"`
+	Low        float64    `json:"low"`
+	Close      float64    `json:"close"`
+	Average    float64    `json:"average"`
+	Trades     int        `json:"trades"`
+	Quantity   int64      `json:"quantity"`
+	Volume     float64    `json:"volume"`
+	Volatility *float64   `json:"volatility,omitempty"`
 }
 
 type assetView struct {
@@ -496,6 +498,18 @@ func (d API) getAsset(c *gin.Context) {
 	c.JSON(http.StatusOK, view)
 }
 
+// intradayMinutes are the intervals shorter than a day.
+var intradayMinutes = map[string]int{"5m": 5, "15m": 15, "30m": 30, "60m": 60, "120m": 120, "240m": 240}
+
+func viewIntraday(b market.IntradayBar) barView {
+	view := barView{Date: b.Start.Format(time.DateOnly), Time: &b.Start, Open: b.Open, High: b.High, Low: b.Low, Close: b.Close,
+		Trades: b.Trades, Quantity: b.Quantity, Volume: b.Volume}
+	if b.Quantity > 0 {
+		view.Average = b.Volume / float64(b.Quantity)
+	}
+	return view
+}
+
 func (d API) listBars(c *gin.Context) {
 	ticker, ok := pathTicker(c)
 	if !ok {
@@ -507,6 +521,15 @@ func (d API) listBars(c *gin.Context) {
 	}
 	limit, ok := queryInt(c, "limit", defaultBars, maxBars)
 	if !ok {
+		return
+	}
+	if minutes, ok := intradayMinutes[c.Query("interval")]; ok {
+		found, err := d.Market.Intraday(c.Request.Context(), ticker, to, limit, minutes)
+		if err != nil {
+			d.fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list[barView]{Items: mapped(found, viewIntraday)})
 		return
 	}
 	interval := chart.Interval(c.DefaultQuery("interval", string(chart.Daily)))

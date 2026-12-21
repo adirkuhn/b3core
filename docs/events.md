@@ -176,6 +176,19 @@ Delayed quotes were stored.
 |---|---|---|
 | `count` | integer | Number of assets with a new price |
 
+## `market.intraday_bars.imported`
+
+The candles of five minutes of a session were stored.
+
+- Subject: `b3lab.events.market.intraday_bars.imported`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `date` | string | The session, as YYYY-MM-DD |
+| `assets` | integer | Number of assets whose candles were stored |
+| `skipped` | integer | Number of traded assets left out, because their trades do not add up to the daily bar |
+
 ## `market.rates.imported`
 
 Risk-free rates were stored.

@@ -27,6 +27,7 @@ var (
 )
 
 type fakeMarket struct {
+	minutes  int
 	err      error
 	filter   market.AssetFilter
 	to       time.Time
@@ -128,12 +129,17 @@ func (f fakeRequestRun) Execute(_ context.Context, in appjobs.RequestRunInput) (
 	return uuid.New(), f.err
 }
 
+func (f *fakeMarket) Intraday(_ context.Context, _ string, to time.Time, sessions, minutes int) ([]market.IntradayBar, error) {
+	f.to, f.limit, f.minutes = to, sessions, minutes
+	return []market.IntradayBar{{Start: calendar.At(friday, 605), Open: 10, High: 12, Low: 9, Close: 11, Trades: 5, Quantity: 100, Volume: 1050}}, f.err
+}
+
 func TestMarketResponsesMatchTheContract(t *testing.T) {
 	v, errs := validator.NewValidator(contract(t))
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	for _, path := range []string{"/assets", "/assets?sort=turnover", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/bars?interval=month", "/assets/ABCD3/analysis", "/assets/ABCD3/options",
+	for _, path := range []string{"/assets", "/assets?sort=turnover", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/bars?interval=month", "/assets/ABCD3/bars?interval=5m", "/assets/ABCD3/analysis", "/assets/ABCD3/options",
 		"/options/ABCDA110?expiry=2027-01-15", "/calendar/2026-12-18"} {
 		for name, tt := range map[string]struct {
 			err    error
@@ -173,7 +179,7 @@ func TestMarketResponsesMatchTheContract(t *testing.T) {
 func TestMarketParameters(t *testing.T) {
 	for _, path := range []string{"/assets?limit=101", "/assets?kind=x", "/assets?cursor=abc",
 		"/assets?sort=nope", "/assets?sort=turnover&cursor=ABCD3", "/assets?sort=gain&cursor=turnover:5", "/assets?cursor=turnover:5",
-		"/assets?sort=loss&cursor=loss:-1", "/assets?sort=loss&cursor=loss:9999999", "/assets?search=" + strings.Repeat("x", 51), "/assets/petr4", "/assets/ABCD3/bars?limit=1301", "/assets/ABCD3/bars?interval=hour",
+		"/assets?sort=loss&cursor=loss:-1", "/assets?sort=loss&cursor=loss:9999999", "/assets?search=" + strings.Repeat("x", 51), "/assets/petr4", "/assets/ABCD3/bars?limit=1301", "/assets/ABCD3/bars?interval=hour", "/assets/ABCD3/bars?interval=7m",
 		"/assets/ABCD3/bars?to=x", "/assets/ABCD3/analysis?to=2026-13-01", "/assets/ABCD3/options?expiry=x", "/options/ABCDA110", "/options/a%27b?expiry=2027-01-15",
 		"/calendar/x", "/calendar/0001-01-01"} {
 		w := httptest.NewRecorder()
@@ -206,6 +212,11 @@ func TestMarketParameters(t *testing.T) {
 	get("/assets/ABCD3/bars?interval=week")
 	if f.market.interval != chart.Weekly {
 		t.Errorf("interval = %q", f.market.interval)
+	}
+	body = get("/assets/ABCD3/bars?to=2026-12-18&interval=120m&limit=7")
+	if f.market.minutes != 120 || f.market.limit != 7 || !f.market.to.Equal(friday) ||
+		!strings.Contains(body, `{"date":"2026-12-18","time":"2026-12-18T10:05:00-03:00","open":10,"high":12,"low":9,"close":11,"average":10.5,`) {
+		t.Errorf("minutes = %d, limit = %d, body = %s", f.market.minutes, f.market.limit, body)
 	}
 	body = get("/assets/ABCD3/analysis")
 	for _, want := range []string{`"indicators":{"rsi":60,"macd":0.4},"readings":{"sma20":"above","rsi":"bullish","macd":"crossed_up"},"candle":"morning_star"`,

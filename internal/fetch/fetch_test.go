@@ -1,6 +1,7 @@
 package fetch_test
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -40,5 +41,17 @@ func TestGet(t *testing.T) {
 		if _, err := client.Get(t.Context(), server.URL+path); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %s", path, err, want)
 		}
+	}
+}
+
+func TestSaveLimitsTheSize(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("12345")) }))
+	defer server.Close()
+	var out bytes.Buffer
+	if size, err := fetch.New(time.Second, 5).Save(t.Context(), server.URL, &out); err != nil || size != 5 || out.String() != "12345" {
+		t.Errorf("Save() = %d, %v, %q", size, err, out.String())
+	}
+	if _, err := fetch.New(time.Second, 4).Save(t.Context(), server.URL, &out); !errors.Is(err, fetch.ErrTooLarge) {
+		t.Errorf("error = %v", err)
 	}
 }

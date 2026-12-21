@@ -340,4 +340,11 @@ These answers feed pages of B3. They are not documented and can change without n
 | Index composition | `sistemaswebb3-listados.b3.com.br/indexProxy/indexCall/GetPortfolioDay/<base64 JSON>` | 76 shares of the Ibovespa, with weights |
 | Company events | `.../CompanyCall/GetListedSupplementCompany/<base64 JSON>` | Timed out twice |
 
-`arquivos.b3.com.br` needs a captcha and is not used.
+### Trades (NEGOCIOSAVISTA)
+
+`https://arquivos.b3.com.br/rapinegocios/tickercsv/<yyyy-mm-dd>` answers a ZIP with one text file of all trades of a session, 75 to 160 MB packed and up to about 1.2 GB unpacked. It needs no captcha, unlike the other pages of that host, which are not used. Only about the last 20 sessions stay online. A day without a file answers with an empty body. Imported by the job `intraday_prices` as candles of five minutes.
+
+Columns, separated by `;`: `DataReferencia` (session), `CodigoInstrumento` (ticker), `AcaoAtualizacao` (0 new, 2 cancelled), `PrecoNegocio` (three decimals, with a comma), `QuantidadeNegociada`, `HoraFechamento` (`HHMMSSmmm`, São Paulo), `CodigoIdentificadorNegocio` (counts up per ticker), `TipoSessaoPregao` (1 regular, 6 after the close), `DataNegocio` (day of the trade), and the codes of both brokers.
+
+- Some files also hold rows of the session before, with its date in `DataNegocio` and times around 01:50. They are ignored.
+- **B3 publishes some files with holes.** On 2026-12-21 the file of 16 December had almost no trades before 17:00, that of 17 December lacked about 11:30 to 12:15, and that of 18 December most trades before noon. The candles of an asset are stored only when open, high, low, close and quantity equal the daily bar. A session with fewer than 95% of its assets is tried again every day while it is online.

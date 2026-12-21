@@ -16,6 +16,12 @@ func Local(t time.Time) time.Time { return t.In(saoPaulo) }
 // Today returns the day in São Paulo at a moment.
 func Today(now time.Time) time.Time { return Date(Local(now).Date()) }
 
+// At returns the moment of a day that is some minutes after midnight in São Paulo.
+func At(day time.Time, minute int) time.Time {
+	year, month, date := day.Date()
+	return time.Date(year, month, date, 0, minute, 0, 0, saoPaulo)
+}
+
 // Date returns the given day.
 func Date(year int, month time.Month, day int) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
@@ -79,6 +85,14 @@ func NextSession(d time.Time) time.Time {
 // PreviousSession returns the last trading day before the given one.
 func PreviousSession(d time.Time) time.Time {
 	for d = d.AddDate(0, 0, -1); !IsSession(d); d = d.AddDate(0, 0, -1) {
+	}
+	return d
+}
+
+// SessionsBefore returns the trading day that is n sessions before the given day.
+func SessionsBefore(d time.Time, n int) time.Time {
+	for range n {
+		d = PreviousSession(d)
 	}
 	return d
 }

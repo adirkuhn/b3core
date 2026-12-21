@@ -54,6 +54,10 @@ type world struct {
 	references      []market.OptionReference
 	savedReferences []market.OptionReference
 	fileSessions    map[market.ReferenceFile][]time.Time
+
+	intraday      []market.IntradayDay
+	savedIntraday []market.IntradayDay
+	complete      bool
 }
 
 func (w *world) WithTenant(ctx context.Context, id uuid.UUID, fn func(context.Context) error) error {
@@ -124,6 +128,20 @@ func (w *world) SaveReferences(_ context.Context, file market.ReferenceFile, _ t
 }
 func (w *world) FileSessionsSince(_ context.Context, file market.ReferenceFile, _ time.Time) ([]time.Time, error) {
 	return w.fileSessions[file], nil
+}
+
+func (w *world) AssetsOn(context.Context, time.Time) ([]market.AssetBar, error) {
+	return w.day.Assets, nil
+}
+func (w *world) Intraday(context.Context, time.Time, []string) ([]market.IntradayDay, error) {
+	return w.intraday, w.noTx()
+}
+func (w *world) SaveIntraday(_ context.Context, _ time.Time, days []market.IntradayDay, complete bool) error {
+	if !w.inTx {
+		return errors.New("candles must be saved in a transaction")
+	}
+	w.savedIntraday, w.complete = days, complete
+	return nil
 }
 
 func (w *world) store() app.Store { return app.Store{Transactor: w, Writer: w, Recorder: w, Clock: w} }
@@ -218,7 +236,7 @@ func TestImportHistoryWithNothingMissingDownloadsNothing(t *testing.T) {
 		}
 	}
 	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}, sessions: all,
-		fileSessions: map[market.ReferenceFile][]time.Time{market.PremiumFile: all, market.PriceReport: all}}
+		fileSessions: map[market.ReferenceFile][]time.Time{market.PremiumFile: all, market.PriceReport: all, market.TradeFile: all}}
 	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(),
 		app.ImportInput{Date: all[0], Origin: origin})
 	if err != nil || n != 0 || len(w.periods) != 0 || len(w.planned) != 0 || len(w.events) != 0 {
@@ -232,7 +250,7 @@ func complete() map[market.ReferenceFile][]time.Time {
 	for d := calendar.Date(2026, 12, 1); d.Before(calendar.Date(2027, 1, 1)); d = d.AddDate(0, 0, 1) {
 		all = append(all, d)
 	}
-	return map[market.ReferenceFile][]time.Time{market.PremiumFile: all, market.PriceReport: all}
+	return map[market.ReferenceFile][]time.Time{market.PremiumFile: all, market.PriceReport: all, market.TradeFile: all}
 }
 
 func TestImportOptionReferences(t *testing.T) {
@@ -255,7 +273,7 @@ func TestImportHistoryPlansMissingFiles(t *testing.T) {
 	monday := calendar.Date(2026, 12, 14)
 	all := []time.Time{monday, calendar.Date(2026, 12, 15), calendar.Date(2026, 12, 16), calendar.Date(2026, 12, 17), friday, calendar.Date(2026, 12, 21)}
 	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}, sessions: all,
-		fileSessions: map[market.ReferenceFile][]time.Time{market.PremiumFile: all[1:], market.PriceReport: all}}
+		fileSessions: map[market.ReferenceFile][]time.Time{market.PremiumFile: all[1:], market.PriceReport: all, market.TradeFile: all}}
 	if _, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(),
 		app.ImportInput{Date: monday, Origin: origin}); err != nil {
 		t.Fatal(err)

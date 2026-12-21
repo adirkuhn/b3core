@@ -28,7 +28,7 @@ func NewImportHistory(rates *ImportRates, runs jobs.Repository, store Store) *Im
 var historyFiles = []struct {
 	job  jobs.Name
 	file market.ReferenceFile
-}{{jobs.B3Premiums, market.PremiumFile}, {jobs.B3PriceReport, market.PriceReport}}
+}{{jobs.B3Premiums, market.PremiumFile}, {jobs.B3PriceReport, market.PriceReport}, {jobs.Intraday, market.TradeFile}}
 
 // Execute returns the number of planned runs. Today is left to the daily
 // imports. The schedule calls it every session, so with nothing missing it
@@ -48,7 +48,11 @@ func (uc *ImportHistory) Execute(ctx context.Context, input ImportInput) (int, e
 			if err != nil {
 				return err
 			}
-			missing[f.job] = missingSessions(input.Date, today, sessions)
+			from := input.Date
+			if first := calendar.SessionsBefore(today, market.IntradaySessions); f.job == jobs.Intraday && from.Before(first) {
+				from = first // older trades are no longer online
+			}
+			missing[f.job] = missingSessions(from, today, sessions)
 		}
 		return nil
 	})
@@ -64,8 +68,8 @@ func (uc *ImportHistory) Execute(ctx context.Context, input ImportInput) (int, e
 	}
 	planned := 0
 	err = uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
-		// Prices first, because the files add to the options that they store.
-		for _, job := range []jobs.Name{jobs.DailyPrices, jobs.B3Premiums, jobs.B3PriceReport} {
+		// Prices first, because the files add to what they store.
+		for _, job := range []jobs.Name{jobs.DailyPrices, jobs.B3Premiums, jobs.B3PriceReport, jobs.Intraday} {
 			for _, date := range missing[job] {
 				added, err := uc.runs.Add(ctx, jobs.NewRun(job, date, jobs.ByHistory, input.Origin.ActorURI, now))
 				if err != nil {

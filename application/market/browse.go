@@ -74,6 +74,26 @@ func (uc *Browse) Bars(ctx context.Context, ticker string, to time.Time, limit i
 	return market.ResampleBars(bars, interval), err
 }
 
+// maxIntradayBars limits an answer to about five weeks of five minutes.
+const maxIntradayBars = 2600
+
+// minutesPerSession is the shortest trading day, so that enough sessions are read.
+const minutesPerSession = 420
+
+// Intraday returns the candles of the last sessions up to a date, joined into
+// the given minutes, or ErrAssetNotFound. The newest candles win over the limit
+// of an answer.
+func (uc *Browse) Intraday(ctx context.Context, ticker string, to time.Time, sessions, minutes int) ([]market.IntradayBar, error) {
+	bars, err := read(ctx, uc, func(ctx context.Context) ([]market.IntradayBar, error) {
+		if _, err := uc.reader.Asset(ctx, ticker); err != nil {
+			return nil, err
+		}
+		return uc.reader.IntradayBars(ctx, ticker, to, min(sessions, maxIntradayBars*minutes/minutesPerSession+1))
+	})
+	joined := market.JoinIntraday(bars, minutes)
+	return joined[max(0, len(joined)-maxIntradayBars):], err
+}
+
 // Chain returns the options of an expiry. A zero expiry means the next one.
 func (uc *Browse) Chain(ctx context.Context, ticker string, expiry time.Time) (Chain, error) {
 	return read(ctx, uc, func(ctx context.Context) (Chain, error) {

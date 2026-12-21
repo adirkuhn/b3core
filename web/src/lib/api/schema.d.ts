@@ -162,8 +162,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List bars of days, weeks or months, oldest first. Prices are not adjusted for corporate actions
-         * @description The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session.
+         * List bars of minutes, days, weeks or months, oldest first. Prices are not adjusted for corporate actions
+         * @description The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session. Bars of minutes exist only for the sessions whose trades were imported, at most the newest 2600 are returned, and times without trades have no bar. From 60m on they count from the opening at 10:00, and the closing call belongs to the last bar of the session.
          */
         get: operations["listBars"];
         put?: never;
@@ -867,6 +867,12 @@ export interface components {
         Bar: {
             /** Format: date */
             date: string;
+            /**
+             * Format: date-time
+             * @description Start of the bar in São Paulo time. Only bars of minutes have it
+             * @example 2026-12-18T10:05:00-03:00
+             */
+            time?: string;
             open: number;
             high: number;
             low: number;
@@ -2124,7 +2130,7 @@ export interface operations {
                 /** @description The last day to include. Today by default */
                 to?: components["parameters"]["ToDate"];
                 limit?: components["parameters"]["BarLimit"];
-                interval?: "day" | "week" | "month";
+                interval?: "day" | "week" | "month" | "5m" | "15m" | "30m" | "60m" | "120m" | "240m";
             };
             header?: never;
             path: {

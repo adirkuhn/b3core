@@ -33,23 +33,43 @@ func New(timeout time.Duration, limit int64) Client {
 
 // Get returns the body of a successful answer.
 func (c Client) Get(ctx context.Context, url string) (body []byte, err error) {
+	err = c.read(ctx, url, func(r io.Reader) (err error) {
+		body, err = ReadAll(r, c.limit)
+		return err
+	})
+	return body, err
+}
+
+// Save writes the body of a successful answer, for files too large for the
+// memory, and returns its size.
+func (c Client) Save(ctx context.Context, url string, w io.Writer) (size int64, err error) {
+	err = c.read(ctx, url, func(r io.Reader) (err error) {
+		if size, err = io.Copy(w, io.LimitReader(r, c.limit+1)); err == nil && size > c.limit {
+			return ErrTooLarge
+		}
+		return err
+	})
+	return size, err
+}
+
+func (c Client) read(ctx context.Context, url string, use func(io.Reader) error) (err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	request.Header.Set("User-Agent", "Mozilla/5.0 (compatible; market-data-import)")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { err = errors.Join(err, response.Body.Close()) }()
 	if response.StatusCode == http.StatusNotFound {
-		return nil, ErrNotFound
+		return ErrNotFound
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fetch %s: status %d", request.URL.Host, response.StatusCode)
+		return fmt.Errorf("fetch %s: status %d", request.URL.Host, response.StatusCode)
 	}
-	return ReadAll(response.Body, c.limit)
+	return use(response.Body)
 }
 
 // ReadAll reads everything, or fails when there is more than limit bytes.

@@ -138,7 +138,7 @@ type DelayedQuote struct {
 	FetchedAt time.Time
 }
 
-// ReferenceFile is a file of B3 that reports on options besides their trades.
+// ReferenceFile is a file of B3 besides the daily prices.
 type ReferenceFile string
 
 const (
@@ -148,6 +148,8 @@ const (
 	// PriceReport (PR) has the open interest and the best offers of every
 	// instrument.
 	PriceReport ReferenceFile = "PR"
+	// TradeFile has every trade of a session, for the intraday candles.
+	TradeFile ReferenceFile = "TRADES"
 )
 
 // OptionReference is what one file of B3 reports about an option in a

@@ -24,22 +24,26 @@ type Hosts struct {
 	Files    string
 	Quotes   string
 	Sessions string
+	Trades   string
 }
 
 // Public contains the real hosts. They are not configurable at runtime, so
 // that nobody can direct requests to an internal host.
-var Public = Hosts{Files: "https://bvmf.bmfbovespa.com.br", Quotes: "https://cotacao.b3.com.br", Sessions: "https://www.b3.com.br"}
+var Public = Hosts{Files: "https://bvmf.bmfbovespa.com.br", Quotes: "https://cotacao.b3.com.br", Sessions: "https://www.b3.com.br",
+	Trades: "https://arquivos.b3.com.br"}
 
 // Client downloads market data.
 type Client struct {
-	hosts Hosts
-	files fetch.Client
-	api   fetch.Client
+	hosts  Hosts
+	files  fetch.Client
+	trades fetch.Client
+	api    fetch.Client
 }
 
 // NewClient returns a client for the given hosts.
 func NewClient(hosts Hosts) Client {
-	return Client{hosts: hosts, files: fetch.New(2*time.Minute, maxDownload), api: fetch.New(10*time.Second, 1<<20)}
+	return Client{hosts: hosts, files: fetch.New(2*time.Minute, maxDownload), trades: fetch.New(10*time.Minute, maxTradeDownload),
+		api: fetch.New(10*time.Second, 1<<20)}
 }
 
 // Daily returns the trading of a session, or ErrNotPublished.

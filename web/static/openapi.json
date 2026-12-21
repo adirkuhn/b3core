@@ -132,8 +132,8 @@
 					"market"
 				],
 				"operationId": "listBars",
-				"summary": "List bars of days, weeks or months, oldest first. Prices are not adjusted for corporate actions",
-				"description": "The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session.",
+				"summary": "List bars of minutes, days, weeks or months, oldest first. Prices are not adjusted for corporate actions",
+				"description": "The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session. Bars of minutes exist only for the sessions whose trades were imported, at most the newest 2600 are returned, and times without trades have no bar. From 60m on they count from the opening at 10:00, and the closing call belongs to the last bar of the session.",
 				"security": [
 					{
 						"apiKey": []
@@ -157,7 +157,13 @@
 							"enum": [
 								"day",
 								"week",
-								"month"
+								"month",
+								"5m",
+								"15m",
+								"30m",
+								"60m",
+								"120m",
+								"240m"
 							],
 							"default": "day"
 						}
@@ -1152,6 +1158,12 @@
 						"type": "string",
 						"format": "date"
 					},
+					"time": {
+						"type": "string",
+						"format": "date-time",
+						"example": "2026-12-18T10:05:00-03:00",
+						"description": "Start of the bar in São Paulo time. Only bars of minutes have it"
+					},
 					"open": {
 						"type": "number",
 						"minimum": 0
@@ -1320,7 +1332,7 @@
 				"properties": {
 					"items": {
 						"type": "array",
-						"maxItems": 1300,
+						"maxItems": 2600,
 						"items": {
 							"$ref": "#/components/schemas/Bar"
 						}

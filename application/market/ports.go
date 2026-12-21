@@ -25,6 +25,12 @@ type QuoteSource interface {
 	Quote(ctx context.Context, ticker string) (market.DelayedQuote, error)
 }
 
+// TradeSource delivers the candles of the given assets in a session, or
+// market.ErrNotPublished.
+type TradeSource interface {
+	Intraday(ctx context.Context, date time.Time, tickers []string) ([]market.IntradayDay, error)
+}
+
 // Store is what every import needs to save its result.
 type Store struct {
 	Transactor application.Transactor

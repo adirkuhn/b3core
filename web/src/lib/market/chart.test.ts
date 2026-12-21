@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
-import { levelsFor, nearestLevels, patternMarks, placeLabels, visibleBars } from './chart.ts';
+import {
+	candlesOf,
+	levelsFor,
+	nearestLevels,
+	nearPrices,
+	patternMarks,
+	placeLabels,
+	visibleBars
+} from './chart.ts';
+import { barTime } from './series.ts';
 
 const zone = (low: number, high: number, strength = 2): Schemas['Zone'] => ({
 	low,
@@ -88,6 +97,35 @@ describe('chart range', () => {
 		expect(visibleBars('1Y', 'day')).toBe(252);
 		expect(visibleBars('2Y', 'week')).toBe(101);
 		expect(visibleBars('6M', 'month')).toBe(6);
+	});
+});
+
+describe('candles of minutes', () => {
+	const bar = (date: string, clock?: string) =>
+		({ date, ...(clock ? { time: `${date}T${clock}:00-03:00` } : {}) }) as Schemas['Bar'];
+
+	it('counts the candles of the last sessions', () => {
+		const bars = [bar('2026-12-16', '10:00'), bar('2026-12-17', '10:00'), bar('2026-12-17', '14:00')];
+		bars.push(bar('2026-12-18', '10:00'));
+		expect(candlesOf(bars, '1D')).toBe(1);
+		expect(candlesOf(bars.slice(0, 3), '1D')).toBe(2);
+		expect(candlesOf(bars, '5D')).toBe(4);
+		expect(candlesOf(bars, 'max')).toBe(4);
+		expect(candlesOf([], '5D')).toBe(0);
+	});
+
+	it('places them at their time in São Paulo, whatever the zone of the reader', () => {
+		expect(barTime(bar('2026-12-18', '10:05'))).toBe(Date.UTC(2026, 11, 18, 10, 5) / 1000);
+		expect(barTime(bar('2026-12-18'))).toBe('2026-12-18');
+	});
+
+	it('keeps only levels near the candles, so that these stay readable', () => {
+		const bars = [
+			{ low: 40, high: 41 },
+			{ low: 39, high: 40.5 }
+		] as Schemas['Bar'][];
+		expect(nearPrices([30, 38.1, 40, 41.9, 50], bars)).toEqual([38.1, 40, 41.9]);
+		expect(nearPrices([30], [])).toEqual([]);
 	});
 });
 

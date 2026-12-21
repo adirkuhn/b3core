@@ -498,7 +498,27 @@ const en = {
 	'ranges.high': 'High',
 	'ranges.from_low': 'From the low',
 	'ranges.to_high': 'To the high',
-	'ranges.short': '{ticker} has {n} comparable sessions, so longer periods are left out.'
+	'ranges.short': '{ticker} has {n} comparable sessions, so longer periods are left out.',
+	'chart.ema9': 'EMA 9',
+	'chart.ema21': 'EMA 21',
+	'chart.sma20': 'SMA 20',
+	'chart.sma50': 'SMA 50',
+	'chart.sma200': 'SMA 200',
+	'chart.bollinger': 'Bollinger (20, 2)',
+	'chart.1D': '1D',
+	'chart.5D': '5D',
+	'chart.1M': '1M',
+	'chart.max': 'Max',
+	'chart.3M': '3M',
+	'chart.6M': '6M',
+	'chart.1Y': '1Y',
+	'chart.2Y': '2Y',
+	'chart.reset': 'Reset',
+	'chart.failed': 'The bars could not be loaded.',
+	'chart.no_candles': 'No candles of minutes for this asset yet.',
+	'chart.daily_basis': 'Levels and the trigger come from the daily candles.',
+	'chart.minutes_span':
+		'Candles of minutes from {from} to {to}. Sessions with holes in the files of B3 are left out.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -1002,7 +1022,27 @@ const pt: Record<keyof typeof en, string> = {
 	'ranges.high': 'Máxima',
 	'ranges.from_low': 'Desde a mínima',
 	'ranges.to_high': 'Até a máxima',
-	'ranges.short': '{ticker} tem {n} pregões comparáveis, então períodos maiores ficam de fora.'
+	'ranges.short': '{ticker} tem {n} pregões comparáveis, então períodos maiores ficam de fora.',
+	'chart.ema9': 'MME 9',
+	'chart.ema21': 'MME 21',
+	'chart.sma20': 'MMS 20',
+	'chart.sma50': 'MMS 50',
+	'chart.sma200': 'MMS 200',
+	'chart.bollinger': 'Bollinger (20, 2)',
+	'chart.1D': '1D',
+	'chart.5D': '5D',
+	'chart.1M': '1M',
+	'chart.max': 'Tudo',
+	'chart.3M': '3M',
+	'chart.6M': '6M',
+	'chart.1Y': '1A',
+	'chart.2Y': '2A',
+	'chart.reset': 'Restaurar',
+	'chart.failed': 'Não foi possível carregar as barras.',
+	'chart.no_candles': 'Ainda não há candles de minutos deste ativo.',
+	'chart.daily_basis': 'Os níveis e o gatilho vêm dos candles diários.',
+	'chart.minutes_span':
+		'Candles de minutos de {from} a {to}. Pregões com falhas nos arquivos da B3 ficam de fora.'
 };
 
 export default { en, pt };
