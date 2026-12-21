@@ -221,3 +221,13 @@ The enter-or-wait decision uses this reading, so it says which horizon it follow
    - **Recording.** The design said no new endpoint, but a trade needs a suggestion, which holds the legs. So `POST /api/v1/assets/{ticker}/strategies` saves the strategy as an open suggestion with the structure `custom`, its legs per unit (the quantities divided by their greatest common divisor) and the number of units. It is then executed into the journal like any suggestion. The engine's suggestions stay once a day per structure; strategies built by hand are left out of them and of the histories. A user may save 50 a day per asset.
    - A suggestion may now have one leg and no largest loss, both only when built by hand.
    - Each idea now shows the money paid or received for a chosen number of units, the largest profit and loss in reais, its entry, target and stop, and its payoff graph with the target and the stop marked.
+
+## Levels of the decision
+
+Added on 2026-12-21. The page draws the zones of the horizons. The decision and the stops read the extremes of the last 20, 50, 100 and 200 sessions, which the API returns as `ranges`.
+
+- **Sideways market:** an entry needs the price within one usual day's move (ATR) of the 20-session low or high, the 50-session one within one ATR of it, and the other edge at least twice the risk away. The risk is at least one ATR.
+- **100 and 200 sessions** never block an entry. They tell for how long the level held (`held`). A history that is too short leaves them out.
+- **Stops of ideas** go behind the 20-session level, between one and two ATR away.
+
+The horizon zones were tried for the decision first. They lie so close to the price that 27 of the 30 most traded assets said enter, against 15 before.

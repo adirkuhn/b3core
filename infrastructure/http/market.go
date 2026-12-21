@@ -127,10 +127,17 @@ type chartView struct {
 	Candle     string         `json:"candle,omitempty"`
 	Support    float64        `json:"support"`
 	Resistance float64        `json:"resistance"`
+	Ranges     []rangeView    `json:"ranges"`
 	Pivots     []pivotView    `json:"pivots"`
 	Patterns   []patternView  `json:"patterns"`
 	Trend      *lineView      `json:"trend,omitempty"`
 	Decision   decisionView   `json:"decision"`
+}
+
+type rangeView struct {
+	Sessions int     `json:"sessions"`
+	Low      float64 `json:"low"`
+	High     float64 `json:"high"`
 }
 
 type pivotView struct {
@@ -159,6 +166,7 @@ type decisionView struct {
 	Direction string   `json:"direction,omitempty"`
 	Reason    string   `json:"reason"`
 	Trigger   *float64 `json:"trigger,omitempty"`
+	Held      int      `json:"held,omitempty"`
 	Against   []string `json:"against,omitempty"`
 }
 
@@ -386,10 +394,11 @@ func viewAnalysis(a appmarket.Analysis) analysisView {
 			Checks:     mapped(c.Checks, func(check chart.Check) checkView { return checkView(check) }),
 			Indicators: indicatorsView(c.Indicators),
 			Readings:   viewReadings(c.Readings),
+			Ranges:     mapped(c.Ranges, func(e chart.Extremes) rangeView { return rangeView(e) }),
 			Pivots:     mapped(c.Pivots, viewPivot),
 			Patterns:   mapped(c.Patterns, viewPattern),
 			Decision: decisionView{Action: string(c.Decision.Action), Direction: string(c.Decision.Direction),
-				Reason: string(c.Decision.Reason), Trigger: c.Decision.Trigger,
+				Reason: string(c.Decision.Reason), Trigger: c.Decision.Trigger, Held: c.Decision.Held,
 				Against: mapped(chart.Against(c.Decision, a.Horizons), func(h chart.Horizon) string { return string(h) })},
 		}
 		view.Chart.Trend = viewLine(c.Trend)

@@ -184,7 +184,8 @@ export function decisionText(decision: Schemas['Decision'], chart: Chart): Decis
 		trigger: decision.trigger === undefined ? '' : formatPrice(decision.trigger),
 		regime: t(key(`regime_lead.${chart.regime}`)),
 		support: formatPrice(chart.support),
-		resistance: formatPrice(chart.resistance)
+		resistance: formatPrice(chart.resistance),
+		held: decision.held ?? 20
 	};
 	const r = decision.reason;
 	const reason =

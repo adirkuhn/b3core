@@ -216,9 +216,9 @@ const en = {
 	'decision.above_average.bearish':
 		'{regime}, but the price is above its 20-day average. Enter a bearish idea when it closes under {trigger}.',
 	'decision.near_support':
-		'Sideways and within a day’s range of the 20-session low, {trigger}. The idea fails below it.',
+		'Sideways and within a day’s range of the 20-session low, {trigger}, which held for {held} sessions. The idea fails below it.',
 	'decision.near_resistance':
-		'Sideways and within a day’s range of the 20-session high, {trigger}. The idea fails above it.',
+		'Sideways and within a day’s range of the 20-session high, {trigger}, which held for {held} sessions. The idea fails above it.',
 	'decision.mid_range':
 		'In the middle of the range. Wait for the 20-session low, {support}, or high, {resistance}.',
 	'decision.unconfirmed.bullish':
@@ -482,7 +482,23 @@ const en = {
 	'chain.price': 'Share price',
 	'idea.pay': 'You pay',
 	'idea.receive': 'You receive',
-	'idea.expires': 'expires {day}'
+	'idea.expires': 'expires {day}',
+	'decision.weak_support':
+		'Sideways and near the 20-session low, but the 50-session low is further down, at {trigger}. Wait: the support is not confirmed.',
+	'decision.weak_resistance':
+		'Sideways and near the 20-session high, but the 50-session high is further up, at {trigger}. Wait: the resistance is not confirmed.',
+	'decision.little_room':
+		'Sideways between {support} and {resistance}: the way to the other edge is less than twice the risk. Wait.',
+	'ranges.title': 'Lows and highs',
+	'ranges.what':
+		'The lowest and highest price of each period. When a short and a long period share a price, that level held for longer and matters more. In a sideways market, an entry needs the 20-session edge confirmed by the 50-session one.',
+	'ranges.sessions': 'Last {n} sessions',
+	'ranges.period': 'Period',
+	'ranges.low': 'Low',
+	'ranges.high': 'High',
+	'ranges.from_low': 'From the low',
+	'ranges.to_high': 'To the high',
+	'ranges.short': '{ticker} has {n} comparable sessions, so longer periods are left out.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -707,9 +723,9 @@ const pt: Record<keyof typeof en, string> = {
 	'decision.above_average.bearish':
 		'{regime}, mas o preço está acima da média de 20 dias. Entre numa ideia de baixa quando fechar abaixo de {trigger}.',
 	'decision.near_support':
-		'Lateral e a menos de uma variação diária da mínima de 20 pregões, {trigger}. A ideia falha abaixo dela.',
+		'Lateral e a menos de uma variação diária da mínima de 20 pregões, {trigger}, que segurou por {held} pregões. A ideia falha abaixo dela.',
 	'decision.near_resistance':
-		'Lateral e a menos de uma variação diária da máxima de 20 pregões, {trigger}. A ideia falha acima dela.',
+		'Lateral e a menos de uma variação diária da máxima de 20 pregões, {trigger}, que segurou por {held} pregões. A ideia falha acima dela.',
 	'decision.mid_range':
 		'No meio da faixa. Aguarde a mínima de 20 pregões, {support}, ou a máxima, {resistance}.',
 	'decision.unconfirmed.bullish':
@@ -970,7 +986,23 @@ const pt: Record<keyof typeof en, string> = {
 	'chain.price': 'Preço da ação',
 	'idea.pay': 'Você paga',
 	'idea.receive': 'Você recebe',
-	'idea.expires': 'vence em {day}'
+	'idea.expires': 'vence em {day}',
+	'decision.weak_support':
+		'Lateral e perto da mínima de 20 pregões, mas a mínima de 50 está mais abaixo, em {trigger}. Aguarde: o suporte não está confirmado.',
+	'decision.weak_resistance':
+		'Lateral e perto da máxima de 20 pregões, mas a máxima de 50 está mais acima, em {trigger}. Aguarde: a resistência não está confirmada.',
+	'decision.little_room':
+		'Lateral entre {support} e {resistance}: o caminho até o outro lado é menor que duas vezes o risco. Aguarde.',
+	'ranges.title': 'Mínimas e máximas',
+	'ranges.what':
+		'O menor e o maior preço de cada período. Quando um período curto e um longo têm o mesmo preço, o nível segurou por mais tempo e vale mais. Num mercado lateral, a entrada exige que a ponta de 20 pregões seja confirmada pela de 50.',
+	'ranges.sessions': 'Últimos {n} pregões',
+	'ranges.period': 'Período',
+	'ranges.low': 'Mínima',
+	'ranges.high': 'Máxima',
+	'ranges.from_low': 'Desde a mínima',
+	'ranges.to_high': 'Até a máxima',
+	'ranges.short': '{ticker} tem {n} pregões comparáveis, então períodos maiores ficam de fora.'
 };
 
 export default { en, pt };

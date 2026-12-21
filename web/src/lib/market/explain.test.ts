@@ -60,6 +60,10 @@ const chart = {
 	},
 	support: 38.73,
 	resistance: 44.87,
+	ranges: [
+		{ sessions: 20, low: 38.73, high: 44.87 },
+		{ sessions: 50, low: 38.73, high: 59.79 }
+	],
 	pivots: [],
 	patterns: [],
 	decision: { action: 'enter', direction: 'bearish', reason: 'below_average', trigger: 42.35 }
@@ -141,6 +145,25 @@ describe('names and sentences', () => {
 		});
 		const wait = { action: 'wait', reason: 'mid_range' } as const;
 		expect(decisionText(wait, chart).title).toBe('Wait');
+	});
+
+	it('tells a decision at the edge of a range', () => {
+		const at = (decision: Schemas['Decision']) => decisionText(decision, chart).reason;
+		expect(
+			at({ action: 'enter', direction: 'bullish', reason: 'near_support', trigger: 38.73, held: 200 })
+		).toBe(
+			'Sideways and within a day’s range of the 20-session low, 38.73, which held for 200 sessions. The idea fails below it.'
+		);
+		expect(at({ action: 'wait', direction: 'bullish', reason: 'weak_support', trigger: 34 })).toBe(
+			'Sideways and near the 20-session low, but the 50-session low is further down, at 34.00. Wait: the support is not confirmed.'
+		);
+		expect(at({ action: 'wait', reason: 'little_room' })).toBe(
+			'Sideways between 38.73 and 44.87: the way to the other edge is less than twice the risk. Wait.'
+		);
+		i18n.set('pt-BR');
+		expect(
+			at({ action: 'enter', direction: 'bearish', reason: 'near_resistance', trigger: 44.87, held: 50 })
+		).toContain('que segurou por 50 pregões');
 	});
 
 	it('says which horizons a decision goes against', () => {

@@ -236,3 +236,19 @@ func TestPositionGreeks(t *testing.T) {
 		t.Error("an option without a valuation should leave the Greeks unknown")
 	}
 }
+
+// A stop inside an ordinary session would be hit by noise.
+func TestStopsAreAtLeastAUsualSessionAway(t *testing.T) {
+	for _, regime := range []chart.Regime{chart.Uptrend, chart.Downtrend} {
+		s := situation(regime, 0.1)
+		s.Chart.Support, s.Chart.Resistance = 39.9, 40.1
+		l := strategy.Suggest(s)[0].Levels
+		stop, target := l.StopLower, l.TargetUpper
+		if regime == chart.Downtrend {
+			stop, target = l.StopUpper, l.TargetLower
+		}
+		if !near(math.Abs(*stop-40), 0.8) || !near(math.Abs(*target-40), 1.6) {
+			t.Errorf("%s: stop %v, target %v", regime, *stop, *target)
+		}
+	}
+}

@@ -45,6 +45,8 @@ type Analysis struct {
 	// Support and Resistance are the extremes of the last 20 sessions.
 	Support    float64
 	Resistance float64
+	// Ranges are the extremes of 20 sessions and longer.
+	Ranges []Extremes
 	// Pivots, Patterns and Trend are what a chart draws.
 	Pivots   []Pivot
 	Patterns []Pattern
@@ -72,6 +74,7 @@ func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
 	a := Analysis{Indicators: Indicate(bars), Candle: CandleAt(bars, len(bars)-1)}
 	a.Readings = Read(bars, a.Indicators, t)
 	a.Support, a.Resistance = extremes(bars[len(bars)-levelBars:])
+	a.Ranges = Ranges(bars)
 	for _, candidate := range []struct {
 		regime Regime
 		checks []Check

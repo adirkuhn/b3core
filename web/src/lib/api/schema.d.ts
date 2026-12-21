@@ -1032,8 +1032,12 @@ export interface components {
             readings: components["schemas"]["Readings"];
             /** @description Absent when no pattern is recognised */
             candle?: components["schemas"]["Candle"];
+            /** @description The lowest price of the last 20 sessions */
             support: number;
+            /** @description The highest price of the last 20 sessions */
             resistance: number;
+            /** @description The extremes of the last 20, 50, 100 and 200 sessions. Those longer than the history are left out */
+            ranges: components["schemas"]["PriceRange"][];
             /** @description Swing highs and lows of the analysed daily sessions, each the extreme of 5 sessions on each side */
             pivots: components["schemas"]["Pivot"][];
             /** @description Candle patterns at or next to a swing point, and on the last session */
@@ -1046,6 +1050,19 @@ export interface components {
          * @enum {string}
          */
         Candle: "doji" | "hammer" | "inverted_hammer" | "hanging_man" | "shooting_star" | "bullish_marubozu" | "bearish_marubozu" | "bullish_engulfing" | "bearish_engulfing" | "bullish_harami" | "bearish_harami" | "piercing_line" | "dark_cloud_cover" | "morning_star" | "evening_star" | "three_white_soldiers" | "three_black_crows";
+        /**
+         * @example {
+         *       "sessions": 50,
+         *       "low": 38.73,
+         *       "high": 59.79
+         *     }
+         */
+        PriceRange: {
+            /** @enum {integer} */
+            sessions: 20 | 50 | 100 | 200;
+            low: number;
+            high: number;
+        };
         /**
          * @example {
          *       "date": "2026-10-16",
@@ -1082,7 +1099,7 @@ export interface components {
             to: components["schemas"]["PricePoint"];
         };
         /**
-         * @description Whether the chart allows an entry now. A trend is entered on the side of its 20-day average and not after the RSI shows it ran too far; a range near its edges; a reversal once the price crossed the average. The trigger is the stop of an entry, or the price that would allow one. For information only, not investment advice.
+         * @description Whether the chart allows an entry now. A trend is entered on the side of its 20-day average and not after the RSI shows it ran too far; a range near an edge of 20 sessions that 50 sessions share, with room of twice the risk to the other edge; a reversal once the price crossed the average. The trigger is the stop of an entry, or the price that would allow one. For information only, not investment advice.
          * @example {
          *       "action": "enter",
          *       "direction": "bearish",
@@ -1097,13 +1114,18 @@ export interface components {
             /** @enum {string} */
             action: "enter" | "wait";
             /**
-             * @description Absent in the middle of a range
+             * @description Absent in the middle of a range and with little room
              * @enum {string}
              */
             direction?: "bullish" | "bearish";
             /** @enum {string} */
-            reason: "above_average" | "below_average" | "overbought" | "oversold" | "near_support" | "near_resistance" | "mid_range" | "unconfirmed";
+            reason: "above_average" | "below_average" | "overbought" | "oversold" | "near_support" | "near_resistance" | "mid_range" | "weak_support" | "weak_resistance" | "little_room" | "unconfirmed";
             trigger?: number;
+            /**
+             * @description The longest range that shares the edge of an entry in a range. Absent for other decisions
+             * @enum {integer}
+             */
+            held?: 20 | 50 | 100 | 200;
             /** @description The horizons whose trend goes against the direction of the decision, from the short to the long one. Absent when none does, or without a direction. */
             against?: components["schemas"]["Horizon"][];
         };

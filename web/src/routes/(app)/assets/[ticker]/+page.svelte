@@ -14,6 +14,7 @@
 	import Details from './Details.svelte';
 	import Horizons from './Horizons.svelte';
 	import OptionChain from './OptionChain.svelte';
+	import Ranges from './Ranges.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -121,6 +122,7 @@
 	/>
 
 	<Horizons analysis={data.analysis} />
+	{#if chart}<Ranges analysis={data.analysis} ranges={chart.ranges} />{/if}
 
 	<div class="tabs" role="tablist" aria-label={asset.ticker}>
 		{#each tabs as item, i (item.value)}

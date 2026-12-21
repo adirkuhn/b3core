@@ -260,19 +260,21 @@ func (m menu) beyond(side Side, kind pricing.Kind, delta, strike float64) (Leg, 
 // levelsOf places stop and target on the chart.
 func levelsOf(structure Structure, legs Position, s Situation) Levels {
 	l := Levels{Entry: s.Spot}
-	risk := 0.05 * s.Spot
+	// The stop goes behind the 20-session level, between one and two usual
+	// days (ATR) away: closer would be noise, further too much risk.
+	risk, noise := 0.05*s.Spot, 0.0
 	if s.Chart.Indicators.ATR != nil {
-		risk = 2 * *s.Chart.Indicators.ATR
+		risk, noise = 2**s.Chart.Indicators.ATR, *s.Chart.Indicators.ATR
 	}
 	switch structure {
 	case BullCallSpread, BullPutSpread, CoveredCall:
 		if d := s.Spot - s.Chart.Support; d > 0 {
-			risk = math.Min(risk, d)
+			risk = math.Min(risk, math.Max(d, noise))
 		}
 		l.StopLower, l.TargetUpper = new(s.Spot-risk), new(s.Spot+2*risk)
 	case BearPutSpread, BearCallSpread:
 		if d := s.Chart.Resistance - s.Spot; d > 0 {
-			risk = math.Min(risk, d)
+			risk = math.Min(risk, math.Max(d, noise))
 		}
 		l.StopUpper, l.TargetLower = new(s.Spot+risk), new(math.Max(s.Spot-2*risk, 0))
 	case Collar:

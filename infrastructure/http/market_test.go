@@ -82,10 +82,11 @@ func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmark
 		Chart: &chart.Analysis{Regime: chart.Uptrend, Score: 0.8, Checks: []chart.Check{{Name: "strong_trend", Supports: true}},
 			Indicators: chart.Indicators{RSI: new(60.0), MACD: new(0.4)}, Candle: chart.MorningStar,
 			Readings: chart.Readings{SMA20: chart.Above, RSI: chart.RSIBullish, MACD: chart.MACDCrossedUp}, Support: 9, Resistance: 12,
+			Ranges:   []chart.Extremes{{Sessions: 20, Low: 9, High: 12}, {Sessions: 50, Low: 8.5, High: 12}},
 			Pivots:   []chart.Pivot{{Index: 3, Date: friday, Price: 12, Kind: chart.SwingHigh}},
 			Patterns: []chart.Pattern{{Index: 3, Date: friday, Candle: chart.Hammer}},
 			Trend:    &chart.Line{From: chart.Point{Date: friday, Price: 10}, To: chart.Point{Date: friday, Price: 11}},
-			Decision: chart.Decision{Action: chart.Enter, Direction: chart.Bullish, Reason: chart.AboveAverage, Trigger: new(9.0)}},
+			Decision: chart.Decision{Action: chart.Enter, Direction: chart.Bullish, Reason: chart.AboveAverage, Trigger: new(9.0), Held: 50}},
 		Horizons: []chart.HorizonAnalysis{{Horizon: chart.Long, Trend: chart.TrendDown, Average: chart.SMA40W, AverageValue: 10.5,
 			Pivots:  []chart.Pivot{{Date: friday, Price: 9, Kind: chart.SwingLow}},
 			Zones:   []chart.Zone{zone},
@@ -208,9 +209,10 @@ func TestMarketParameters(t *testing.T) {
 	}
 	body = get("/assets/ABCD3/analysis")
 	for _, want := range []string{`"indicators":{"rsi":60,"macd":0.4},"readings":{"sma20":"above","rsi":"bullish","macd":"crossed_up"},"candle":"morning_star"`,
+		`"ranges":[{"sessions":20,"low":9,"high":12},{"sessions":50,"low":8.5,"high":12}]`,
 		`"pivots":[{"date":"2026-12-18","price":12,"kind":"high"}]`, `"patterns":[{"date":"2026-12-18","candle":"hammer"}]`,
 		`"trend":{"from":{"date":"2026-12-18","price":10},"to":{"date":"2026-12-18","price":11}}`,
-		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9,"against":["long"]}`,
+		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9,"held":50,"against":["long"]}`,
 		`"horizons":[{"horizon":"long","interval":"week","trend":"down","average":{"name":"sma40w","value":10.5},"pivots":[{"date":"2026-12-18","price":9,"kind":"low"}],` +
 			`"zones":[{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]}],"support":{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]},` +
 			`"patterns":[{"date":"2026-12-18","candle":"hammer"}],` +

@@ -1393,6 +1393,7 @@
 					"readings",
 					"support",
 					"resistance",
+					"ranges",
 					"pivots",
 					"patterns",
 					"decision"
@@ -1426,11 +1427,21 @@
 					},
 					"support": {
 						"type": "number",
-						"minimum": 0
+						"minimum": 0,
+						"description": "The lowest price of the last 20 sessions"
 					},
 					"resistance": {
 						"type": "number",
-						"minimum": 0
+						"minimum": 0,
+						"description": "The highest price of the last 20 sessions"
+					},
+					"ranges": {
+						"type": "array",
+						"maxItems": 4,
+						"description": "The extremes of the last 20, 50, 100 and 200 sessions. Those longer than the history are left out",
+						"items": {
+							"$ref": "#/components/schemas/PriceRange"
+						}
 					},
 					"pivots": {
 						"type": "array",
@@ -1700,6 +1711,39 @@
 					"three_black_crows"
 				]
 			},
+			"PriceRange": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"sessions",
+					"low",
+					"high"
+				],
+				"properties": {
+					"sessions": {
+						"type": "integer",
+						"enum": [
+							20,
+							50,
+							100,
+							200
+						]
+					},
+					"low": {
+						"type": "number",
+						"minimum": 0
+					},
+					"high": {
+						"type": "number",
+						"minimum": 0
+					}
+				},
+				"example": {
+					"sessions": 50,
+					"low": 38.73,
+					"high": 59.79
+				}
+			},
 			"Pivot": {
 				"type": "object",
 				"additionalProperties": false,
@@ -1793,7 +1837,7 @@
 					"action",
 					"reason"
 				],
-				"description": "Whether the chart allows an entry now. A trend is entered on the side of its 20-day average and not after the RSI shows it ran too far; a range near its edges; a reversal once the price crossed the average. The trigger is the stop of an entry, or the price that would allow one. For information only, not investment advice.",
+				"description": "Whether the chart allows an entry now. A trend is entered on the side of its 20-day average and not after the RSI shows it ran too far; a range near an edge of 20 sessions that 50 sessions share, with room of twice the risk to the other edge; a reversal once the price crossed the average. The trigger is the stop of an entry, or the price that would allow one. For information only, not investment advice.",
 				"properties": {
 					"action": {
 						"type": "string",
@@ -1808,7 +1852,7 @@
 							"bullish",
 							"bearish"
 						],
-						"description": "Absent in the middle of a range"
+						"description": "Absent in the middle of a range and with little room"
 					},
 					"reason": {
 						"type": "string",
@@ -1820,12 +1864,25 @@
 							"near_support",
 							"near_resistance",
 							"mid_range",
+							"weak_support",
+							"weak_resistance",
+							"little_room",
 							"unconfirmed"
 						]
 					},
 					"trigger": {
 						"type": "number",
 						"minimum": 0
+					},
+					"held": {
+						"type": "integer",
+						"enum": [
+							20,
+							50,
+							100,
+							200
+						],
+						"description": "The longest range that shares the edge of an entry in a range. Absent for other decisions"
 					},
 					"against": {
 						"type": "array",
