@@ -327,6 +327,122 @@
 				}
 			}
 		},
+		"/api/v1/assets/{ticker}/strategies": {
+			"post": {
+				"tags": [
+					"strategy"
+				],
+				"operationId": "saveStrategy",
+				"summary": "Save a strategy built by hand as an open suggestion, to execute it into the journal",
+				"description": "The legs are priced at the last session and kept per unit; `units` is the number of units that was asked for.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/Ticker"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StrategyRequest"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "The saved strategy",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SavedStrategy"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"409": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/assets/{ticker}/strategies/evaluate": {
+			"post": {
+				"tags": [
+					"strategy"
+				],
+				"operationId": "evaluateStrategy",
+				"summary": "Price a strategy built by hand at the last session, and measure its risk. Saves nothing",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/Ticker"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StrategyRequest"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The position priced at the last session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StrategyEvaluation"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/suggestions": {
 			"get": {
 				"tags": [
@@ -2331,7 +2447,6 @@
 					"expiry",
 					"legs",
 					"cost",
-					"max_loss",
 					"breakevens",
 					"levels",
 					"prob_chart",
@@ -2387,8 +2502,9 @@
 					},
 					"legs": {
 						"type": "array",
-						"minItems": 2,
+						"minItems": 1,
 						"maxItems": 4,
+						"description": "The engine suggests two legs or more; a strategy built by hand may have one",
 						"items": {
 							"$ref": "#/components/schemas/Leg"
 						}
@@ -2404,7 +2520,8 @@
 					"max_loss": {
 						"type": "number",
 						"minimum": 0,
-						"description": "Per unit"
+						"description": "Per unit. Absent when it has no limit",
+						"which only a strategy built by hand can have": null
 					},
 					"breakevens": {
 						"type": "array",
@@ -2450,8 +2567,10 @@
 					"iron_condor",
 					"covered_call",
 					"collar",
-					"long_straddle"
-				]
+					"long_straddle",
+					"custom"
+				],
+				"description": "custom is a strategy built by hand"
 			},
 			"Leg": {
 				"type": "object",
@@ -2489,6 +2608,13 @@
 					"price": {
 						"type": "number",
 						"minimum": 0
+					},
+					"quantity": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100000000,
+						"description": "Units. Suggestions are priced per unit",
+						"so their legs have one": null
 					}
 				}
 			},
@@ -2563,6 +2689,242 @@
 					"executed",
 					"ignored"
 				]
+			},
+			"StrategyRequest": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"legs"
+				],
+				"properties": {
+					"legs": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 4,
+						"description": "At least one option; all options expire on the same day; each ticker once",
+						"items": {
+							"$ref": "#/components/schemas/StrategyOrder"
+						}
+					}
+				},
+				"examples": [
+					{
+						"legs": [
+							{
+								"side": "buy",
+								"ticker": "PETRA40",
+								"quantity": 100
+							},
+							{
+								"side": "sell",
+								"ticker": "PETRA44",
+								"quantity": 100
+							}
+						]
+					}
+				]
+			},
+			"StrategyOrder": {
+				"type": "object",
+				"description": "A leg as you ask for it. Its price is the last trade of the session",
+				"additionalProperties": false,
+				"required": [
+					"side",
+					"ticker",
+					"quantity"
+				],
+				"properties": {
+					"side": {
+						"type": "string",
+						"enum": [
+							"buy",
+							"sell"
+						]
+					},
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker",
+						"description": "An option of the asset",
+						"or the asset itself for the share": null
+					},
+					"quantity": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100000000,
+						"description": "Units",
+						"such as 100 for one lot": null
+					}
+				},
+				"examples": [
+					{
+						"side": "buy",
+						"ticker": "PETRA40",
+						"quantity": 100
+					}
+				]
+			},
+			"SavedStrategy": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"suggestion",
+					"units"
+				],
+				"properties": {
+					"suggestion": {
+						"$ref": "#/components/schemas/Suggestion"
+					},
+					"units": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100000000,
+						"description": "Units of the per-unit legs that were asked for",
+						"examples": [
+							100
+						]
+					}
+				}
+			},
+			"StrategyEvaluation": {
+				"type": "object",
+				"description": "For information only. It is not investment advice",
+				"additionalProperties": false,
+				"required": [
+					"underlying",
+					"date",
+					"spot",
+					"expiry",
+					"sessions_to_expiry",
+					"legs",
+					"cost",
+					"breakevens"
+				],
+				"properties": {
+					"underlying": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"date": {
+						"type": "string",
+						"format": "date",
+						"description": "The session whose prices were used"
+					},
+					"spot": {
+						"type": "number",
+						"minimum": 0
+					},
+					"expiry": {
+						"type": "string",
+						"format": "date"
+					},
+					"sessions_to_expiry": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"legs": {
+						"type": "array",
+						"maxItems": 4,
+						"items": {
+							"$ref": "#/components/schemas/Leg"
+						}
+					},
+					"cost": {
+						"type": "number",
+						"description": "Net reais for the whole position; negative when money is received"
+					},
+					"max_profit": {
+						"type": "number",
+						"description": "Reais. Absent when the profit has no limit"
+					},
+					"max_loss": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Reais. Absent when the loss has no limit"
+					},
+					"breakevens": {
+						"type": "array",
+						"maxItems": 8,
+						"items": {
+							"type": "number",
+							"minimum": 0
+						}
+					},
+					"greeks": {
+						"$ref": "#/components/schemas/PositionGreeks",
+						"description": "Absent when an option has no valuation"
+					},
+					"prob_theoretical": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "Chance of any profit at expiry in the pricing model. Absent without a volatility"
+					}
+				},
+				"examples": [
+					{
+						"underlying": "PETR4",
+						"date": "2026-12-18",
+						"spot": 40.69,
+						"expiry": "2027-01-15",
+						"sessions_to_expiry": 19,
+						"legs": [
+							{
+								"side": "buy",
+								"instrument": "call",
+								"ticker": "PETRA40",
+								"strike": 40,
+								"price": 2,
+								"quantity": 100
+							},
+							{
+								"side": "sell",
+								"instrument": "call",
+								"ticker": "PETRA44",
+								"strike": 44,
+								"price": 0.5,
+								"quantity": 100
+							}
+						],
+						"cost": 150,
+						"max_profit": 250,
+						"max_loss": 150,
+						"breakevens": [
+							41.5
+						],
+						"greeks": {
+							"delta": 21.4,
+							"gamma": 3.1,
+							"theta": -1.2,
+							"vega": 2.5
+						},
+						"prob_theoretical": 0.41
+					}
+				]
+			},
+			"PositionGreeks": {
+				"type": "object",
+				"description": "Sensitivities of the whole position in reais; a share has a delta of one per unit",
+				"additionalProperties": false,
+				"required": [
+					"delta",
+					"gamma",
+					"theta",
+					"vega"
+				],
+				"properties": {
+					"delta": {
+						"type": "number"
+					},
+					"gamma": {
+						"type": "number"
+					},
+					"theta": {
+						"type": "number",
+						"description": "Change after one session"
+					},
+					"vega": {
+						"type": "number",
+						"description": "Change per percentage point of volatility"
+					}
+				}
 			},
 			"SuggestionPage": {
 				"type": "object",

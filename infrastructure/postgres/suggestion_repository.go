@@ -95,13 +95,27 @@ func (SuggestionRepository) Add(ctx context.Context, tenantID uuid.UUID, s strat
 	added := tx.Exec(`INSERT INTO suggestions (id, tenant_id, user_id, underlying, date, structure, regime, iv_bracket, season, expiry,
 			legs, levels, prob_chart, prob_theoretical, history_wins, history_cases, history_scope, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (user_id, underlying, date, structure) DO NOTHING`,
+		ON CONFLICT (user_id, underlying, date, structure) WHERE structure <> 'custom' DO NOTHING`,
 		s.ID, tenantID, s.UserID, s.Underlying, s.Date, s.Key.Structure, s.Regime, s.Bracket, s.Season, s.Expiry,
 		string(legs), string(levels), s.ProbChart, s.ProbTheoretical, wins, cases, scope, s.CreatedAt)
 	if added.Error != nil {
 		return false, fmt.Errorf("add suggestion: %w", added.Error)
 	}
 	return added.RowsAffected == 1, nil
+}
+
+// CountCustom implements strategy.Suggestions.
+func (SuggestionRepository) CountCustom(ctx context.Context, userID uuid.UUID, underlying string, date time.Time) (int, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = tx.Raw("SELECT count(*) FROM suggestions WHERE user_id = ? AND underlying = ? AND date = ? AND structure = 'custom'", userID, underlying, date).Scan(&n).Error
+	if err != nil {
+		return 0, fmt.Errorf("count custom strategies: %w", err)
+	}
+	return n, nil
 }
 
 // OfDay implements strategy.Suggestions.
@@ -111,7 +125,7 @@ func (SuggestionRepository) OfDay(ctx context.Context, userID uuid.UUID, underly
 		return nil, err
 	}
 	var rows []suggestionRow
-	err = tx.Raw("SELECT * FROM suggestions WHERE user_id = ? AND underlying = ? AND date = ? ORDER BY id", userID, underlying, date).Scan(&rows).Error
+	err = tx.Raw("SELECT * FROM suggestions WHERE user_id = ? AND underlying = ? AND date = ? AND structure <> 'custom' ORDER BY id", userID, underlying, date).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

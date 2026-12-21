@@ -225,6 +225,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save a strategy built by hand as an open suggestion, to execute it into the journal
+         * @description The legs are priced at the last session and kept per unit; `units` is the number of units that was asked for.
+         */
+        post: operations["saveStrategy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{ticker}/strategies/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Price a strategy built by hand at the last session, and measure its risk. Saves nothing */
+        post: operations["evaluateStrategy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suggestions": {
         parameters: {
             query?: never;
@@ -1285,8 +1322,11 @@ export interface components {
         };
         /** @enum {string} */
         SuggestionStatus: "open" | "executed" | "ignored";
-        /** @enum {string} */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle";
+        /**
+         * @description custom is a strategy built by hand
+         * @enum {string}
+         */
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -1296,6 +1336,126 @@ export interface components {
             /** @description Absent for a share */
             strike?: number;
             price: number;
+            /** @description Units. Suggestions are priced per unit */
+            quantity?: number;
+        };
+        /**
+         * @description A leg as you ask for it. Its price is the last trade of the session
+         * @example {
+         *       "side": "buy",
+         *       "ticker": "PETRA40",
+         *       "quantity": 100
+         *     }
+         */
+        StrategyOrder: {
+            /** @enum {string} */
+            side: "buy" | "sell";
+            /** @description An option of the asset */
+            ticker: components["schemas"]["Ticker"];
+            /** @description Units */
+            quantity: number;
+        };
+        /**
+         * @example {
+         *       "legs": [
+         *         {
+         *           "side": "buy",
+         *           "ticker": "PETRA40",
+         *           "quantity": 100
+         *         },
+         *         {
+         *           "side": "sell",
+         *           "ticker": "PETRA44",
+         *           "quantity": 100
+         *         }
+         *       ]
+         *     }
+         */
+        StrategyRequest: {
+            /** @description At least one option; all options expire on the same day; each ticker once */
+            legs: components["schemas"]["StrategyOrder"][];
+        };
+        SavedStrategy: {
+            suggestion: components["schemas"]["Suggestion"];
+            /**
+             * @description Units of the per-unit legs that were asked for
+             * @example 100
+             */
+            units: number;
+        };
+        /** @description Sensitivities of the whole position in reais; a share has a delta of one per unit */
+        PositionGreeks: {
+            delta: number;
+            gamma: number;
+            /** @description Change after one session */
+            theta: number;
+            /** @description Change per percentage point of volatility */
+            vega: number;
+        };
+        /**
+         * @description For information only. It is not investment advice
+         * @example {
+         *       "underlying": "PETR4",
+         *       "date": "2026-12-18",
+         *       "spot": 40.69,
+         *       "expiry": "2027-01-15",
+         *       "sessions_to_expiry": 19,
+         *       "legs": [
+         *         {
+         *           "side": "buy",
+         *           "instrument": "call",
+         *           "ticker": "PETRA40",
+         *           "strike": 40,
+         *           "price": 2,
+         *           "quantity": 100
+         *         },
+         *         {
+         *           "side": "sell",
+         *           "instrument": "call",
+         *           "ticker": "PETRA44",
+         *           "strike": 44,
+         *           "price": 0.5,
+         *           "quantity": 100
+         *         }
+         *       ],
+         *       "cost": 150,
+         *       "max_profit": 250,
+         *       "max_loss": 150,
+         *       "breakevens": [
+         *         41.5
+         *       ],
+         *       "greeks": {
+         *         "delta": 21.4,
+         *         "gamma": 3.1,
+         *         "theta": -1.2,
+         *         "vega": 2.5
+         *       },
+         *       "prob_theoretical": 0.41
+         *     }
+         */
+        StrategyEvaluation: {
+            underlying: components["schemas"]["Ticker"];
+            /**
+             * Format: date
+             * @description The session whose prices were used
+             */
+            date: string;
+            spot: number;
+            /** Format: date */
+            expiry: string;
+            sessions_to_expiry: number;
+            legs: components["schemas"]["Leg"][];
+            /** @description Net reais for the whole position; negative when money is received */
+            cost: number;
+            /** @description Reais. Absent when the profit has no limit */
+            max_profit?: number;
+            /** @description Reais. Absent when the loss has no limit */
+            max_loss?: number;
+            breakevens: number[];
+            /** @description Absent when an option has no valuation */
+            greeks?: components["schemas"]["PositionGreeks"];
+            /** @description Chance of any profit at expiry in the pricing model. Absent without a volatility */
+            prob_theoretical?: number;
         };
         /** @description Prices of the share */
         Levels: {
@@ -1334,13 +1494,14 @@ export interface components {
             season: "carnival" | "year_end" | "copom_week" | "expiry_week" | "ordinary";
             /** Format: date */
             expiry: string;
+            /** @description The engine suggests two legs or more; a strategy built by hand may have one */
             legs: components["schemas"]["Leg"][];
             /** @description Net price per unit, negative when received */
             cost: number;
             /** @description Per unit. Absent when it has no limit */
             max_profit?: number;
-            /** @description Per unit */
-            max_loss: number;
+            /** @description Per unit. Absent when it has no limit */
+            max_loss?: number;
             breakevens: number[];
             levels: components["schemas"]["Levels"];
             /** @description Share of the chart checks that support the regime */
@@ -2042,6 +2203,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestionList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrategyRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved strategy */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedStrategy"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    evaluateStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrategyRequest"];
+            };
+        };
+        responses: {
+            /** @description The position priced at the last session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyEvaluation"];
                 };
             };
             400: components["responses"]["Problem"];

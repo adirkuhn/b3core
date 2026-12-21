@@ -30,7 +30,7 @@ type ScenariosPayload struct {
 var (
 	suggestionCreated = define(Definition{
 		Type: "strategy.suggestion.created", SchemaVersion: 1,
-		Description: "The engine suggested a position to a user.", Payload: SuggestionPayload{},
+		Description: "The engine suggested a position to a user, or a user saved one built by hand.", Payload: SuggestionPayload{},
 	})
 	suggestionIgnored = define(Definition{
 		Type: "strategy.suggestion.ignored", SchemaVersion: 1,

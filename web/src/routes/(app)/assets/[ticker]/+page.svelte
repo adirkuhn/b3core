@@ -10,6 +10,7 @@
 	import MarketChart from '#lib/market/MarketChart.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
 	import { strikeInterest, summary } from '#lib/market/workspace.ts';
+	import Builder from './Builder.svelte';
 	import Details from './Details.svelte';
 	import Horizons from './Horizons.svelte';
 	import OptionChain from './OptionChain.svelte';
@@ -29,10 +30,11 @@
 	let chosen = $state<string>();
 	const idea = $derived(suggestions?.find((s) => s.id === chosen)?.levels);
 
-	type Tab = 'ideas' | 'options' | 'details';
+	type Tab = 'ideas' | 'build' | 'options' | 'details';
 	let tab = $state<Tab>('ideas');
 	const tabs: { value: Tab; label: () => string }[] = [
 		{ value: 'ideas', label: () => t('page.tab.ideas') },
+		{ value: 'build', label: () => t('page.tab.build') },
 		{ value: 'options', label: () => t('page.tab.options') },
 		{ value: 'details', label: () => t('page.tab.details') }
 	];
@@ -162,6 +164,8 @@
 				</div>
 			{/if}
 			<Notice error={action.error} />
+		{:else if tab === 'build'}
+			<Builder ticker={asset.ticker} spot={close} options={data.chain.options} />
 		{:else if tab === 'options'}
 			<div class="row">
 				<h2>{t('page.options')}</h2>

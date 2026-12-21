@@ -437,7 +437,44 @@ const en = {
 	'idea.ignore': 'Ignore',
 	'idea.executed': 'Executed.',
 	'idea.open_journal': 'Open the journal',
-	'idea.ignored': 'Ignored'
+	'idea.ignored': 'Ignored',
+	'chain.call': 'call',
+	'chain.put': 'put',
+	'builder.legs': 'Legs',
+	'builder.hint':
+		'Choose up to four legs: options of the expiry chosen in Options, or the share. Prices are the last trades of the session.',
+	'builder.leg': 'Leg {n}',
+	'builder.side': 'Buy or sell',
+	'builder.instrument': 'Option or share',
+	'builder.share': '{ticker} share at {price}',
+	'builder.option': '{ticker} · {kind} {strike} · last {price}',
+	'builder.add': 'Add a leg',
+	'builder.remove': 'Remove',
+	'builder.invalid':
+		'Check the legs: at least one option, every option with the same expiry, and each ticker once.',
+	'builder.pay': 'You pay {amount}',
+	'builder.receive': 'You receive {amount}',
+	'builder.prices': 'Prices of {day}. Expires {expiry}, in {sessions} sessions.',
+	'builder.breakeven_at': 'break-even {price}',
+	'builder.greeks': 'Greeks of the position',
+	'builder.unlimited':
+		'The loss has no limit: a sharp move against the position can cost more than any margin you planned.',
+	'idea.theoretical_label': 'Chance of profit (model)',
+	'payoff.label': 'Result at expiry, from {low} to {high}',
+	'payoff.now': 'now {price}',
+	'payoff.at': 'If the share closes at {price} on expiry: {result}',
+	'payoff.hint': 'Point at the graph to read the result at a price.',
+	'idea.size': 'Units',
+	'idea.you_pay': 'You pay {amount} for {units}',
+	'idea.you_receive': 'You receive {amount} for {units}',
+	'idea.entry': 'Entry (share price)',
+	'idea.target': 'Target',
+	'idea.stop': 'Stop',
+	'idea.target_at': 'target {price}',
+	'idea.stop_at': 'stop {price}',
+	'structure.custom': 'Your strategy',
+	'builder.record': 'Save to record in the journal',
+	'builder.saved': 'Saved. Record it in the journal when you execute it:'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -880,7 +917,44 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.ignore': 'Ignorar',
 	'idea.executed': 'Executada.',
 	'idea.open_journal': 'Abrir o diário',
-	'idea.ignored': 'Ignorada'
+	'idea.ignored': 'Ignorada',
+	'chain.call': 'call',
+	'chain.put': 'put',
+	'builder.legs': 'Pernas',
+	'builder.hint':
+		'Escolha até quatro pernas: opções do vencimento escolhido em Opções, ou a ação. Os preços são os últimos negócios do pregão.',
+	'builder.leg': 'Perna {n}',
+	'builder.side': 'Comprar ou vender',
+	'builder.instrument': 'Opção ou ação',
+	'builder.share': 'Ação {ticker} a {price}',
+	'builder.option': '{ticker} · {kind} {strike} · último {price}',
+	'builder.add': 'Adicionar perna',
+	'builder.remove': 'Remover',
+	'builder.invalid':
+		'Confira as pernas: ao menos uma opção, todas as opções com o mesmo vencimento e cada ticker uma vez só.',
+	'builder.pay': 'Você paga {amount}',
+	'builder.receive': 'Você recebe {amount}',
+	'builder.prices': 'Preços de {day}. Vence em {expiry}, daqui a {sessions} pregões.',
+	'builder.breakeven_at': 'equilíbrio {price}',
+	'builder.greeks': 'Gregas da posição',
+	'builder.unlimited':
+		'A perda não tem limite: um movimento forte contra a posição pode custar mais do que a margem planejada.',
+	'idea.theoretical_label': 'Chance de lucro (modelo)',
+	'payoff.label': 'Resultado no vencimento, de {low} a {high}',
+	'payoff.now': 'agora {price}',
+	'payoff.at': 'Se a ação fechar a {price} no vencimento: {result}',
+	'payoff.hint': 'Aponte no gráfico para ler o resultado num preço.',
+	'idea.size': 'Quantidade',
+	'idea.you_pay': 'Você paga {amount} por {units}',
+	'idea.you_receive': 'Você recebe {amount} por {units}',
+	'idea.entry': 'Entrada (preço da ação)',
+	'idea.target': 'Alvo',
+	'idea.stop': 'Stop',
+	'idea.target_at': 'alvo {price}',
+	'idea.stop_at': 'stop {price}',
+	'structure.custom': 'Sua estratégia',
+	'builder.record': 'Salvar para registrar no diário',
+	'builder.saved': 'Salva. Registre no diário quando executar:'
 };
 
 export default { en, pt };

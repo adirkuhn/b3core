@@ -19,6 +19,15 @@ type legView struct {
 	Ticker     string  `json:"ticker"`
 	Strike     float64 `json:"strike,omitempty"`
 	Price      float64 `json:"price"`
+	Quantity   int     `json:"quantity,omitempty"`
+}
+
+func viewLegs(legs strategy.Position) []legView {
+	views := make([]legView, len(legs))
+	for i, l := range legs {
+		views[i] = legView{string(l.Side), string(l.Instrument), l.Ticker, l.Strike, l.Price, l.Quantity}
+	}
+	return views
 }
 
 type levelsView struct {
@@ -49,7 +58,7 @@ type suggestionView struct {
 	Legs            []legView    `json:"legs"`
 	Cost            float64      `json:"cost"`
 	MaxProfit       *float64     `json:"max_profit,omitempty"`
-	MaxLoss         float64      `json:"max_loss"`
+	MaxLoss         *float64     `json:"max_loss,omitempty"`
 	Breakevens      []float64    `json:"breakevens"`
 	Levels          levelsView   `json:"levels"`
 	ProbChart       float64      `json:"prob_chart"`
@@ -60,15 +69,15 @@ type suggestionView struct {
 }
 
 func viewSuggestion(s strategy.Suggestion) suggestionView {
-	loss, _ := s.Legs.MaxLoss() // the engine refuses unlimited losses
 	view := suggestionView{
 		ID: s.ID, URI: s.URI(), Underlying: s.Underlying, Date: formatDate(s.Date), Structure: string(s.Key.Structure),
 		Regime: string(s.Regime), Bracket: string(s.Bracket), Season: string(s.Season), Expiry: formatDate(s.Expiry),
-		Legs: mapped(s.Legs, func(l strategy.Leg) legView {
-			return legView{string(l.Side), string(l.Instrument), l.Ticker, l.Strike, l.Price}
-		}),
-		Cost: s.Legs.Cost(), MaxLoss: loss, Breakevens: append([]float64{}, s.Legs.Breakevens()...), Levels: levelsView(s.Levels),
+		Legs: viewLegs(s.Legs),
+		Cost: s.Legs.Cost(), Breakevens: append([]float64{}, s.Legs.Breakevens()...), Levels: levelsView(s.Levels),
 		ProbChart: s.ProbChart, ProbTheoretical: s.ProbTheoretical, Status: string(s.Status), CreatedAt: s.CreatedAt,
+	}
+	if loss, limited := s.Legs.MaxLoss(); limited {
+		view.MaxLoss = &loss
 	}
 	if profit, limited := s.Legs.MaxProfit(); limited {
 		view.MaxProfit = &profit
@@ -269,4 +278,84 @@ func (d API) summariseTrades(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, summaryView{Executed: found.Executed, Ignored: found.Ignored,
 		Results: mapped(found.Results, func(r journal.Result) resultView { return resultView{string(r.Structure), r.Trades, r.Wins, r.Profit} })})
+}
+
+type strategyOrder struct {
+	Side     string `json:"side" validate:"oneof=buy sell"`
+	Ticker   string `json:"ticker" validate:"min=5,max=12,alphanum,uppercase"`
+	Quantity int    `json:"quantity" validate:"min=1,max=100000000"`
+}
+
+type strategyRequest struct {
+	Legs []strategyOrder `json:"legs" validate:"min=1,max=4,dive"`
+}
+
+type evaluationView struct {
+	Underlying      string      `json:"underlying"`
+	Date            string      `json:"date"`
+	Spot            float64     `json:"spot"`
+	Expiry          string      `json:"expiry"`
+	Sessions        int         `json:"sessions_to_expiry"`
+	Legs            []legView   `json:"legs"`
+	Cost            float64     `json:"cost"`
+	MaxProfit       *float64    `json:"max_profit,omitempty"`
+	MaxLoss         *float64    `json:"max_loss,omitempty"`
+	Breakevens      []float64   `json:"breakevens"`
+	Greeks          *greeksView `json:"greeks,omitempty"`
+	ProbTheoretical *float64    `json:"prob_theoretical,omitempty"`
+}
+
+func (d API) evaluateStrategy(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	var body strategyRequest
+	if !decode(c, &body) {
+		return
+	}
+	e, err := d.EvaluateStrategy.Execute(c.Request.Context(), appstrategy.EvaluateInput{User: userOf(c), Ticker: ticker, Orders: body.orders()})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := evaluationView{Underlying: e.Ticker, Date: formatDate(e.Date), Spot: e.Spot, Expiry: formatDate(e.Expiry), Sessions: e.Sessions,
+		Legs: viewLegs(e.Legs), Cost: e.Cost, MaxProfit: e.MaxProfit, MaxLoss: e.MaxLoss, Breakevens: e.Breakevens, ProbTheoretical: e.Probability}
+	if view.Breakevens == nil {
+		view.Breakevens = []float64{}
+	}
+	if g := e.Greeks; g != nil {
+		view.Greeks = &greeksView{g.Delta, g.Gamma, g.Theta, g.Vega}
+	}
+	c.JSON(http.StatusOK, view)
+}
+
+func (r strategyRequest) orders() []strategy.Order {
+	orders := make([]strategy.Order, len(r.Legs))
+	for i, l := range r.Legs {
+		orders[i] = strategy.Order{Side: strategy.Side(l.Side), Ticker: l.Ticker, Quantity: l.Quantity}
+	}
+	return orders
+}
+
+type savedView struct {
+	Suggestion suggestionView `json:"suggestion"`
+	Units      int            `json:"units"`
+}
+
+func (d API) saveStrategy(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	var body strategyRequest
+	if !decode(c, &body) {
+		return
+	}
+	saved, err := d.SaveStrategy.Execute(c.Request.Context(), appstrategy.SaveInput{User: userOf(c), Ticker: ticker, Orders: body.orders(), Origin: originOf(c)})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, savedView{Suggestion: viewSuggestion(saved.Suggestion), Units: saved.Units})
 }

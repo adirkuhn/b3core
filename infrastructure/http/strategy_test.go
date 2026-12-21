@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -28,6 +30,8 @@ type fakeDesk struct {
 	err        error
 	user       identity.Identity
 	suggest    appstrategy.SuggestInput
+	evaluate   appstrategy.EvaluateInput
+	save       appstrategy.SaveInput
 	open       appjournal.OpenTradeInput
 	close      appjournal.CloseTradeInput
 	filter     strategy.Filter
@@ -38,8 +42,8 @@ func sampleSuggestion() strategy.Suggestion {
 	return strategy.Suggestion{ID: uuid.New(), Date: friday, Status: strategy.Open, CreatedAt: time.Now(),
 		Key: strategy.Key{Underlying: "ABCD4", Structure: strategy.LongStraddle, Regime: chart.Range, Bracket: strategy.Low, Season: strategy.YearEnd},
 		Idea: strategy.Idea{Structure: strategy.LongStraddle, Expiry: january, ProbChart: 0.75, ProbTheoretical: 0.4, Levels: strategy.Levels{Entry: 40, TargetUpper: new(44.0)},
-			Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2},
-				{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM400", Strike: 40, Price: 1.5}}},
+			Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2, Quantity: 1},
+				{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM400", Strike: 40, Price: 1.5, Quantity: 1}}},
 		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason}}
 }
 
@@ -59,6 +63,29 @@ func (f fakeSuggest) Execute(_ context.Context, in appstrategy.SuggestInput) ([]
 	return []strategy.Suggestion{sampleSuggestion()}, f.err
 }
 
+type fakeEvaluate struct{ *fakeDesk }
+
+func (f fakeEvaluate) Execute(_ context.Context, in appstrategy.EvaluateInput) (appstrategy.Evaluation, error) {
+	f.evaluate = in
+	legs := strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2, Quantity: 100},
+		{Side: strategy.Sell, Instrument: strategy.Stock, Ticker: "ABCD4", Price: 40, Quantity: 100}}
+	e := appstrategy.Evaluation{Ticker: "ABCD4", Date: friday, Spot: 40, Expiry: january, Sessions: 19, Legs: legs,
+		Evaluation: strategy.Evaluate(legs, nil, nil)}
+	e.Greeks = &pricing.Greeks{Delta: -50, Gamma: 10, Theta: -2, Vega: 5}
+	e.Probability = new(0.4)
+	return e, f.err
+}
+
+type fakeSave struct{ *fakeDesk }
+
+func (f fakeSave) Execute(_ context.Context, in appstrategy.SaveInput) (appstrategy.Saved, error) {
+	f.save = in
+	s := sampleSuggestion()
+	s.Key.Structure, s.Idea.Structure = strategy.Custom, strategy.Custom
+	s.Legs = strategy.Position{{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2, Quantity: 1}}
+	return appstrategy.Saved{Suggestion: s, Units: 100}, f.err
+}
+
 type fakeIgnore struct{ *fakeDesk }
 
 func (f fakeIgnore) Execute(_ context.Context, user identity.Identity, _ uuid.UUID, _ events.Origin) error {
@@ -73,7 +100,7 @@ func (f fakeSuggestions) List(_ context.Context, user identity.Identity, filter 
 	unknown := sampleSuggestion()
 	unknown.History = nil
 	unknown.Legs = unknown.Legs[:1]
-	unknown.Legs = append(unknown.Legs, strategy.Leg{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDA440", Strike: 44, Price: 0.5})
+	unknown.Legs = append(unknown.Legs, strategy.Leg{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDA440", Strike: 44, Price: 0.5, Quantity: 1})
 	return []strategy.Suggestion{unknown, sampleSuggestion()}, f.err
 }
 func (f fakeSuggestions) Find(_ context.Context, user identity.Identity, _ uuid.UUID) (strategy.Suggestion, error) {
@@ -111,6 +138,7 @@ func (f fakeTrades) Summary(_ context.Context, user identity.Identity) (journal.
 }
 
 const (
+	order = `{"legs":[{"side":"buy","ticker":"ABCDA400","quantity":100},{"side":"sell","ticker":"ABCD4","quantity":100}]}`
 	entry = `{"quantity":100,"price":-0.5,"day":"2026-12-18","notes":"x"}`
 	exit  = `{"price":-0.2,"day":"2026-12-18","reason":"target"}`
 )
@@ -129,6 +157,21 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"POST", "/assets/ABCD4/suggestions", "", nil, 200, ""},
 		{"POST", "/assets/ABCD4/suggestions", "", market.ErrAssetNotFound, 404, "NOT_FOUND"},
 		{"POST", "/assets/abcd4/suggestions", "", nil, 400, "INVALID_PARAMETER"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", order, nil, 200, ""},
+		{"POST", "/assets/ABCD4/strategies/evaluate", order, strategy.ErrInvalidLegs, 400, "INVALID_LEGS"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", order, strategy.ErrMixedExpiries, 400, "MIXED_EXPIRIES"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", order, market.ErrAssetNotFound, 404, "NOT_FOUND"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[]}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"buy","ticker":"ABCDA400","quantity":0}]}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"hold","ticker":"ABCDA400","quantity":1}]}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"buy","ticker":"abc","quantity":1}]}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"buy","ticker":"ABCDA400","quantity":1,"price":1}]}`, nil, 400, "MALFORMED_BODY"},
+		{"POST", "/assets/abcd4/strategies/evaluate", order, nil, 400, "INVALID_PARAMETER"},
+		{"POST", "/assets/ABCD4/strategies", order, nil, 201, ""},
+		{"POST", "/assets/ABCD4/strategies", order, strategy.ErrNoChart, 409, "TOO_LITTLE_HISTORY"},
+		{"POST", "/assets/ABCD4/strategies", order, strategy.ErrInvalidLegs, 400, "INVALID_LEGS"},
+		{"POST", "/assets/ABCD4/strategies", order, strategy.ErrTooManyStrategies, 409, "TOO_MANY_STRATEGIES"},
+		{"POST", "/assets/ABCD4/strategies", `{"legs":[]}`, nil, 400, "VALIDATION_FAILED"},
 		{"GET", "/suggestions?limit=1&status=open", "", nil, 200, ""},
 		{"GET", "/suggestions?status=x", "", nil, 400, "INVALID_PARAMETER"},
 		{"GET", "/suggestions?cursor=x", "", nil, 400, "INVALID_PARAMETER"},
@@ -172,6 +215,9 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 				if ok, problems := v.ValidateHttpResponse(r, w.Result()); !ok {
 					for _, p := range problems {
 						t.Errorf("%s: %s %s", p.Message, p.Reason, w.Body)
+						for _, e := range p.SchemaValidationErrors {
+							t.Errorf("  %s at %s", e.Reason, e.FieldPath)
+						}
 					}
 				}
 			}
@@ -190,6 +236,15 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	user := f.desk.suggest.User
 	if user.UserID == uuid.Nil || user.TenantID == uuid.Nil || f.desk.suggest.Ticker != "ABCD4" || f.desk.suggest.Origin.ActorURI != identity.URI(user.UserID) {
 		t.Errorf("suggest = %+v", f.desk.suggest)
+	}
+	do("POST", "/assets/ABCD4/strategies/evaluate", order)
+	want := []strategy.Order{{Side: strategy.Buy, Ticker: "ABCDA400", Quantity: 100}, {Side: strategy.Sell, Ticker: "ABCD4", Quantity: 100}}
+	if e := f.desk.evaluate; e.User != user || e.Ticker != "ABCD4" || !slices.Equal(e.Orders, want) {
+		t.Errorf("evaluate = %+v", e)
+	}
+	do("POST", "/assets/ABCD4/strategies", order)
+	if s := f.desk.save; s.User != user || s.Ticker != "ABCD4" || !slices.Equal(s.Orders, want) || s.Origin.ActorURI != identity.URI(user.UserID) {
+		t.Errorf("save = %+v", s)
 	}
 	do("POST", "/suggestions/"+entityID+"/trade", entry)
 	if o := f.desk.open; o.User != user || o.SuggestionID.String() != entityID || o.Entry != (journal.Entry{Quantity: 100, Price: -0.5, Day: friday, Notes: "x"}) {

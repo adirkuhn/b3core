@@ -249,7 +249,7 @@ Past scenarios were created or settled.
 
 ## `strategy.suggestion.created`
 
-The engine suggested a position to a user.
+The engine suggested a position to a user, or a user saved one built by hand.
 
 - Subject: `b3lab.events.strategy.suggestion.created`
 - Schema version: 1

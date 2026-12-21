@@ -24,7 +24,9 @@ const known = new Set([
 	'GOOGLE_REFUSED',
 	'GOOGLE_NOT_LINKED',
 	'GOOGLE_TAKEN',
-	'UNREACHABLE'
+	'UNREACHABLE',
+	'TOO_LITTLE_HISTORY',
+	'TOO_MANY_STRATEGIES'
 ]);
 
 const text = (code: string) => (known.has(code) ? t(`error.${code}` as Parameters<typeof t>[0]) : undefined);

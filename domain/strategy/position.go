@@ -28,7 +28,7 @@ const (
 	Put   Instrument = "put"
 )
 
-// Leg is one unit of a share or an option.
+// Leg is a share or an option bought or sold in a number of units.
 type Leg struct {
 	Side       Side
 	Instrument Instrument
@@ -36,13 +36,16 @@ type Leg struct {
 	// Strike is zero for a share.
 	Strike float64
 	Price  float64
+	// Quantity is one in suggestions, which are priced per unit.
+	Quantity int
 }
 
+// sign is the units held: negative when sold.
 func (l Leg) sign() float64 {
 	if l.Side == Sell {
-		return -1
+		return -float64(l.Quantity)
 	}
-	return 1
+	return float64(l.Quantity)
 }
 
 // valueAt returns what one bought unit is worth at expiry.
@@ -60,7 +63,7 @@ func (l Leg) valueAt(spot float64) float64 {
 // Position is a set of legs that expire on the same day.
 type Position []Leg
 
-// Cost is the net price of a unit. It is negative when money is received.
+// Cost is the net price of the position. It is negative when money is received.
 func (p Position) Cost() float64 {
 	var cost float64
 	for _, l := range p {
@@ -160,6 +163,28 @@ func (p Position) ProbabilityOfProfit(prices pricing.Distribution) float64 {
 	return probability
 }
 
+// Greeks returns the sensitivities of the whole position from those of each
+// option by ticker. A share has a delta of one. It returns false when an
+// option has no valuation.
+func (p Position) Greeks(valuations map[string]pricing.Greeks) (pricing.Greeks, bool) {
+	var total pricing.Greeks
+	for _, l := range p {
+		g := pricing.Greeks{Delta: 1}
+		if l.Instrument != Stock {
+			var ok bool
+			if g, ok = valuations[l.Ticker]; !ok {
+				return pricing.Greeks{}, false
+			}
+		}
+		units := l.sign()
+		total.Delta += units * g.Delta
+		total.Gamma += units * g.Gamma
+		total.Theta += units * g.Theta
+		total.Vega += units * g.Vega
+	}
+	return total, true
+}
+
 // Structure is the name of a kind of position.
 type Structure string
 
@@ -173,6 +198,8 @@ const (
 	CoveredCall    Structure = "covered_call"
 	Collar         Structure = "collar"
 	LongStraddle   Structure = "long_straddle"
+	// Custom is a position built by hand.
+	Custom Structure = "custom"
 )
 
 // Levels are prices of the share that matter for managing a position.

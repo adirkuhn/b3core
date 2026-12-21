@@ -29,5 +29,10 @@ export default defineConfig({
 	],
 	// In production a reverse proxy does this.
 	server: { proxy: { '/api/v1/admin': admin, '/api/v1/setup': admin, '/api': api } },
-	test: { environment: 'jsdom', include: ['src/**/*.test.ts'], restoreMocks: true }
+	test: {
+		environment: 'jsdom',
+		include: ['src/**/*.test.ts'],
+		setupFiles: ['src/test-setup.ts'],
+		restoreMocks: true
+	}
 });

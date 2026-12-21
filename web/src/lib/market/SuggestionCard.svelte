@@ -3,16 +3,19 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatDay, formatNet, formatPrice, formatShare, scopeName, structureName } from './format.ts';
+	import { formatMoney, formatWhole } from '#lib/i18n/format.ts';
+	import { formatDay, formatPrice, formatShare, scopeName, structureName } from './format.ts';
+	import Payoff from './Payoff.svelte';
 
-	type Props = { suggestion: Schemas['Suggestion']; chosen?: boolean; onchoose?: () => void };
-	let { suggestion, chosen = false, onchoose }: Props = $props();
+	type Props = { suggestion: Schemas['Suggestion']; chosen?: boolean; onchoose?: () => void; size?: number };
+	let { suggestion, chosen = false, onchoose, size = 100 }: Props = $props();
 
 	const action = new Action();
 	let decided = $state<Schemas['SuggestionStatus']>();
 	const status = $derived(decided ?? suggestion.status);
 	let executing = $state(false);
-	let quantity = $state(100);
+	// svelte-ignore state_referenced_locally
+	let quantity = $state(size);
 	let typedPrice = $state<number>();
 	let day = $state(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }));
 	let notes = $state('');
@@ -20,6 +23,15 @@
 	const price = $derived(typedPrice ?? Number(Math.abs(suggestion.cost).toFixed(2)));
 	const path = $derived({ id: suggestion.id });
 	const history = $derived(suggestion.prob_historical);
+	const units = $derived(quantity >= 1 ? quantity : 1);
+	const sized = $derived(suggestion.legs.map((l) => ({ ...l, quantity: units * (l.quantity ?? 1) })));
+	const levels = $derived(suggestion.levels);
+	const targets = $derived([levels.target_lower, levels.target_upper].filter((n) => n !== undefined));
+	const stops = $derived([levels.stop_lower, levels.stop_upper].filter((n) => n !== undefined));
+	const marks = $derived([
+		...targets.map((price) => ({ price, label: t('idea.target_at', { price: formatPrice(price) }) })),
+		...stops.map((price) => ({ price, label: t('idea.stop_at', { price: formatPrice(price) }) }))
+	]);
 
 	const ignore = () =>
 		action.run(async () => {
@@ -45,10 +57,15 @@
 			<button type="button" aria-pressed={chosen} onclick={onchoose}>{t('idea.show_levels')}</button>
 		{/if}
 	</header>
+	<label class="size">
+		<span>{t('idea.size')}</span>
+		<input type="number" min="1" max="100000000" step="100" bind:value={quantity} />
+	</label>
 	<ul>
 		{#each suggestion.legs as leg (leg.ticker)}
 			<li>
 				{t(leg.side === 'buy' ? 'idea.buy' : 'idea.sell')}
+				{formatWhole(units * (leg.quantity ?? 1))}
 				{leg.ticker}
 				{#if leg.strike !== undefined}{t('idea.leg_strike', {
 						instrument: leg.instrument,
@@ -58,19 +75,38 @@
 			</li>
 		{/each}
 	</ul>
+	<p class="money">
+		{t(received ? 'idea.you_receive' : 'idea.you_pay', {
+			amount: formatMoney(Math.abs(suggestion.cost) * units),
+			units: formatWhole(units)
+		})}
+	</p>
+	<Payoff legs={sized} spot={suggestion.levels.entry} {marks} height={200} />
 	<dl>
-		<dt>{t('idea.net')}</dt>
-		<dd>{formatNet(suggestion.cost)}</dd>
 		<dt>{t('idea.max_profit')}</dt>
-		<dd>{suggestion.max_profit === undefined ? t('idea.no_limit') : formatPrice(suggestion.max_profit)}</dd>
+		<dd>
+			{suggestion.max_profit === undefined ? t('idea.no_limit') : formatMoney(suggestion.max_profit * units)}
+		</dd>
 		<dt>{t('idea.max_loss')}</dt>
-		<dd>{formatPrice(suggestion.max_loss)}</dd>
+		<dd>
+			{suggestion.max_loss === undefined ? t('idea.no_limit') : formatMoney(suggestion.max_loss * units)}
+		</dd>
 		<dt>{t('idea.breakeven')}</dt>
 		<dd>
 			{new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(
 				suggestion.breakevens.map(formatPrice)
 			)}
 		</dd>
+		<dt>{t('idea.entry')}</dt>
+		<dd>{formatPrice(suggestion.levels.entry)}</dd>
+		{#if targets.length}
+			<dt>{t('idea.target')}</dt>
+			<dd>{targets.map(formatPrice).join(' · ')}</dd>
+		{/if}
+		{#if stops.length}
+			<dt>{t('idea.stop')}</dt>
+			<dd>{stops.map(formatPrice).join(' · ')}</dd>
+		{/if}
 		<dt>{t('idea.expiry')}</dt>
 		<dd>{formatDay(suggestion.expiry)}</dd>
 	</dl>
@@ -97,18 +133,6 @@
 		{#if executing}
 			<form class="stack" onsubmit={execute}>
 				<div class="row">
-					<div class="field">
-						<label for="q-{suggestion.id}">{t('idea.units')}</label>
-						<input
-							id="q-{suggestion.id}"
-							type="number"
-							min="1"
-							max="100000000"
-							step="1"
-							required
-							bind:value={quantity}
-						/>
-					</div>
 					<div class="field">
 						<label for="p-{suggestion.id}">{t(received ? 'idea.price_received' : 'idea.price_paid')}</label>
 						<input
@@ -176,6 +200,19 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.size {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		color: var(--muted);
+	}
+	.size input {
+		width: 8rem;
+	}
+	.money {
+		font-size: 1.25rem;
+		font-weight: 650;
 	}
 	dl {
 		grid-template-columns: max-content 1fr;

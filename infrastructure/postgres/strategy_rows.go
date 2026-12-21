@@ -13,6 +13,8 @@ type legRow struct {
 	Ticker     string  `json:"ticker"`
 	Strike     float64 `json:"strike,omitempty"`
 	Price      float64 `json:"price"`
+	// Quantity is absent in legs stored before it existed, which were one unit.
+	Quantity int `json:"quantity,omitempty"`
 }
 
 type levelsRow struct {
@@ -26,7 +28,7 @@ type levelsRow struct {
 func legRows(legs strategy.Position) []legRow {
 	rows := make([]legRow, len(legs))
 	for i, l := range legs {
-		rows[i] = legRow{string(l.Side), string(l.Instrument), l.Ticker, l.Strike, l.Price}
+		rows[i] = legRow{string(l.Side), string(l.Instrument), l.Ticker, l.Strike, l.Price, l.Quantity}
 	}
 	return rows
 }
@@ -38,7 +40,7 @@ func parseLegs(data []byte) (strategy.Position, error) {
 	}
 	legs := make(strategy.Position, len(rows))
 	for i, r := range rows {
-		legs[i] = strategy.Leg{Side: strategy.Side(r.Side), Instrument: strategy.Instrument(r.Instrument), Ticker: r.Ticker, Strike: r.Strike, Price: r.Price}
+		legs[i] = strategy.Leg{Side: strategy.Side(r.Side), Instrument: strategy.Instrument(r.Instrument), Ticker: r.Ticker, Strike: r.Strike, Price: r.Price, Quantity: max(r.Quantity, 1)}
 	}
 	return legs, nil
 }

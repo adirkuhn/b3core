@@ -14,13 +14,13 @@ import (
 )
 
 func option(side strategy.Side, kind strategy.Instrument, strike, price float64) strategy.Leg {
-	return strategy.Leg{Side: side, Instrument: kind, Strike: strike, Price: price}
+	return strategy.Leg{Side: side, Instrument: kind, Strike: strike, Price: price, Quantity: 1}
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func TestPayoff(t *testing.T) {
-	share := strategy.Leg{Side: strategy.Buy, Instrument: strategy.Stock, Price: 40}
+	share := strategy.Leg{Side: strategy.Buy, Instrument: strategy.Stock, Price: 40, Quantity: 1}
 	unlimited := math.Inf(1)
 	for name, tt := range map[string]struct {
 		legs                  strategy.Position
@@ -190,5 +190,49 @@ func TestBracketAndSeason(t *testing.T) {
 		if got := strategy.SeasonOf(calendar.ContextOf(calendar.Date(date[0], time.Month(date[1]), date[2]))); got != want {
 			t.Errorf("%v: %s, want %s", date, got, want)
 		}
+	}
+}
+
+func TestQuantities(t *testing.T) {
+	call := func(side strategy.Side, strike, price float64, quantity int) strategy.Leg {
+		return strategy.Leg{Side: side, Instrument: strategy.Call, Ticker: "C" + string(side), Strike: strike, Price: price, Quantity: quantity}
+	}
+	// Two calls bought for each one sold: the profit keeps growing above 44.
+	ratio := strategy.Position{call(strategy.Buy, 40, 2, 200), call(strategy.Sell, 44, 0.5, 100)}
+	if !near(ratio.Cost(), 350) {
+		t.Errorf("cost = %v, want 350", ratio.Cost())
+	}
+	if _, limited := ratio.MaxProfit(); limited {
+		t.Error("the profit should have no limit")
+	}
+	if loss, limited := ratio.MaxLoss(); !limited || !near(loss, 350) {
+		t.Errorf("max loss = %v, %v, want 350", loss, limited)
+	}
+	if got := ratio.Breakevens(); !slices.EqualFunc(got, []float64{41.75}, near) {
+		t.Errorf("break-evens = %v, want 41.75", got)
+	}
+	if !near(ratio.ProfitAt(46), 200*6-100*2-350) {
+		t.Errorf("profit at 46 = %v", ratio.ProfitAt(46))
+	}
+}
+
+func TestPositionGreeks(t *testing.T) {
+	position := strategy.Position{
+		{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "PETRA40", Strike: 40, Price: 2, Quantity: 200},
+		{Side: strategy.Sell, Instrument: strategy.Put, Ticker: "PETRM38", Strike: 38, Price: 1, Quantity: 100},
+		{Side: strategy.Buy, Instrument: strategy.Stock, Ticker: "PETR4", Price: 40, Quantity: 100},
+	}
+	valuations := map[string]pricing.Greeks{
+		"PETRA40": {Delta: 0.5, Gamma: 0.1, Theta: -0.02, Vega: 0.05},
+		"PETRM38": {Delta: -0.4, Gamma: 0.1, Theta: -0.01, Vega: 0.05},
+	}
+	got, ok := position.Greeks(valuations)
+	want := pricing.Greeks{Delta: 240, Gamma: 10, Theta: -3, Vega: 5}
+	if !ok || !near(got.Delta, want.Delta) || !near(got.Gamma, want.Gamma) || !near(got.Theta, want.Theta) || !near(got.Vega, want.Vega) {
+		t.Errorf("greeks = %+v, %v, want %+v", got, ok, want)
+	}
+	delete(valuations, "PETRM38")
+	if _, ok := position.Greeks(valuations); ok {
+		t.Error("an option without a valuation should leave the Greeks unknown")
 	}
 }

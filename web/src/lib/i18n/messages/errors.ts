@@ -26,7 +26,10 @@ const en = {
 	'error.GOOGLE_TAKEN': 'This Google account is already linked to another user.',
 	'error.UNREACHABLE': 'The server cannot be reached. Try again in a moment.',
 	'error.unexpected': 'Something went wrong on the server.',
-	'error.request_id': 'Something went wrong on the server. Report it with request ID {id}.'
+	'error.request_id': 'Something went wrong on the server. Report it with request ID {id}.',
+	'error.TOO_LITTLE_HISTORY':
+		'The asset has too little history to read its chart, so the strategy cannot be saved.',
+	'error.TOO_MANY_STRATEGIES': 'You saved 50 strategies on this asset today, the most a day allows.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -57,7 +60,10 @@ const pt: Record<keyof typeof en, string> = {
 	'error.GOOGLE_TAKEN': 'Esta conta Google já está ligada a outro usuário.',
 	'error.UNREACHABLE': 'O servidor não responde. Tente de novo em instantes.',
 	'error.unexpected': 'Algo deu errado no servidor.',
-	'error.request_id': 'Algo deu errado no servidor. Informe o ID de requisição {id}.'
+	'error.request_id': 'Algo deu errado no servidor. Informe o ID de requisição {id}.',
+	'error.TOO_LITTLE_HISTORY':
+		'O ativo tem pouco histórico para ler o gráfico, então a estratégia não pode ser salva.',
+	'error.TOO_MANY_STRATEGIES': 'Você salvou 50 estratégias neste ativo hoje, o máximo por dia.'
 };
 
 export default { en, pt };

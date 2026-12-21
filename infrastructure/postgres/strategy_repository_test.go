@@ -122,6 +122,37 @@ func TestFromScenariosToJournal(t *testing.T) {
 		t.Errorf("a second request returns the same: %+v, %v", again, err)
 	}
 
+	// Strategies built by hand: any number a day, apart from the engine's.
+	save := appstrategy.NewSave(app, analyse, prices, suggestions, recorder, clock)
+	orders := make([]strategy.Order, len(first.Legs))
+	for i, l := range first.Legs {
+		orders[i] = strategy.Order{Side: l.Side, Ticker: l.Ticker, Quantity: 200 * (i + 1)}
+	}
+	var custom appstrategy.Saved
+	for range 2 {
+		saved, err := save.Execute(t.Context(), appstrategy.SaveInput{User: ana.identity(), Ticker: "ABCD4", Orders: orders, Origin: origin})
+		if err != nil || saved.Units != 200 || saved.Suggestion.Key.Structure != strategy.Custom {
+			t.Fatalf("saved = %+v, %v", saved, err)
+		}
+		mine, err := appstrategy.NewBrowse(app, suggestions).Find(t.Context(), ana.identity(), saved.Suggestion.ID)
+		if err != nil || mine.Legs[1].Quantity != 2 || !reflect.DeepEqual(mine.Legs, saved.Suggestion.Legs) {
+			t.Errorf("read back = %+v, %v", mine.Legs, err)
+		}
+		custom = saved
+	}
+	if err := app.WithTenant(t.Context(), ana.identity().TenantID, func(ctx context.Context) error {
+		n, err := suggestions.CountCustom(ctx, ana.identity().UserID, "ABCD4", today)
+		if n != 2 {
+			t.Errorf("custom strategies = %d", n)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin}); err != nil || !reflect.DeepEqual(again, found) {
+		t.Errorf("strategies built by hand are not the engine's: %d, %v", len(again), err)
+	}
+
 	browse := appstrategy.NewBrowse(app, suggestions)
 	store := appjournal.Store{Transactor: app, Suggestions: suggestions, Trades: trades, Recorder: recorder, Clock: clock}
 	open, closeTrade, diary := appjournal.NewOpenTrade(store), appjournal.NewCloseTrade(store), appjournal.NewBrowse(app, trades)
@@ -196,8 +227,16 @@ func TestFromScenariosToJournal(t *testing.T) {
 	}
 	open1, err := browse.List(t.Context(), ana.identity(), strategy.Filter{Status: strategy.Open, Limit: 9})
 	all, err2 := browse.List(t.Context(), ana.identity(), strategy.Filter{Limit: 9})
-	if err != nil || err2 != nil || len(all) != len(found) || len(open1) != len(found)-1 {
+	if err != nil || err2 != nil || len(all) != len(found)+2 || len(open1) != len(found)+1 {
 		t.Errorf("open %d of %d, %v, %v", len(open1), len(all), err, err2)
+	}
+
+	// A strategy built by hand goes into the journal like a suggestion.
+	cost := custom.Suggestion.Legs.Cost()
+	handmade, err := open.Execute(t.Context(), appjournal.OpenTradeInput{User: ana.identity(), SuggestionID: custom.Suggestion.ID,
+		Entry: journal.Entry{Quantity: int64(custom.Units), Price: cost, Day: today}, Origin: origin})
+	if err != nil || handmade.Structure != strategy.Custom || handmade.Quantity != 200 {
+		t.Errorf("custom trade = %+v, %v", handmade, err)
 	}
 }
 

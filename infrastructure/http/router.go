@@ -76,6 +76,14 @@ type (
 	SuggestStrategies interface {
 		Execute(ctx context.Context, input appstrategy.SuggestInput) ([]strategy.Suggestion, error)
 	}
+	// EvaluateStrategy measures a strategy built by hand.
+	EvaluateStrategy interface {
+		Execute(ctx context.Context, input appstrategy.EvaluateInput) (appstrategy.Evaluation, error)
+	}
+	// SaveStrategy keeps a strategy built by hand as a suggestion.
+	SaveStrategy interface {
+		Execute(ctx context.Context, input appstrategy.SaveInput) (appstrategy.Saved, error)
+	}
 	// IgnoreSuggestion records that the user passes on a suggestion.
 	IgnoreSuggestion interface {
 		Execute(ctx context.Context, user identity.Identity, id uuid.UUID, origin events.Origin) error
@@ -187,6 +195,8 @@ type API struct {
 	AnalyseAsset AnalyseAsset
 
 	SuggestStrategies SuggestStrategies
+	EvaluateStrategy  EvaluateStrategy
+	SaveStrategy      SaveStrategy
 	IgnoreSuggestion  IgnoreSuggestion
 	Suggestions       Suggestions
 	OpenTrade         OpenTrade
@@ -250,6 +260,8 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.GET("/assets/:ticker/options", d.getOptionChain)
 	prices.GET("/options/:ticker", d.getOption)
 	prices.POST("/assets/:ticker/suggestions", d.suggestStrategies)
+	prices.POST("/assets/:ticker/strategies/evaluate", d.evaluateStrategy)
+	prices.POST("/assets/:ticker/strategies", d.saveStrategy)
 	prices.GET("/suggestions", d.listSuggestions)
 	prices.GET("/suggestions/:id", d.getSuggestion)
 	private.POST("/suggestions/:id/ignore", d.ignoreSuggestion)

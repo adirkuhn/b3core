@@ -127,8 +127,11 @@ type Filter struct {
 type Suggestions interface {
 	// Add returns false when the user has the same suggestion already.
 	Add(ctx context.Context, tenantID uuid.UUID, s Suggestion) (bool, error)
-	// OfDay returns the suggestions of a user for an asset and session.
+	// OfDay returns the suggestions of the engine to a user for an asset and
+	// session, without the strategies built by hand.
 	OfDay(ctx context.Context, userID uuid.UUID, underlying string, date time.Time) ([]Suggestion, error)
+	// CountCustom counts the strategies a user built by hand on an asset for a session.
+	CountCustom(ctx context.Context, userID uuid.UUID, underlying string, date time.Time) (int, error)
 	List(ctx context.Context, userID uuid.UUID, filter Filter) ([]Suggestion, error)
 	// Find returns ErrNotFound for suggestions of other users, too.
 	Find(ctx context.Context, userID, id uuid.UUID) (Suggestion, error)

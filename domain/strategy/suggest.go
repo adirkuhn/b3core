@@ -176,7 +176,7 @@ func newMenu(s Situation) (menu, bool) {
 		}
 		if o.Expiry.Equal(m.expiry) {
 			m.options = append(m.options, o)
-			m.stock = Leg{Side: Buy, Instrument: Stock, Ticker: o.Underlying, Price: s.Spot}
+			m.stock = Leg{Side: Buy, Instrument: Stock, Ticker: o.Underlying, Price: s.Spot, Quantity: 1}
 		}
 	}
 	return m, len(m.options) > 0
@@ -203,7 +203,7 @@ func leg(side Side, o market.OptionQuote) Leg {
 	if o.Kind == pricing.Put {
 		instrument = Put
 	}
-	return Leg{Side: side, Instrument: instrument, Ticker: o.Ticker, Strike: o.Strike, Price: o.Close}
+	return Leg{Side: side, Instrument: instrument, Ticker: o.Ticker, Strike: o.Strike, Price: o.Close, Quantity: 1}
 }
 
 func (m menu) build(structure Structure) (Position, bool) {
