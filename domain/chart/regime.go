@@ -43,6 +43,12 @@ type Analysis struct {
 	// Support and Resistance are the extremes of the last 20 sessions.
 	Support    float64
 	Resistance float64
+	// Pivots, Patterns and Trend are what a chart draws.
+	Pivots   []Pivot
+	Patterns []Pattern
+	// Trend is nil when the swings do not form one.
+	Trend    *Line
+	Decision Decision
 }
 
 const (
@@ -83,6 +89,12 @@ func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
 		a.Score = float64(agreeing) / float64(len(candidate.checks))
 		break
 	}
+	a.Pivots = Pivots(bars, PivotBars)
+	a.Patterns = Patterns(bars, a.Pivots)
+	if line, ok := TrendLine(bars, a.Pivots, a.Regime); ok {
+		a.Trend = &line
+	}
+	a.Decision = Decide(a, last.Close, t)
 	return a, true
 }
 

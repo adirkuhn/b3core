@@ -280,8 +280,16 @@ func TestAnalyse(t *testing.T) {
 	for i := range bars[110:] {
 		bars[110+i].Distribution = 1
 	}
+	horizons, agreement := app.ReadHorizons(bars)
+	if len(horizons) != 2 || horizons[1].Horizon != chart.Medium || horizons[1].Trend != chart.TrendUp ||
+		agreement == nil || agreement.Kind != chart.Aligned {
+		t.Errorf("horizons %+v, agreement %+v", horizons, agreement)
+	}
 	bars[110].Open, bars[119].Volatility = 5, nil // a split, and no options today
 	if got := app.Analyse(bars, chart.DefaultThresholds); got.Chart != nil || got.Sessions > 10 || got.VolatilityRank != nil {
 		t.Errorf("after a split: %+v", got)
+	}
+	if horizons, agreement := app.ReadHorizons(bars); len(horizons) != 0 || agreement != nil {
+		t.Errorf("horizons after a split: %+v", horizons)
 	}
 }

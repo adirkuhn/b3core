@@ -95,6 +95,38 @@ type chartView struct {
 	Candle     string         `json:"candle,omitempty"`
 	Support    float64        `json:"support"`
 	Resistance float64        `json:"resistance"`
+	Pivots     []pivotView    `json:"pivots"`
+	Patterns   []patternView  `json:"patterns"`
+	Trend      *lineView      `json:"trend,omitempty"`
+	Decision   decisionView   `json:"decision"`
+}
+
+type pivotView struct {
+	Date  string  `json:"date"`
+	Price float64 `json:"price"`
+	Kind  string  `json:"kind"`
+}
+
+type patternView struct {
+	Date   string `json:"date"`
+	Candle string `json:"candle"`
+}
+
+type pointView struct {
+	Date  string  `json:"date"`
+	Price float64 `json:"price"`
+}
+
+type lineView struct {
+	From pointView `json:"from"`
+	To   pointView `json:"to"`
+}
+
+type decisionView struct {
+	Action    string   `json:"action"`
+	Direction string   `json:"direction,omitempty"`
+	Reason    string   `json:"reason"`
+	Trigger   *float64 `json:"trigger,omitempty"`
 }
 
 type rankView struct {
@@ -119,14 +151,88 @@ type calendarView struct {
 }
 
 type analysisView struct {
-	Ticker         string       `json:"ticker"`
-	Date           string       `json:"date"`
-	Close          float64      `json:"close"`
-	Sessions       int          `json:"sessions"`
-	Chart          *chartView   `json:"chart,omitempty"`
-	Volatility     *float64     `json:"volatility,omitempty"`
-	VolatilityRank *rankView    `json:"volatility_rank,omitempty"`
-	Calendar       calendarView `json:"calendar"`
+	Ticker         string         `json:"ticker"`
+	Date           string         `json:"date"`
+	Close          float64        `json:"close"`
+	Sessions       int            `json:"sessions"`
+	Chart          *chartView     `json:"chart,omitempty"`
+	Volatility     *float64       `json:"volatility,omitempty"`
+	VolatilityRank *rankView      `json:"volatility_rank,omitempty"`
+	Calendar       calendarView   `json:"calendar"`
+	Horizons       []horizonView  `json:"horizons"`
+	Agreement      *agreementView `json:"agreement,omitempty"`
+}
+
+type averageView struct {
+	Name  string  `json:"name"`
+	Value float64 `json:"value"`
+}
+
+type zoneView struct {
+	Low      float64  `json:"low"`
+	High     float64  `json:"high"`
+	Strength int      `json:"strength"`
+	Touches  []string `json:"touches"`
+}
+
+type horizonView struct {
+	Horizon    string        `json:"horizon"`
+	Interval   string        `json:"interval"`
+	Trend      string        `json:"trend"`
+	Average    averageView   `json:"average"`
+	Line       *lineView     `json:"line,omitempty"`
+	Pivots     []pivotView   `json:"pivots"`
+	Zones      []zoneView    `json:"zones"`
+	Support    *zoneView     `json:"support,omitempty"`
+	Resistance *zoneView     `json:"resistance,omitempty"`
+	Patterns   []patternView `json:"patterns"`
+}
+
+type sharedView struct {
+	Price    float64  `json:"price"`
+	Horizons []string `json:"horizons"`
+}
+
+type agreementView struct {
+	Kind      string       `json:"kind"`
+	Direction string       `json:"direction"`
+	Shared    []sharedView `json:"shared"`
+}
+
+func viewZone(z chart.Zone) zoneView {
+	return zoneView{Low: z.Low, High: z.High, Strength: z.Strength, Touches: mapped(z.Touches, formatDate)}
+}
+
+func viewLine(l *chart.Line) *lineView {
+	if l == nil {
+		return nil
+	}
+	return &lineView{From: pointView{formatDate(l.From.Date), l.From.Price}, To: pointView{formatDate(l.To.Date), l.To.Price}}
+}
+
+func viewPivot(p chart.Pivot) pivotView {
+	return pivotView{Date: formatDate(p.Date), Price: p.Price, Kind: string(p.Kind)}
+}
+
+func viewPattern(p chart.Pattern) patternView {
+	return patternView{Date: formatDate(p.Date), Candle: string(p.Candle)}
+}
+
+func viewHorizon(h chart.HorizonAnalysis) horizonView {
+	interval := chart.Daily
+	if h.Horizon == chart.Long {
+		interval = chart.Weekly
+	}
+	view := horizonView{Horizon: string(h.Horizon), Interval: string(interval), Trend: string(h.Trend),
+		Average: averageView{string(h.Average), h.AverageValue}, Line: viewLine(h.Line),
+		Pivots: mapped(h.Pivots, viewPivot), Zones: mapped(h.Zones, viewZone), Patterns: mapped(h.Patterns, viewPattern)}
+	if h.Support != nil {
+		view.Support = new(viewZone(*h.Support))
+	}
+	if h.Resistance != nil {
+		view.Resistance = new(viewZone(*h.Resistance))
+	}
+	return view
 }
 
 type greeksView struct {
@@ -224,10 +330,22 @@ func viewAnalysis(a appmarket.Analysis) analysisView {
 			Regime: string(c.Regime), Score: c.Score, Candle: string(c.Candle), Support: c.Support, Resistance: c.Resistance,
 			Checks:     mapped(c.Checks, func(check chart.Check) checkView { return checkView(check) }),
 			Indicators: indicatorsView(c.Indicators),
+			Pivots:     mapped(c.Pivots, viewPivot),
+			Patterns:   mapped(c.Patterns, viewPattern),
+			Decision: decisionView{Action: string(c.Decision.Action), Direction: string(c.Decision.Direction),
+				Reason: string(c.Decision.Reason), Trigger: c.Decision.Trigger},
 		}
+		view.Chart.Trend = viewLine(c.Trend)
 	}
 	if a.VolatilityRank != nil {
 		view.VolatilityRank = new(rankView(*a.VolatilityRank))
+	}
+	view.Horizons = mapped(a.Horizons, viewHorizon)
+	if g := a.Agreement; g != nil {
+		view.Agreement = &agreementView{Kind: string(g.Kind), Direction: string(g.Direction),
+			Shared: mapped(g.Shared, func(s chart.SharedLevel) sharedView {
+				return sharedView{Price: s.Price, Horizons: mapped(s.Horizons, func(h chart.Horizon) string { return string(h) })}
+			})}
 	}
 	return view
 }
@@ -325,7 +443,12 @@ func (d API) listBars(c *gin.Context) {
 	if !ok {
 		return
 	}
-	found, err := d.Market.Bars(c.Request.Context(), ticker, to, limit)
+	interval := chart.Interval(c.DefaultQuery("interval", string(chart.Daily)))
+	if !slices.Contains([]chart.Interval{chart.Daily, chart.Weekly, chart.Monthly}, interval) {
+		invalidParameter(c, "interval")
+		return
+	}
+	found, err := d.Market.Bars(c.Request.Context(), ticker, to, limit, interval)
 	if err != nil {
 		d.fail(c, err)
 		return

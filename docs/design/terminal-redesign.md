@@ -42,3 +42,153 @@
 - Search ranks the ticker typed first. The API orders matches by ticker, so the page asks for 20 and ranks them.
 - Left out: the order by cheapest volatility. The IV Rank is computed in Go when it is read, so sorting by it needs it stored at import.
 - Next: ideas calculated for the 30 most traded assets after each import, so that criterion 1 holds without a click. Until then the ideas column has a button.
+
+## Revision after review (2026-12-21)
+
+**Status: proposal. No code before the user approves it.**
+
+The user rejected the three columns. They asked for one column with the filters on top, a look that mixes an options platform, a charting tool and a terminal, and these missing things: readable text, clear entries, the money paid or received, a payoff graph, target and profit, chart details and trend, support, resistance and patterns drawn on the chart, other time frames, a decision to enter or wait, and a strategy of their own.
+
+### Layout
+
+```
+header:  b3core  Market Ideas Journal   [find /]             Admin Account
+filters: [Most traded|Gains|Losses] [Shares|Funds|BDRs]  PETR4 40.69 +1.5% | VALE3 ... (strip, scrolls)
+asset:   PETR4 PETROBRAS PN   40.69 +1.5%           [ WAIT: enter above 41.20 ]
+         Downtrend since 14 Oct. Support 38.73, resistance 44.87. Options cheap (IV Rank 12%).
+chart:   [1D 1W 1M] [3M 6M 1Y 2Y]  [SMA20 SMA50 Bollinger Volume RSI]       full width
+         candles + support/resistance lines + swing highs/lows + pattern marks + open interest
+tabs:    Ideas | Build a strategy | Options | Details
+```
+
+Text is never smaller than 13 px and is never cut off. Names and labels wrap instead.
+
+### What each part shows
+
+- **Enter or wait.** One decision per asset with its reason and the price that changes it, such as "Wait: a downtrend; enter a bullish idea only above 41.20, the 20-day average". The decision comes from the regime, the price against the 20-day average and the support or resistance, and the RSI. It is a rule in `domain/chart`, tested, and never one number that merges the three probabilities.
+- **Chart.**
+  - Daily, weekly and monthly candles, and ranges of 3 months to 2 years.
+  - Support and resistance as labelled lines.
+  - The swing highs and lows they come from.
+  - The trend line of the regime.
+  - Every recognised candle pattern marked at its session with its name.
+  - Indicators toggled on and off. RSI goes in its own small pane under the chart, never on a second axis.
+- **Ideas.** Each idea shows:
+  - The structure.
+  - The legs with a plain verb ("Buy 100 PETRM444 at 1.47").
+  - The total in reais ("You pay R$ 78.00 for 100" or "You receive R$ 54.00").
+  - Largest profit and loss in reais, the break-even.
+  - The target, the stop and the entry, also drawn on the chart.
+  - A payoff graph at expiry, and the three probabilities apart.
+- **Build a strategy.**
+  - Pick options from the chain, or a share, and choose buy or sell and the quantity.
+  - The payoff graph, the money paid or received, the largest profit and loss, the break-evens and the Greeks update while you edit.
+  - It can be recorded in the Journal as a trade.
+- **Options.** The chain is wide, with readable columns; the open interest is also beside the chart.
+
+### Contract
+
+- `GET /api/v1/assets/{ticker}/bars` gets `interval` (`day`, `week`, `month`; default `day`). Weeks and months are built from the daily bars in the database.
+- `GET /api/v1/assets/{ticker}/analysis` gains:
+  - `pivots`: swing highs and lows with date and price.
+  - `patterns`: each recognised candle pattern with date and name over the shown range.
+  - `trend`: the start and end points of the regime.
+  - `decision`: `enter`, `wait` or `avoid`, with the reason, the trigger price and the direction.
+- `POST /api/v1/assets/{ticker}/strategies/evaluate`:
+  - The request has 1 to 4 legs, each with side, an option ticker or the share, and a quantity in lots.
+  - The response has the cost in reais, the largest profit and loss, the break-evens, the Greeks of the whole position, and the theoretical probability of a profit. The payoff points are drawn in the page from the legs.
+  - It reads only the prices of the last session, saves nothing and records no event.
+- The journal already records trades with legs, so it records custom strategies too. No new endpoint.
+
+### Acceptance criteria
+
+1. At 1440 by 900, the decision, the sentence and the whole chart are visible without scrolling, with the tab bar below them.
+2. Every idea says the money paid or received for its quantity, its largest profit and loss in reais, its target and its stop, and shows its payoff graph.
+3. Support, resistance, swing points, patterns and the levels of the chosen idea are drawn on the chart and named.
+4. The time frame and the indicators change without leaving the page.
+5. A strategy built by hand shows its payoff, cost and risk while it is edited, and can be recorded in the Journal.
+6. No text is cut off or smaller than 13 px at 1440 and at 390 wide, in light and dark, and everything works with the keyboard.
+
+## Three horizons (approved, 2026-12-21)
+
+**Status: approved. Build order: horizons, zones and agreement; indicators and candle patterns; figures; screen; strategy builder.**
+
+The user asked for trends, supports and resistances for the short, medium and long term, the most common indicators, candle patterns and chart figures marked on the chart, and a reading of whether the three horizons support each other. The chart must stop feeling cramped.
+
+### Horizons
+
+| Horizon | Bars | Window | Average | Swing points |
+|---|---|---|---|---|
+| Short | daily | last 60 sessions | EMA 21 | 3 sessions on each side |
+| Medium | daily | last 250 sessions | SMA 50 | 5 sessions on each side |
+| Long | weekly | last 104 weeks | SMA 200 days (40 weeks) | 3 weeks on each side |
+
+For each horizon:
+- **Trend:** up, down or sideways, from the slope of its average, the price against the average, and higher or lower swings. A trend line comes from the last two swings that agree.
+- **Support and resistance zones:** swing points closer than half an ATR join into one zone. A zone's strength is the number of times the price turned there. Each horizon gives the nearest zone below and above the price.
+- **Figures:** found in its swing points.
+
+The long horizon needs 200 sessions, which the 2 years of history already cover.
+
+### Indicators
+
+These are the most used ones. Each can be switched on, and those with their own scale get their own pane, never a second axis.
+- On the price: EMA 9 and 21, SMA 50 and 200, Bollinger bands (20, 2).
+- In panes: volume with its 20-day average, RSI (14), MACD (12, 26, 9), Stochastic (14, 3), ADX with +DI and −DI (14), and OBV.
+
+### Candle patterns
+
+Doji, hammer, inverted hammer, hanging man, shooting star, bullish and bearish engulfing, bullish and bearish harami, piercing line, dark cloud cover, morning and evening star, three white soldiers, three black crows, and marubozu.
+
+A pattern counts when it is at a swing point or support or resistance zone, or on the last session. Its name is written on the chart.
+
+### Figures
+
+Double top and double bottom, head and shoulders and its inverse, ascending, descending and symmetrical triangles, rectangles, and flags.
+
+Each figure has:
+- its points, drawn on the chart;
+- the line that confirms it (such as the neckline);
+- whether that line was broken;
+- the target of the measured move.
+
+### How the horizons agree
+
+A table with one row per horizon: trend, price against the average, nearest support and resistance, and the last pattern or figure. Under it, a reading:
+- **All three in one direction:** aligned. This is the strongest case.
+- **Short against medium and long:** a pullback. The decision waits for the short trend to turn back.
+- **Long against the other two:** a possible turn. This is the weakest case.
+- **Shared levels:** a level that two or three horizons share (within 1%) is a strong zone, drawn thicker.
+
+The enter-or-wait decision uses this reading, so it says which horizon it follows and which one disagrees.
+
+### Chart space
+
+- **Size:** the chart takes 70% of the screen height, with at least 480 px for the prices alone. Each indicator pane adds its own height and never takes it from the prices.
+- **Readouts:** the open, high, low and close values float over the chart's corner instead of taking a row.
+- **Levels:** one horizon at a time (Short, Medium, Long), or All. All shows only the nearest zone above and below for each horizon, so at most six lines. Their names stand at the left and never overlap.
+- **Open contracts:** the column beside the chart can be hidden.
+
+### Contract
+
+- `GET /api/v1/assets/{ticker}/analysis` gains `horizons`: one entry each for `short`, `medium` and `long`, each with:
+  - `trend` and its line;
+  - `average`;
+  - `zones`, each with low, high, strength and the dates of its touches;
+  - `figures`, each with kind, points, confirming line, broken and target;
+  - `patterns`.
+- It also gains `agreement`: `aligned`, `pullback`, `turning` or `mixed`, with the shared levels.
+- The decision gains the horizon it follows.
+- The indicator series are computed in the page from the bars, because they are drawn and need no decision on the server. The page and the server share the definitions through tests on the same reference values.
+
+### Acceptance criteria
+
+1. Each horizon shows its trend, its nearest support and resistance and its last pattern or figure, in the chart and in the table.
+2. The chart names every pattern and figure it marks, and draws a figure's confirming line and target.
+3. Levels shared by horizons are drawn thicker and named as shared.
+4. At 1440 by 900 the prices alone are at least 480 px high, and no two labels overlap.
+5. Every detector has a test with synthetic bars, and every indicator a test against a published reference value.
+6. Every indicator, pattern, figure and horizon has an "i" that explains what it measures and what its value says for this asset now, such as "RSI 41: neutral, nearer oversold than overbought". It opens on hover, focus and tap. The server gives each reading as a code, and the page writes the sentence.
+7. Calendar counts of zero read as "today".
+8. Every check of a regime, such as "beyond sma20", says what it tested and what it found for this asset ("The close, 40.69, is under the 20-day average, 41.03"), and the checks together end in one sentence on what they mean ("All four signs of a downtrend agree: the price is under its averages, the short average is under the long one and still falling").
+9. The whole page is in Portuguese (pt-BR) and English, chosen by the browser and switchable in the header. Numbers, dates and money follow the language: 40,69 and R$ 78,00 in Portuguese. The API keeps codes and never sends sentences.

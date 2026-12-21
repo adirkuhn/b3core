@@ -161,7 +161,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List daily bars, oldest first. Prices are not adjusted for corporate actions */
+        /**
+         * List bars of days, weeks or months, oldest first. Prices are not adjusted for corporate actions
+         * @description The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session.
+         */
         get: operations["listBars"];
         put?: never;
         post?: never;
@@ -914,13 +917,74 @@ export interface components {
             score: number;
             checks: components["schemas"]["RegimeCheck"][];
             indicators: components["schemas"]["Indicators"];
-            /**
-             * @description Absent when no pattern is recognised
-             * @enum {string}
-             */
-            candle?: "hammer" | "bullish_engulfing" | "shooting_star" | "bearish_engulfing";
+            /** @description Absent when no pattern is recognised */
+            candle?: components["schemas"]["Candle"];
             support: number;
             resistance: number;
+            /** @description Swing highs and lows of the analysed daily sessions, each the extreme of 5 sessions on each side */
+            pivots: components["schemas"]["Pivot"][];
+            /** @description Candle patterns at or next to a swing point, and on the last session */
+            patterns: components["schemas"]["Pattern"][];
+            trend?: components["schemas"]["TrendLine"];
+            decision: components["schemas"]["Decision"];
+        };
+        /** @enum {string} */
+        Candle: "hammer" | "bullish_engulfing" | "shooting_star" | "bearish_engulfing";
+        /**
+         * @example {
+         *       "date": "2026-10-16",
+         *       "price": 59.79,
+         *       "kind": "high"
+         *     }
+         */
+        Pivot: {
+            /** Format: date */
+            date: string;
+            price: number;
+            /** @enum {string} */
+            kind: "high" | "low";
+        };
+        /**
+         * @example {
+         *       "date": "2026-12-18",
+         *       "candle": "bullish_engulfing"
+         *     }
+         */
+        Pattern: {
+            /** Format: date */
+            date: string;
+            candle: components["schemas"]["Candle"];
+        };
+        PricePoint: {
+            /** Format: date */
+            date: string;
+            price: number;
+        };
+        /** @description Joins the last two swing highs of a falling chart, or lows of a rising one, and runs on to the last session. Absent when the swings do not form a trend. */
+        TrendLine: {
+            from: components["schemas"]["PricePoint"];
+            to: components["schemas"]["PricePoint"];
+        };
+        /**
+         * @description Whether the chart allows an entry now. A trend is entered on the side of its 20-day average and not after the RSI shows it ran too far; a range near its edges; a reversal once the price crossed the average. The trigger is the stop of an entry, or the price that would allow one. For information only, not investment advice.
+         * @example {
+         *       "action": "enter",
+         *       "direction": "bearish",
+         *       "reason": "below_average",
+         *       "trigger": 42.35
+         *     }
+         */
+        Decision: {
+            /** @enum {string} */
+            action: "enter" | "wait";
+            /**
+             * @description Absent in the middle of a range
+             * @enum {string}
+             */
+            direction?: "bullish" | "bearish";
+            /** @enum {string} */
+            reason: "above_average" | "below_average" | "overbought" | "oversold" | "near_support" | "near_resistance" | "mid_range" | "unconfirmed";
+            trigger?: number;
         };
         VolatilityRank: {
             /** @description 0 at the lowest and 1 at the highest volatility of the window */
@@ -962,6 +1026,65 @@ export interface components {
             volatility?: number;
             volatility_rank?: components["schemas"]["VolatilityRank"];
             calendar: components["schemas"]["CalendarDay"];
+            /** @description The short (60 daily sessions, EMA 21), medium (250 sessions, SMA 50) and long (104 weeks, SMA of 40 weeks) horizons, in that order. A horizon without enough history since the last corporate action is left out. */
+            horizons: components["schemas"]["HorizonAnalysis"][];
+            agreement?: components["schemas"]["Agreement"];
+        };
+        HorizonAnalysis: {
+            horizon: components["schemas"]["Horizon"];
+            /**
+             * @description The bars the horizon read
+             * @enum {string}
+             */
+            interval: "day" | "week";
+            /** @description Two of three signs decide: the slope of the average over 5 bars, the close against the average, and whether the last two highs and the last two lows both rose or both fell. */
+            trend: components["schemas"]["Trend"];
+            average: {
+                /** @enum {string} */
+                name: "ema21" | "sma50" | "sma40w";
+                value: number;
+            };
+            line?: components["schemas"]["TrendLine"];
+            pivots: components["schemas"]["Pivot"][];
+            /** @description Swing points less than half an ATR apart, joined, from the lowest up */
+            zones: components["schemas"]["Zone"][];
+            support?: components["schemas"]["Zone"];
+            resistance?: components["schemas"]["Zone"];
+            patterns: components["schemas"]["Pattern"][];
+        };
+        /** @enum {string} */
+        Horizon: "short" | "medium" | "long";
+        /** @enum {string} */
+        Trend: "up" | "down" | "sideways";
+        /**
+         * @example {
+         *       "low": 38.48,
+         *       "high": 38.73,
+         *       "strength": 3,
+         *       "touches": [
+         *         "2026-08-07",
+         *         "2026-11-24",
+         *         "2026-12-16"
+         *       ]
+         *     }
+         */
+        Zone: {
+            low: number;
+            high: number;
+            /** @description How many times the price turned in the zone */
+            strength: number;
+            touches: string[];
+        };
+        /** @description aligned: every horizon has the same trend. pullback: the medium and long horizons agree and the short one goes against them or pauses. turning: the short and medium horizons agree against the long one. mixed: anything else. Direction is the trend followed, sideways when mixed. */
+        Agreement: {
+            /** @enum {string} */
+            kind: "aligned" | "pullback" | "turning" | "mixed";
+            direction: components["schemas"]["Trend"];
+            /** @description Prices within 15% of the close where zones of several horizons meet, less than 1% apart */
+            shared: {
+                price: number;
+                horizons: components["schemas"]["Horizon"][];
+            }[];
         };
         Greeks: {
             delta: number;
@@ -1682,6 +1805,7 @@ export interface operations {
                 /** @description The last day to include. Today by default */
                 to?: components["parameters"]["ToDate"];
                 limit?: components["parameters"]["BarLimit"];
+                interval?: "day" | "week" | "month";
             };
             header?: never;
             path: {

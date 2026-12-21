@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/application"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/settings"
 )
@@ -61,14 +62,16 @@ func (uc *Browse) Asset(ctx context.Context, ticker string) (AssetDetail, error)
 	})
 }
 
-// Bars returns the last bars up to a date, or ErrAssetNotFound.
-func (uc *Browse) Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error) {
-	return read(ctx, uc, func(ctx context.Context) ([]market.AssetBar, error) {
+// Bars returns the last sessions up to a date, joined into the interval, or
+// ErrAssetNotFound. The limit counts sessions, before they are joined.
+func (uc *Browse) Bars(ctx context.Context, ticker string, to time.Time, limit int, interval chart.Interval) ([]market.AssetBar, error) {
+	bars, err := read(ctx, uc, func(ctx context.Context) ([]market.AssetBar, error) {
 		if _, err := uc.reader.Asset(ctx, ticker); err != nil {
 			return nil, err
 		}
 		return uc.reader.Bars(ctx, ticker, to, limit)
 	})
+	return market.ResampleBars(bars, interval), err
 }
 
 // Chain returns the options of an expiry. A zero expiry means the next one.

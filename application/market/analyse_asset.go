@@ -15,6 +15,9 @@ import (
 // AnalysedBars covers the longest average and the window of the IV Rank.
 const AnalysedBars = 300
 
+// HorizonBars covers the 104 weeks of the long horizon.
+const HorizonBars = 520
+
 // Analysis is everything the engine says about an asset after a session.
 type Analysis struct {
 	Ticker string
@@ -28,6 +31,10 @@ type Analysis struct {
 	Volatility     *float64
 	VolatilityRank *pricing.VolatilityRank
 	Calendar       calendar.Context
+	// Horizons and Agreement are filled by AnalyseAsset only. A horizon
+	// without enough history is left out, and Agreement is nil without any.
+	Horizons  []chart.HorizonAnalysis
+	Agreement *chart.Agreement
 }
 
 // AnalyseAsset computes indicators, regime, IV Rank and calendar context.
@@ -47,7 +54,7 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 	var bars []market.AssetBar
 	var values map[string]string
 	err := uc.transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
-		if bars, err = uc.reader.Bars(ctx, ticker, date, AnalysedBars); err != nil {
+		if bars, err = uc.reader.Bars(ctx, ticker, date, HorizonBars); err != nil {
 			return err
 		}
 		values, err = uc.settings.All(ctx)
@@ -59,7 +66,25 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 	if len(bars) == 0 {
 		return Analysis{}, market.ErrAssetNotFound
 	}
-	return Analyse(bars, settings.Values(values).Thresholds()), nil
+	a := Analyse(bars[max(0, len(bars)-AnalysedBars):], settings.Values(values).Thresholds())
+	a.Horizons, a.Agreement = ReadHorizons(bars)
+	return a, nil
+}
+
+// ReadHorizons reads the horizons of the bars since the last corporate action,
+// and how they agree.
+func ReadHorizons(bars []market.AssetBar) ([]chart.HorizonAnalysis, *chart.Agreement) {
+	prices := make([]chart.Bar, len(bars))
+	for i, b := range bars {
+		prices[i] = b.Bar
+	}
+	prices = chart.SinceCorporateAction(prices)
+	horizons := chart.Horizons(prices)
+	if len(horizons) == 0 {
+		return nil, nil
+	}
+	agreement := chart.Agree(horizons, prices[len(prices)-1].Close)
+	return horizons, &agreement
 }
 
 // Analyse describes the last of the given bars, of which there must be one.

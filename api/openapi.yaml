@@ -229,12 +229,18 @@ paths:
     get:
       tags: [market]
       operationId: listBars
-      summary: List daily bars, oldest first. Prices are not adjusted for corporate actions
+      summary: List bars of days, weeks or months, oldest first. Prices are not adjusted for corporate actions
+      description: >-
+        The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday,
+        and a joined bar carries the date of its first session.
       security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - $ref: "#/components/parameters/Ticker"
         - $ref: "#/components/parameters/ToDate"
         - $ref: "#/components/parameters/BarLimit"
+        - name: interval
+          in: query
+          schema: { type: string, enum: [day, week, month], default: day }
       responses:
         "200":
           description: The bars
@@ -1225,15 +1231,80 @@ components:
     ChartAnalysis:
       type: object
       additionalProperties: false
-      required: [regime, score, checks, indicators, support, resistance]
+      required: [regime, score, checks, indicators, support, resistance, pivots, patterns, decision]
       properties:
         regime: { $ref: "#/components/schemas/Regime" }
         score: { type: number, minimum: 0, maximum: 1, description: The share of checks that support the regime }
         checks: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/RegimeCheck" } }
         indicators: { $ref: "#/components/schemas/Indicators" }
-        candle: { type: string, enum: [hammer, bullish_engulfing, shooting_star, bearish_engulfing], description: Absent when no pattern is recognised }
+        candle: { $ref: "#/components/schemas/Candle", description: Absent when no pattern is recognised }
         support: { type: number, minimum: 0 }
         resistance: { type: number, minimum: 0 }
+        pivots:
+          type: array
+          maxItems: 300
+          description: Swing highs and lows of the analysed daily sessions, each the extreme of 5 sessions on each side
+          items: { $ref: "#/components/schemas/Pivot" }
+        patterns:
+          type: array
+          maxItems: 300
+          description: Candle patterns at or next to a swing point, and on the last session
+          items: { $ref: "#/components/schemas/Pattern" }
+        trend: { $ref: "#/components/schemas/TrendLine" }
+        decision: { $ref: "#/components/schemas/Decision" }
+    Candle:
+      type: string
+      enum: [hammer, bullish_engulfing, shooting_star, bearish_engulfing]
+    Pivot:
+      type: object
+      additionalProperties: false
+      required: [date, price, kind]
+      properties:
+        date: { type: string, format: date }
+        price: { type: number, minimum: 0 }
+        kind: { type: string, enum: [high, low] }
+      example: { date: "2026-10-16", price: 59.79, kind: high }
+    Pattern:
+      type: object
+      additionalProperties: false
+      required: [date, candle]
+      properties:
+        date: { type: string, format: date }
+        candle: { $ref: "#/components/schemas/Candle" }
+      example: { date: "2026-12-18", candle: bullish_engulfing }
+    PricePoint:
+      type: object
+      additionalProperties: false
+      required: [date, price]
+      properties:
+        date: { type: string, format: date }
+        price: { type: number }
+    TrendLine:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      description: >-
+        Joins the last two swing highs of a falling chart, or lows of a rising one, and runs on to the last session.
+        Absent when the swings do not form a trend.
+      properties:
+        from: { $ref: "#/components/schemas/PricePoint" }
+        to: { $ref: "#/components/schemas/PricePoint" }
+    Decision:
+      type: object
+      additionalProperties: false
+      required: [action, reason]
+      description: >-
+        Whether the chart allows an entry now. A trend is entered on the side of its 20-day average and not after the
+        RSI shows it ran too far; a range near its edges; a reversal once the price crossed the average. The trigger
+        is the stop of an entry, or the price that would allow one. For information only, not investment advice.
+      properties:
+        action: { type: string, enum: [enter, wait] }
+        direction: { type: string, enum: [bullish, bearish], description: Absent in the middle of a range }
+        reason:
+          type: string
+          enum: [above_average, below_average, overbought, oversold, near_support, near_resistance, mid_range, unconfirmed]
+        trigger: { type: number, minimum: 0 }
+      example: { action: enter, direction: bearish, reason: below_average, trigger: 42.35 }
     VolatilityRank:
       type: object
       additionalProperties: false
@@ -1262,7 +1333,7 @@ components:
     Analysis:
       type: object
       additionalProperties: false
-      required: [ticker, date, close, sessions, calendar]
+      required: [ticker, date, close, sessions, calendar, horizons]
       properties:
         ticker: { $ref: "#/components/schemas/Ticker" }
         date: { type: string, format: date }
@@ -1274,6 +1345,81 @@ components:
         volatility: { type: number, minimum: 0 }
         volatility_rank: { $ref: "#/components/schemas/VolatilityRank" }
         calendar: { $ref: "#/components/schemas/CalendarDay" }
+        horizons:
+          type: array
+          maxItems: 3
+          description: >-
+            The short (60 daily sessions, EMA 21), medium (250 sessions, SMA 50) and long (104 weeks, SMA of 40 weeks)
+            horizons, in that order. A horizon without enough history since the last corporate action is left out.
+          items: { $ref: "#/components/schemas/HorizonAnalysis" }
+        agreement: { $ref: "#/components/schemas/Agreement" }
+    HorizonAnalysis:
+      type: object
+      additionalProperties: false
+      required: [horizon, interval, trend, average, pivots, zones, patterns]
+      properties:
+        horizon: { $ref: "#/components/schemas/Horizon" }
+        interval: { type: string, enum: [day, week], description: The bars the horizon read }
+        trend:
+          $ref: "#/components/schemas/Trend"
+          description: >-
+            Two of three signs decide: the slope of the average over 5 bars, the close against the average, and whether
+            the last two highs and the last two lows both rose or both fell.
+        average:
+          type: object
+          additionalProperties: false
+          required: [name, value]
+          properties:
+            name: { type: string, enum: [ema21, sma50, sma40w] }
+            value: { type: number, minimum: 0 }
+        line: { $ref: "#/components/schemas/TrendLine" }
+        pivots: { type: array, maxItems: 300, items: { $ref: "#/components/schemas/Pivot" } }
+        zones:
+          type: array
+          maxItems: 300
+          description: Swing points less than half an ATR apart, joined, from the lowest up
+          items: { $ref: "#/components/schemas/Zone" }
+        support: { $ref: "#/components/schemas/Zone" }
+        resistance: { $ref: "#/components/schemas/Zone" }
+        patterns: { type: array, maxItems: 300, items: { $ref: "#/components/schemas/Pattern" } }
+    Horizon:
+      type: string
+      enum: [short, medium, long]
+    Trend:
+      type: string
+      enum: [up, down, sideways]
+    Zone:
+      type: object
+      additionalProperties: false
+      required: [low, high, strength, touches]
+      properties:
+        low: { type: number, minimum: 0 }
+        high: { type: number, minimum: 0 }
+        strength: { type: integer, minimum: 1, description: How many times the price turned in the zone }
+        touches: { type: array, maxItems: 300, items: { type: string, format: date } }
+      example: { low: 38.48, high: 38.73, strength: 3, touches: ["2026-08-07", "2026-11-24", "2026-12-16"] }
+    Agreement:
+      type: object
+      additionalProperties: false
+      required: [kind, direction, shared]
+      description: >-
+        aligned: every horizon has the same trend. pullback: the medium and long horizons agree and the short one goes
+        against them or pauses. turning: the short and medium horizons agree against the long one. mixed: anything
+        else. Direction is the trend followed, sideways when mixed.
+      properties:
+        kind: { type: string, enum: [aligned, pullback, turning, mixed] }
+        direction: { $ref: "#/components/schemas/Trend" }
+        shared:
+          type: array
+          maxItems: 50
+          description: Prices within 15% of the close where zones of several horizons meet, less than 1% apart
+          items:
+            type: object
+            additionalProperties: false
+            required: [price, horizons]
+            properties:
+              price: { type: number, minimum: 0 }
+              horizons: { type: array, minItems: 2, maxItems: 3, items: { $ref: "#/components/schemas/Horizon" } }
     Greeks:
       type: object
       additionalProperties: false

@@ -27,11 +27,12 @@ var (
 )
 
 type fakeMarket struct {
-	err    error
-	filter market.AssetFilter
-	to     time.Time
-	limit  int
-	expiry time.Time
+	err      error
+	filter   market.AssetFilter
+	to       time.Time
+	limit    int
+	interval chart.Interval
+	expiry   time.Time
 }
 
 func sampleAsset() market.AssetBar {
@@ -55,8 +56,8 @@ func (f *fakeMarket) Assets(_ context.Context, filter market.AssetFilter) ([]mar
 func (f *fakeMarket) Asset(context.Context, string) (appmarket.AssetDetail, error) {
 	return appmarket.AssetDetail{AssetBar: sampleAsset(), Quote: &market.DelayedQuote{Price: 11, FetchedAt: time.Now()}}, f.err
 }
-func (f *fakeMarket) Bars(_ context.Context, _ string, to time.Time, limit int) ([]market.AssetBar, error) {
-	f.to, f.limit = to, limit
+func (f *fakeMarket) Bars(_ context.Context, _ string, to time.Time, limit int, interval chart.Interval) ([]market.AssetBar, error) {
+	f.to, f.limit, f.interval = to, limit, interval
 	return []market.AssetBar{sampleAsset()}, f.err
 }
 func (f *fakeMarket) Chain(_ context.Context, _ string, expiry time.Time) (appmarket.Chain, error) {
@@ -72,12 +73,23 @@ func (f *fakeMarket) Option(_ context.Context, _ string, expiry time.Time) (mark
 
 type fakeAnalyse struct{ *fakeMarket }
 
+var zone = chart.Zone{Low: 9, High: 9.1, Strength: 2, Touches: []time.Time{friday, january}}
+
 func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmarket.Analysis, error) {
 	f.to = to
 	return appmarket.Analysis{Ticker: "ABCD3", Date: friday, Close: 11, Sessions: 250, Volatility: new(0.3),
 		VolatilityRank: &pricing.VolatilityRank{Value: 0.5, Sessions: 252}, Calendar: calendar.ContextOf(friday),
 		Chart: &chart.Analysis{Regime: chart.Uptrend, Score: 0.8, Checks: []chart.Check{{Name: "strong_trend", Supports: true}},
-			Indicators: chart.Indicators{RSI: new(60.0)}, Candle: chart.Hammer, Support: 9, Resistance: 12}}, f.err
+			Indicators: chart.Indicators{RSI: new(60.0)}, Candle: chart.Hammer, Support: 9, Resistance: 12,
+			Pivots:   []chart.Pivot{{Index: 3, Date: friday, Price: 12, Kind: chart.SwingHigh}},
+			Patterns: []chart.Pattern{{Index: 3, Date: friday, Candle: chart.Hammer}},
+			Trend:    &chart.Line{From: chart.Point{Date: friday, Price: 10}, To: chart.Point{Date: friday, Price: 11}},
+			Decision: chart.Decision{Action: chart.Enter, Direction: chart.Bullish, Reason: chart.AboveAverage, Trigger: new(9.0)}},
+		Horizons: []chart.HorizonAnalysis{{Horizon: chart.Long, Trend: chart.TrendUp, Average: chart.SMA40W, AverageValue: 10.5,
+			Pivots:  []chart.Pivot{{Date: friday, Price: 9, Kind: chart.SwingLow}},
+			Zones:   []chart.Zone{zone},
+			Support: &zone, Patterns: []chart.Pattern{{Date: friday, Candle: chart.Hammer}}}},
+		Agreement: &chart.Agreement{Kind: chart.Pullback, Direction: chart.TrendUp, Shared: []chart.SharedLevel{{Price: 9.05, Horizons: []chart.Horizon{chart.Short, chart.Long}}}}}, f.err
 }
 
 type fakeJobs struct {
@@ -115,7 +127,7 @@ func TestMarketResponsesMatchTheContract(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	for _, path := range []string{"/assets", "/assets?sort=turnover", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/analysis", "/assets/ABCD3/options",
+	for _, path := range []string{"/assets", "/assets?sort=turnover", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/bars?interval=month", "/assets/ABCD3/analysis", "/assets/ABCD3/options",
 		"/options/ABCDA110?expiry=2027-01-15", "/calendar/2026-12-18"} {
 		for name, tt := range map[string]struct {
 			err    error
@@ -155,7 +167,7 @@ func TestMarketResponsesMatchTheContract(t *testing.T) {
 func TestMarketParameters(t *testing.T) {
 	for _, path := range []string{"/assets?limit=101", "/assets?kind=x", "/assets?cursor=abc",
 		"/assets?sort=nope", "/assets?sort=turnover&cursor=ABCD3", "/assets?sort=gain&cursor=turnover:5", "/assets?cursor=turnover:5",
-		"/assets?sort=loss&cursor=loss:-1", "/assets?sort=loss&cursor=loss:9999999", "/assets?search=" + strings.Repeat("x", 51), "/assets/petr4", "/assets/ABCD3/bars?limit=1301",
+		"/assets?sort=loss&cursor=loss:-1", "/assets?sort=loss&cursor=loss:9999999", "/assets?search=" + strings.Repeat("x", 51), "/assets/petr4", "/assets/ABCD3/bars?limit=1301", "/assets/ABCD3/bars?interval=hour",
 		"/assets/ABCD3/bars?to=x", "/assets/ABCD3/analysis?to=2026-13-01", "/assets/ABCD3/options?expiry=x", "/options/ABCDA110", "/options/a%27b?expiry=2027-01-15",
 		"/calendar/x", "/calendar/0001-01-01"} {
 		w := httptest.NewRecorder()
@@ -182,8 +194,24 @@ func TestMarketParameters(t *testing.T) {
 		t.Errorf("assets without change and closes: %s", body)
 	}
 	get("/assets/ABCD3/bars?to=2026-12-18&limit=3")
-	if !f.market.to.Equal(friday) || f.market.limit != 3 {
-		t.Errorf("to = %v, limit = %d", f.market.to, f.market.limit)
+	if !f.market.to.Equal(friday) || f.market.limit != 3 || f.market.interval != chart.Daily {
+		t.Errorf("to = %v, limit = %d, interval = %q", f.market.to, f.market.limit, f.market.interval)
+	}
+	get("/assets/ABCD3/bars?interval=week")
+	if f.market.interval != chart.Weekly {
+		t.Errorf("interval = %q", f.market.interval)
+	}
+	body = get("/assets/ABCD3/analysis")
+	for _, want := range []string{`"pivots":[{"date":"2026-12-18","price":12,"kind":"high"}]`, `"patterns":[{"date":"2026-12-18","candle":"hammer"}]`,
+		`"trend":{"from":{"date":"2026-12-18","price":10},"to":{"date":"2026-12-18","price":11}}`,
+		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9}`,
+		`"horizons":[{"horizon":"long","interval":"week","trend":"up","average":{"name":"sma40w","value":10.5},"pivots":[{"date":"2026-12-18","price":9,"kind":"low"}],` +
+			`"zones":[{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]}],"support":{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]},` +
+			`"patterns":[{"date":"2026-12-18","candle":"hammer"}]}]`,
+		`"agreement":{"kind":"pullback","direction":"up","shared":[{"price":9.05,"horizons":["short","long"]}]}`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("analysis without %s: %s", want, body)
+		}
 	}
 	body = get("/assets/ABCD3/options?expiry=2027-01-15")
 	if !f.market.expiry.Equal(january) {

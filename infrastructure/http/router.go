@@ -18,6 +18,7 @@ import (
 	"github.com/adirkuhn/b3core/application/observability"
 	"github.com/adirkuhn/b3core/application/settings"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/jobs"
@@ -63,7 +64,7 @@ type (
 	Market interface {
 		Assets(ctx context.Context, filter market.AssetFilter) ([]market.AssetBar, error)
 		Asset(ctx context.Context, ticker string) (appmarket.AssetDetail, error)
-		Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error)
+		Bars(ctx context.Context, ticker string, to time.Time, limit int, interval chart.Interval) ([]market.AssetBar, error)
 		Chain(ctx context.Context, ticker string, expiry time.Time) (appmarket.Chain, error)
 		Option(ctx context.Context, ticker string, expiry time.Time) (market.OptionQuote, error)
 	}
