@@ -106,6 +106,17 @@ func TestParseReadsBothEncodings(t *testing.T) {
 	}
 }
 
+// Files until 18 December 2025, and some of early 2026, count the header and
+// the trailer too, and their header can name the day after the session.
+func TestParseReadsTheOlderStyle(t *testing.T) {
+	older := bytes.Replace(file(sample[0], sample[7]), []byte("00000000002"), []byte("00000000004"), 1)
+	older = bytes.ReplaceAll(older, []byte("BOVESPA 20261218"), []byte("BOVESPA 20261219"))
+	day, err := b3.Parse(bytes.NewReader(older))
+	if err != nil || !day.Date.Equal(calendar.Date(2026, 12, 18)) || len(day.Assets) != 1 || len(day.Options) != 1 {
+		t.Errorf("Parse() = %+v, %v", day, err)
+	}
+}
+
 func TestParseRejectsDamagedFiles(t *testing.T) {
 	good := file(sample[0], sample[7])
 	for name, data := range map[string][]byte{
@@ -114,6 +125,10 @@ func TestParseRejectsDamagedFiles(t *testing.T) {
 		"truncated":      good[:500],
 		"no trailer":     good[:247*3],
 		"wrong count":    bytes.Replace(good, []byte("00000000002"), []byte("00000000003"), 1),
+		"record cut":     append(append([]byte(nil), good[:247*2]...), good[247*3:]...),
+		"no records":     file(),
+		"mixed days":     bytes.Replace(file(sample[0], sample[5]), []byte("012026121896"), []byte("012026121796"), 1),
+		"bad day":        bytes.ReplaceAll(good, []byte("0120261218"), []byte("0120261318")),
 		"other length":   bytes.Replace(good, []byte("PN      N2"), []byte("PN     N2"), 1),
 		"letters":        bytes.Replace(good, []byte("0000000004069"), []byte("00000000040X9"), 1),
 		"invalid ticker": file(sample[1]),

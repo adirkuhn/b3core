@@ -42,17 +42,15 @@ var (
 	}
 )
 
-// Parse reads a COTAHIST file of one day. It rejects incomplete files.
+// Parse reads a COTAHIST file of one day. It rejects incomplete files and files
+// of several days. The day is that of the records, because the header can name
+// the day after, when B3 wrote the file.
 func Parse(r io.Reader) (market.Day, error) {
 	lines := bufio.NewScanner(r)
-	if !lines.Scan() || !strings.HasPrefix(lines.Text(), "00COTAHIST") || len(lines.Text()) < 31 {
+	if !lines.Scan() || !strings.HasPrefix(lines.Text(), "00COTAHIST") {
 		return market.Day{}, fmt.Errorf("%w: no header", errDamaged)
 	}
-	date, err := time.Parse(compactDate, lines.Text()[23:31])
-	if err != nil {
-		return market.Day{}, fmt.Errorf("%w: %w", errDamaged, err)
-	}
-	day := market.Day{Date: date}
+	var day market.Day
 	for n := 0; lines.Scan(); n++ {
 		line := decode(lines.Bytes())
 		if len(line) != recordLength {
@@ -60,10 +58,19 @@ func Parse(r io.Reader) (market.Day, error) {
 		}
 		record := record{columns: line}
 		if record.text(1, 2) == "99" {
-			if record.number(32, 42) != int64(n) || record.err != nil {
+			// Older files count the header and the trailer too.
+			total := record.number(32, 42)
+			if n == 0 || total != int64(n) && total != int64(n)+2 || record.err != nil {
 				return market.Day{}, fmt.Errorf("%w: trailer does not match %d records", errDamaged, n)
 			}
 			return day, nil
+		}
+		date := record.date(3, 10)
+		if n == 0 {
+			day.Date = date
+		}
+		if !date.Equal(day.Date) && record.err == nil {
+			record.err = errors.New("record of another day")
 		}
 		record.addTo(&day)
 		if record.err != nil {
@@ -124,9 +131,6 @@ func (r *record) addTo(day *market.Day) {
 	if !validTicker.MatchString(ticker) {
 		r.err = errors.New("invalid ticker")
 		return
-	}
-	if !r.date(3, 10).Equal(day.Date) && r.err == nil {
-		r.err = errors.New("record of another day")
 	}
 	// Prices of an index are in points, whatever the factor says.
 	factor := float64(r.number(211, 217))

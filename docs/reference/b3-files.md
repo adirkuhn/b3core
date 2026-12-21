@@ -94,7 +94,7 @@ Rules for session files:
 
 ### COTAHIST
 
-`COTAHIST_D<ddmmyyyy>.ZIP` per session and `COTAHIST_A<yyyy>.ZIP` per year. Open, high, low, average and close, best bid and ask, trades, quantity, volume, strike and expiry. Prices are not adjusted for dividends or splits. Imported by the job `daily_prices`. See [phase 3](../design/phase-3.md).
+`COTAHIST_D<ddmmyyyy>.ZIP` per session and `COTAHIST_A<yyyy>.ZIP` per year. Open, high, low, average and close, best bid and ask, trades, quantity, volume, strike and expiry. Prices are not adjusted for dividends or splits. The trailer counts the records; files until 18 December 2025, and those sampled from January to April 2026, count the header and the trailer too. The header can name the day after the session, so the day comes from the records. Imported by the job `daily_prices`. See [phase 3](../design/phase-3.md).
 
 ### PR
 
