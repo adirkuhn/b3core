@@ -1621,7 +1621,7 @@ export interface components {
             protection?: number;
             /** @description Call backspreads only: the price at which the position loses most at the expiry, its long strike (the valley) */
             danger?: number;
-            /** @description Positions without a limit to their profit only. What one unit earns at the expiry if the price reaches the target; negative for a loss */
+            /** @description Call backspreads only, whose profit has no limit: what one unit earns at the expiry if the price reaches the target. A Boi whose target is in its valley is not suggested */
             profit_at_target?: number;
         };
         /**
