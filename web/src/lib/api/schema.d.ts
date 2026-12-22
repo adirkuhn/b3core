@@ -262,6 +262,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/strategies/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The net price of one unit of a strategy in its past sessions, from the stored prices of its legs. Saves nothing
+         * @description Like a custom symbol of a trading platform. A leg that did not trade in a session keeps its last close, and the
+         *     series starts at the first session in which every option leg had traded.
+         */
+        post: operations["strategyHistory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suggestions": {
         parameters: {
             query?: never;
@@ -1459,6 +1480,59 @@ export interface components {
          * @description For information only. It is not investment advice
          * @example {
          *       "underlying": "PETR4",
+         *       "units": 100,
+         *       "legs": [
+         *         {
+         *           "side": "buy",
+         *           "instrument": "call",
+         *           "ticker": "PETRA40",
+         *           "strike": 40,
+         *           "price": 2,
+         *           "quantity": 1
+         *         },
+         *         {
+         *           "side": "sell",
+         *           "instrument": "call",
+         *           "ticker": "PETRA44",
+         *           "strike": 44,
+         *           "price": 0.5,
+         *           "quantity": 1
+         *         }
+         *       ],
+         *       "points": [
+         *         {
+         *           "date": "2026-12-17",
+         *           "value": 1.4,
+         *           "spot": 40.1
+         *         },
+         *         {
+         *           "date": "2026-12-18",
+         *           "value": 1.5,
+         *           "spot": 40.69
+         *         }
+         *       ]
+         *     }
+         */
+        StrategyHistory: {
+            underlying: components["schemas"]["Ticker"];
+            /** @description How many units of the legs the request holds */
+            units: number;
+            /** @description One unit */
+            legs: components["schemas"]["Leg"][];
+            /** @description Oldest first */
+            points: {
+                /** Format: date */
+                date: string;
+                /** @description Net reais per unit; positive when it costs */
+                value: number;
+                /** @description Close of the asset */
+                spot: number;
+            }[];
+        };
+        /**
+         * @description For information only. It is not investment advice
+         * @example {
+         *       "underlying": "PETR4",
          *       "date": "2026-12-18",
          *       "spot": 40.69,
          *       "expiry": "2027-01-15",
@@ -2443,6 +2517,37 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    strategyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrategyRequest"];
+            };
+        };
+        responses: {
+            /** @description The price of the strategy per session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyHistory"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

@@ -363,6 +363,33 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}/strategies/history:
+    post:
+      tags: [strategy]
+      operationId: strategyHistory
+      summary: The net price of one unit of a strategy in its past sessions, from the stored prices of its legs. Saves nothing
+      description: |
+        Like a custom symbol of a trading platform. A leg that did not trade in a session keeps its last close, and the
+        series starts at the first session in which every option leg had traded.
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StrategyRequest" }
+      responses:
+        "200":
+          description: The price of the strategy per session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrategyHistory" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/suggestions:
     get:
       tags: [strategy]
@@ -1738,6 +1765,32 @@ components:
         gamma: { type: number }
         theta: { type: number, description: Change after one session }
         vega: { type: number, description: Change per percentage point of volatility }
+    StrategyHistory:
+      type: object
+      description: For information only. It is not investment advice
+      additionalProperties: false
+      required: [underlying, units, legs, points]
+      properties:
+        underlying: { $ref: "#/components/schemas/Ticker" }
+        units: { type: integer, minimum: 1, description: How many units of the legs the request holds }
+        legs: { type: array, maxItems: 4, items: { $ref: "#/components/schemas/Leg" }, description: One unit, priced at the last session }
+        points:
+          type: array
+          maxItems: 400
+          description: Oldest first
+          items:
+            type: object
+            additionalProperties: false
+            required: [date, value, spot]
+            properties:
+              date: { type: string, format: date }
+              value: { type: number, description: Net reais per unit; positive when it costs, negative when it pays }
+              spot: { type: number, minimum: 0, description: Close of the asset }
+      examples:
+        - underlying: PETR4
+          units: 100
+          legs: [{ side: buy, instrument: call, ticker: PETRA40, strike: 40, price: 2, quantity: 1 }, { side: sell, instrument: call, ticker: PETRA44, strike: 44, price: 0.5, quantity: 1 }]
+          points: [{ date: "2026-12-17", value: 1.4, spot: 40.1 }, { date: "2026-12-18", value: 1.5, spot: 40.69 }]
     StrategyEvaluation:
       type: object
       description: For information only. It is not investment advice

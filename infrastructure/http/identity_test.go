@@ -83,7 +83,7 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		AuthenticateKey: fakeKey{f}, Limiter: ratelimit.NewRequests(time.Now), APIKeys: fakeAPIKeys{f}, Members: fakeMembers{f}, ChangePassword: fakeChangePassword{f},
 		Google: f, LogInWithGoogle: fakeGoogleLogIn{f}, LinkGoogle: fakeGoogleLink{f},
 		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market},
-		SuggestStrategies: fakeSuggest{&f.desk}, EvaluateStrategy: fakeEvaluate{&f.desk}, SaveStrategy: fakeSave{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
+		SuggestStrategies: fakeSuggest{&f.desk}, EvaluateStrategy: fakeEvaluate{&f.desk}, StrategyHistory: fakeHistory{&f.desk}, SaveStrategy: fakeSave{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
 		OpenTrade: fakeOpenTrade{&f.desk}, CloseTrade: fakeCloseTrade{&f.desk}, Trades: fakeTrades{&f.desk}})
 	if err != nil {
 		t.Fatal(err)

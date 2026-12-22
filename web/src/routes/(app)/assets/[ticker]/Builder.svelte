@@ -14,6 +14,7 @@
 	import Info from '#lib/components/Info.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Payoff from '#lib/market/Payoff.svelte';
+	import StructureHistory from '#lib/market/StructureHistory.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
 
 	type Row = { side: 'buy' | 'sell'; ticker: string; quantity: number };
@@ -186,6 +187,7 @@
 				{/if}
 			</dl>
 			{#if result.max_loss === undefined}<p class="warn">{t('builder.unlimited')}</p>{/if}
+			<StructureHistory {ticker} legs={rows} />
 			{#if saved}
 				<p>{t('builder.saved')}</p>
 				<SuggestionCard suggestion={saved.suggestion} size={saved.units} />

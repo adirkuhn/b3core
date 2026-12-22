@@ -18,6 +18,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/infrastructure/postgres"
 	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
 )
@@ -168,6 +169,20 @@ func TestMarketRepository(t *testing.T) {
 			t.Errorf("other expiry: %v", err)
 		}
 		return errors.Join(err, chainErr, optionErr)
+	})
+	read(func(ctx context.Context) error {
+		closes, err := r.OptionCloses(ctx, january, []string{"ABCDA110", "ABCDA100", "NOPE"}, friday)
+		want := []strategy.LegClose{{Ticker: "ABCDA100", Date: friday, Close: 0.0142}, {Ticker: "ABCDA110", Date: friday, Close: 1.5}}
+		if !reflect.DeepEqual(closes, want) {
+			t.Errorf("OptionCloses(from Friday) = %+v", closes)
+		}
+		if all, _ := r.OptionCloses(ctx, january, []string{"ABCDA110"}, thursday); len(all) != 2 || !all[0].Date.Equal(thursday) {
+			t.Errorf("OptionCloses(from Thursday) = %+v", all)
+		}
+		if other, _ := r.OptionCloses(ctx, friday, []string{"ABCDA110"}, thursday); len(other) != 0 {
+			t.Errorf("another expiry = %+v", other)
+		}
+		return err
 	})
 	write(func(ctx context.Context) error {
 		dates, err := r.SessionsSince(ctx, friday)

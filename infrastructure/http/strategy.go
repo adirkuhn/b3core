@@ -365,6 +365,40 @@ func (d API) evaluateStrategy(c *gin.Context) {
 	c.JSON(http.StatusOK, view)
 }
 
+type symbolPointView struct {
+	Date  string  `json:"date"`
+	Value float64 `json:"value"`
+	Spot  float64 `json:"spot"`
+}
+
+type strategyHistoryView struct {
+	Underlying string            `json:"underlying"`
+	Units      int               `json:"units"`
+	Legs       []legView         `json:"legs"`
+	Points     []symbolPointView `json:"points"`
+}
+
+func (d API) strategyHistory(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	var body strategyRequest
+	if !decode(c, &body) {
+		return
+	}
+	s, err := d.StrategyHistory.Execute(c.Request.Context(), appstrategy.EvaluateInput{User: userOf(c), Ticker: ticker, Orders: body.orders()})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	points := make([]symbolPointView, len(s.Points))
+	for i, p := range s.Points {
+		points[i] = symbolPointView{Date: formatDate(p.Date), Value: p.Value, Spot: p.Spot}
+	}
+	c.JSON(http.StatusOK, strategyHistoryView{Underlying: s.Ticker, Units: s.Units, Legs: viewLegs(s.Legs), Points: points})
+}
+
 func (r strategyRequest) orders() []strategy.Order {
 	orders := make([]strategy.Order, len(r.Legs))
 	for i, l := range r.Legs {

@@ -83,6 +83,10 @@ Differences from the videos, so that no suggestion can lose without limit:
 
 The structures with two expiries (diagonal, horizontal and diagonal reverse boosters, temporal slide) need a pricing of the long leg at the first expiry and come in a later batch.
 
+## Price history of a strategy
+
+The builder draws the strategy like a custom symbol: the net price of one unit in each past session, from the stored closes of its legs (`POST /api/v1/assets/{ticker}/strategies/history`). It starts at the first session in which every option leg had traded, a leg that did not trade keeps its last close, and a share leg takes the close of the asset. Nothing is saved. A unit is the legs divided by their greatest common quantity, as when a strategy is saved.
+
 ## Contract and storage
 
 - Batch 3: `Structure` gains the eleven names above. Each has a name and an explanation on the card, in both languages.

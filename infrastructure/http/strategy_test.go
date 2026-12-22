@@ -80,6 +80,15 @@ func (f fakeEvaluate) Execute(_ context.Context, in appstrategy.EvaluateInput) (
 	return e, f.err
 }
 
+type fakeHistory struct{ *fakeDesk }
+
+func (f fakeHistory) Execute(_ context.Context, in appstrategy.EvaluateInput) (appstrategy.Symbol, error) {
+	f.evaluate = in
+	legs := strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2, Quantity: 1}}
+	return appstrategy.Symbol{Ticker: "ABCD4", Units: 100, Legs: legs,
+		Points: []strategy.SymbolPoint{{Date: friday, Value: -0.25, Spot: 40}}}, f.err
+}
+
 type fakeSave struct{ *fakeDesk }
 
 func (f fakeSave) Execute(_ context.Context, in appstrategy.SaveInput) (appstrategy.Saved, error) {
@@ -174,6 +183,10 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"buy","ticker":"abc","quantity":1}]}`, nil, 400, "VALIDATION_FAILED"},
 		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"buy","ticker":"ABCDA400","quantity":1,"price":1}]}`, nil, 400, "MALFORMED_BODY"},
 		{"POST", "/assets/abcd4/strategies/evaluate", order, nil, 400, "INVALID_PARAMETER"},
+		{"POST", "/assets/ABCD4/strategies/history", order, nil, 200, ""},
+		{"POST", "/assets/ABCD4/strategies/history", order, strategy.ErrMixedExpiries, 400, "MIXED_EXPIRIES"},
+		{"POST", "/assets/ABCD4/strategies/history", order, market.ErrAssetNotFound, 404, "NOT_FOUND"},
+		{"POST", "/assets/ABCD4/strategies/history", `{"legs":[]}`, nil, 400, "VALIDATION_FAILED"},
 		{"POST", "/assets/ABCD4/strategies", order, nil, 201, ""},
 		{"POST", "/assets/ABCD4/strategies", order, strategy.ErrNoChart, 409, "TOO_LITTLE_HISTORY"},
 		{"POST", "/assets/ABCD4/strategies", order, strategy.ErrInvalidLegs, 400, "INVALID_LEGS"},

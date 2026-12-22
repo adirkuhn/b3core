@@ -81,6 +81,10 @@ type (
 	EvaluateStrategy interface {
 		Execute(ctx context.Context, input appstrategy.EvaluateInput) (appstrategy.Evaluation, error)
 	}
+	// StrategyHistory draws the past price of a strategy built by hand.
+	StrategyHistory interface {
+		Execute(ctx context.Context, input appstrategy.EvaluateInput) (appstrategy.Symbol, error)
+	}
 	// SaveStrategy keeps a strategy built by hand as a suggestion.
 	SaveStrategy interface {
 		Execute(ctx context.Context, input appstrategy.SaveInput) (appstrategy.Saved, error)
@@ -197,6 +201,7 @@ type API struct {
 
 	SuggestStrategies SuggestStrategies
 	EvaluateStrategy  EvaluateStrategy
+	StrategyHistory   StrategyHistory
 	SaveStrategy      SaveStrategy
 	IgnoreSuggestion  IgnoreSuggestion
 	Suggestions       Suggestions
@@ -262,6 +267,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.GET("/options/:ticker", d.getOption)
 	prices.POST("/assets/:ticker/suggestions", d.suggestStrategies)
 	prices.POST("/assets/:ticker/strategies/evaluate", d.evaluateStrategy)
+	prices.POST("/assets/:ticker/strategies/history", d.strategyHistory)
 	prices.POST("/assets/:ticker/strategies", d.saveStrategy)
 	prices.GET("/suggestions", d.listSuggestions)
 	prices.GET("/suggestions/:id", d.getSuggestion)

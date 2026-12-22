@@ -13,6 +13,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/internal/txctx"
 )
 
@@ -547,6 +548,30 @@ func toOptions(rows []optionRow) []market.OptionQuote {
 		options[i] = r.toDomain()
 	}
 	return options
+}
+
+// OptionCloses reads the closes of options of one expiry from a date on,
+// oldest first, for the price history of a structure.
+func (MarketRepository) OptionCloses(ctx context.Context, expiry time.Time, tickers []string, from time.Time) ([]strategy.LegClose, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Ticker string
+		Date   time.Time
+		Close  float64
+	}
+	err = tx.Raw(`SELECT ticker, date, close FROM option_quotes WHERE expiry = ? AND ticker IN ? AND date >= ? AND close IS NOT NULL
+		ORDER BY date, ticker`, expiry, tickers, from).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("option closes: %w", err)
+	}
+	closes := make([]strategy.LegClose, len(rows))
+	for i, r := range rows {
+		closes[i] = strategy.LegClose{Ticker: r.Ticker, Date: r.Date, Close: r.Close}
+	}
+	return closes, nil
 }
 
 // Option implements market.Reader.
