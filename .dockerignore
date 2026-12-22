@@ -1,0 +1,16 @@
+# Images are built from source only. Nothing personal or downloaded enters them.
+.git
+.github
+.claude
+CLAUDE.md
+CLAUDE.local.md
+.env
+.env.*
+*.pem
+*.key
+/data/
+COTAHIST*
+**/node_modules
+web/.svelte-kit
+web/build
+deploy/.env

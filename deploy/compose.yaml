@@ -1,0 +1,122 @@
+# Production stack. deploy.sh runs it with the values of .env next to it.
+name: b3core
+
+x-app: &app
+  image: ghcr.io/adirkuhn/b3core:${B3CORE_TAG:?set by deploy.sh}
+  restart: unless-stopped
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  networks: [internal]
+  depends_on:
+    postgres: { condition: service_healthy }
+  logging: &logging
+    driver: json-file
+    options: { max-size: 20m, max-file: "5" }
+
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./initdb.sh:/docker-entrypoint-initdb.d/initdb.sh:ro
+    shm_size: 256m
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, b3core]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [internal]
+    logging: *logging
+
+  nats:
+    image: nats:2-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    restart: unless-stopped
+    command: [-js, -sd, /data]
+    volumes: [nats:/data]
+    networks: [internal]
+    logging: *logging
+
+  migrate:
+    <<: *app
+    restart: "no"
+    profiles: [migrate]
+    command: [goose, -dir, /migrations, up]
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: postgres://migrator:${MIGRATOR_PASSWORD}@postgres:5432/b3core?sslmode=disable
+
+  api:
+    <<: *app
+    command: [api, -addr, ":8080", -trusted-proxies, "${B3CORE_SUBNET:-172.31.53.0/24}"]
+    environment:
+      DB_DSN: postgres://b3core_app:${APP_DB_PASSWORD:?}@postgres:5432/b3core?sslmode=disable
+      MASTER_KEY: ${MASTER_KEY:?}
+
+  admin:
+    <<: *app
+    command: [admin, -addr, ":8081", -trusted-proxies, "${B3CORE_SUBNET:-172.31.53.0/24}"]
+    environment:
+      DB_DSN: postgres://b3core_admin:${ADMIN_DB_PASSWORD:?}@postgres:5432/b3core?sslmode=disable
+      MASTER_KEY: ${MASTER_KEY:?}
+
+  ingest:
+    <<: *app
+    command: [ingest]
+    environment:
+      DB_DSN: postgres://b3core_ingest:${INGEST_DB_PASSWORD:?}@postgres:5432/b3core?sslmode=disable
+
+  relay:
+    <<: *app
+    command: [relay]
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_started }
+    environment:
+      DB_DSN: postgres://b3core_relay:${RELAY_DB_PASSWORD:?}@postgres:5432/b3core?sslmode=disable
+      NATS_URL: nats://nats:4222
+
+  worker:
+    <<: *app
+    command: [worker]
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_started }
+    environment:
+      DB_DSN: postgres://b3core_app:${APP_DB_PASSWORD:?}@postgres:5432/b3core?sslmode=disable
+      NATS_URL: nats://nats:4222
+
+  web:
+    image: ghcr.io/adirkuhn/b3core-web:${B3CORE_TAG:?set by deploy.sh}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    depends_on: [api, admin]
+    networks: [internal, traefik]
+    logging: *logging
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:?}
+      traefik.http.routers.b3core.rule: Host(`${B3CORE_DOMAIN:?}`)
+      traefik.http.routers.b3core.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.b3core.tls: "true"
+      traefik.http.routers.b3core.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.services.b3core.loadbalancer.server.port: "8080"
+
+networks:
+  internal:
+    ipam:
+      config: [{ subnet: "${B3CORE_SUBNET:-172.31.53.0/24}" }]
+  traefik:
+    name: ${TRAEFIK_NETWORK:?}
+    external: true
+
+volumes:
+  postgres:
+  nats:

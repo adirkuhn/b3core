@@ -7,6 +7,7 @@ Multi-tenant platform for analysing B3 (Brazilian Stock Exchange) equities and o
 - [Requirements and roadmap](requirements.md)
 - Designs: [phase 1](docs/design/phase-1.md), [phase 2](docs/design/phase-2.md), [phase 3](docs/design/phase-3.md), [phase 4](docs/design/phase-4.md), [phase 5](docs/design/phase-5.md)
 - [Development rules](CLAUDE.md)
+- [Deployment](deploy/README.md): a version tag deploys to a server with Docker Compose and Traefik
 
 ## Development
 
