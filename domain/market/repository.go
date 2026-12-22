@@ -74,6 +74,9 @@ type Reader interface {
 	// IntradayBars returns the candles of the last sessions up to a date,
 	// oldest first. A session without official candles has the provisional ones.
 	IntradayBars(ctx context.Context, ticker string, to time.Time, sessions int) ([]IntradayBar, error)
+	// LastSession returns the newest session with prices of any asset, or
+	// the zero time without any.
+	LastSession(ctx context.Context) (time.Time, error)
 	// Expiries returns the expiries traded in the last session of the asset.
 	Expiries(ctx context.Context, ticker string) ([]time.Time, error)
 	// Chain returns the options of one expiry in the last session of the

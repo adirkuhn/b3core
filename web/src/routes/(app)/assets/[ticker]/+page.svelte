@@ -5,13 +5,13 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatChange, formatDay, formatMoment, formatPrice } from '#lib/i18n/format.ts';
+	import { formatChange, formatDay, formatMarketMoment, formatPrice } from '#lib/i18n/format.ts';
 	import { decisionText } from '#lib/market/explain.ts';
 	import Distances from '#lib/market/Distances.svelte';
 	import MarketChart from '#lib/market/MarketChart.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
 	import { freshQuote } from '#lib/market/today.ts';
-	import { strikeInterest, summary } from '#lib/market/workspace.ts';
+	import { headline, strikeInterest, summary } from '#lib/market/workspace.ts';
 	import Builder from './Builder.svelte';
 	import Details from './Details.svelte';
 	import Horizons from './Horizons.svelte';
@@ -25,9 +25,18 @@
 	const fresh = $derived(freshQuote(quote, asset.last_bar.date));
 	const close = $derived(asset.last_bar.close);
 	const previous = $derived(data.bars.at(-2)?.close);
-	const change = $derived(previous ? close / previous - 1 : undefined);
-	const strikes = $derived(strikeInterest(data.chain.options, close, 0.15));
-	const chart = $derived(data.analysis.chart);
+	const main = $derived(headline(data.analysis.outdated, asset.last_bar, quote));
+	// Over an outdated close the quote changes from a close long gone, so its own change is told.
+	const change = $derived(
+		main.source === 'quote' ? quote?.change : previous ? close / previous - 1 : undefined
+	);
+	const outdated = $derived(data.analysis.outdated);
+	const strikes = $derived(strikeInterest(data.chain.options, main.price, 0.15));
+	// Sessions are missing: the chart shows its prices, but no reading of them.
+	const shown = $derived(
+		outdated ? { ...data.analysis, chart: undefined, horizons: [], agreement: undefined } : data.analysis
+	);
+	const chart = $derived(shown.chart);
 	const decision = $derived(chart ? decisionText(chart.decision, chart) : undefined);
 	const action = new Action();
 	let suggestions = $state<Schemas['Suggestion'][]>();
@@ -84,23 +93,39 @@
 				<small>{asset.name} {asset.class}</small>
 			</h1>
 			<p class="price">
-				<strong>{formatPrice(close)}</strong>
+				<strong>{formatPrice(main.price)}</strong>
 				{#if change !== undefined}
 					<span class={change < 0 ? 'fall' : change > 0 ? 'rise' : ''}>{formatChange(change)}</span>
 				{/if}
-				<span class="muted">{t('common.close_of', { day: formatDay(asset.last_bar.date) })}</span>
+				{#if main.source === 'quote' && quote}
+					<span class="muted">
+						{t('page.delayed_main', {
+							minutes: quote.delay_minutes,
+							at: formatMarketMoment(quote.fetched_at)
+						})}
+					</span>
+				{:else}
+					<span class="muted">{t('common.close_of', { day: formatDay(asset.last_bar.date) })}</span>
+				{/if}
 			</p>
-			{#if quote}
+			{#if quote && main.source === 'close'}
 				<p class="muted">
 					{t('page.delayed', {
 						minutes: quote.delay_minutes,
 						price: formatPrice(quote.price),
 						change: formatChange(quote.change),
-						at: formatMoment(quote.fetched_at)
+						at: formatMarketMoment(quote.fetched_at)
 					})}
 				</p>
 			{/if}
-			<p class="sentence">{summary(data.analysis)}</p>
+			{#if outdated}
+				<div class="outdated" role="alert">
+					<strong>{t('page.outdated_title', { day: formatDay(main.closeDay) })}</strong>
+					<p>{t('page.outdated_body')}</p>
+				</div>
+			{:else}
+				<p class="sentence">{summary(data.analysis)}</p>
+			{/if}
 		</div>
 		{#if chart && decision}
 			<div
@@ -130,15 +155,17 @@
 	<MarketChart
 		ticker={asset.ticker}
 		daily={data.bars}
-		analysis={data.analysis}
+		analysis={shown}
 		{strikes}
 		expiry={data.chain.expiry}
 		{idea}
 		quote={fresh}
 	/>
 
-	<Horizons analysis={data.analysis} />
-	{#if chart}<Ranges analysis={data.analysis} ranges={chart.ranges} />{/if}
+	{#if !outdated}
+		<Horizons analysis={data.analysis} />
+		{#if chart}<Ranges analysis={data.analysis} ranges={chart.ranges} />{/if}
+	{/if}
 
 	<div class="tabs" role="tablist" aria-label={asset.ticker}>
 		{#each tabs as item, i (item.value)}
@@ -161,7 +188,9 @@
 	</div>
 
 	<div id="panel" class="panel" role="tabpanel" aria-labelledby="tab-{tab}" tabindex="0">
-		{#if tab === 'ideas'}
+		{#if outdated && (tab === 'ideas' || tab === 'build' || tab === 'details')}
+			<p class="hint">{t('page.outdated_tab')}</p>
+		{:else if tab === 'ideas'}
 			{#if suggestions?.length}
 				<p class="hint">{t('page.ideas_advice')}</p>
 				<div class="ideas">
@@ -209,6 +238,16 @@
 </div>
 
 <style>
+	.outdated {
+		margin: 0.75rem 0 0;
+		padding: 0.85rem 1rem;
+		border-left: 4px solid var(--fall);
+		border-radius: var(--radius);
+		background: var(--paper);
+	}
+	.outdated p {
+		margin: 0.25rem 0 0;
+	}
 	.page {
 		display: grid;
 		gap: 1.5rem;

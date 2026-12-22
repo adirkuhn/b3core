@@ -106,6 +106,9 @@ func TestMarketRepository(t *testing.T) {
 		if _, err := r.Asset(ctx, "NOPE3"); !errors.Is(err, market.ErrAssetNotFound) {
 			t.Errorf("unknown asset: %v", err)
 		}
+		if last, err := r.LastSession(ctx); err != nil || !last.Equal(friday) {
+			t.Errorf("LastSession() = %v, %v, want %v", last, err, friday)
+		}
 		for name, tt := range map[string]struct {
 			filter market.AssetFilter
 			want   []string
@@ -293,6 +296,45 @@ func TestOnlyIngestWritesMarketData(t *testing.T) {
 	}
 	if _, err := connectAs(t, pgtest.AppRole).Exec(t.Context(), "SELECT 1 FROM job_runs"); err == nil {
 		t.Error("the app role can read job runs")
+	}
+}
+
+// TestHistoryQueueOrder: the history brings the latest closes first, and
+// the option files and intraday bars only after all the prices.
+func TestHistoryQueueOrder(t *testing.T) {
+	resetMarket(t)
+	write := asSystem(t, pgtest.IngestRole)
+	var r postgres.JobRepository
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	day := func(n int) time.Time { return calendar.Date(2026, 12, 1).AddDate(0, 0, n) }
+	history := func(job jobs.Name, date time.Time) jobs.Run {
+		return jobs.NewRun(job, date, jobs.ByHistory, "urn:b3lab:system", now)
+	}
+	want := []jobs.Run{
+		jobs.NewRun(jobs.DailyPrices, day(10), jobs.BySchedule, "urn:b3lab:system", now),
+		history(jobs.Rates, day(-30)),
+		history(jobs.DailyPrices, day(3)), history(jobs.DailyPrices, day(2)), history(jobs.DailyPrices, day(1)),
+		history(jobs.YearlyPrices, calendar.Date(2024, 1, 1)), history(jobs.YearlyPrices, calendar.Date(2023, 1, 1)),
+		history(jobs.B3Premiums, day(3)), history(jobs.B3Premiums, day(1)),
+		history(jobs.B3PriceReport, day(3)), history(jobs.B3PriceReport, day(1)),
+		history(jobs.Intraday, day(3)),
+	}
+	// Added in an order that favours none of them.
+	for _, i := range []int{10, 8, 4, 6, 2, 11, 1, 9, 5, 3, 7, 0} {
+		write(func(ctx context.Context) error {
+			_, err := r.Add(ctx, want[i])
+			return err
+		})
+	}
+	for _, w := range want {
+		var got jobs.Run
+		write(func(ctx context.Context) (err error) {
+			got, _, err = r.Claim(ctx, now, now.Add(-time.Hour))
+			return err
+		})
+		if got.ID != w.ID {
+			t.Fatalf("claimed %s of %s, want %s of %s", got.Job, got.ReferenceDate.Format(time.DateOnly), w.Job, w.ReferenceDate.Format(time.DateOnly))
+		}
 	}
 }
 

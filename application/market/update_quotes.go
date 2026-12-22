@@ -3,9 +3,11 @@ package market
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/settings"
 )
@@ -40,6 +42,9 @@ func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, er
 	})
 	if err != nil {
 		return 0, err
+	}
+	if len(tickers) == 0 {
+		return 0, fmt.Errorf("%w: delayed quotes are due, but %s lists no ticker", jobs.ErrMisconfigured, settings.QuotesTickers)
 	}
 	var quotes []market.DelayedQuote
 	var days []market.IntradayDay

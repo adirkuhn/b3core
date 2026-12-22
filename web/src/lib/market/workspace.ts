@@ -121,3 +121,26 @@ export function mergeRows(rows: PlacedStrike[], gap: number): PlacedStrike[] {
 	}
 	return merged.map(({ most: _, ...row }) => row);
 }
+
+export type Headline = {
+	price: number;
+	/** The delayed quote stands in for a close that is outdated. */
+	source: 'close' | 'quote';
+	outdated: boolean;
+	closeDay: string;
+};
+
+/** The main price of an asset: its last close, unless sessions are missing and a delayed quote is newer. */
+export function headline(
+	outdated: boolean,
+	last: { date: string; close: number },
+	quote: Schemas['DelayedQuote'] | undefined
+): Headline {
+	const useQuote = outdated && quote !== undefined;
+	return {
+		price: useQuote ? quote.price : last.close,
+		source: useQuote ? 'quote' : 'close',
+		outdated,
+		closeDay: last.date
+	};
+}

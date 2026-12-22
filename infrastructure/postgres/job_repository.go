@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,8 +35,15 @@ func (JobRepository) Add(ctx context.Context, run jobs.Run) (bool, error) {
 	return added.RowsAffected == 1, nil
 }
 
+// historyOrder is the order of the jobs that import the history. A job
+// missing here comes last.
+var historyOrder = "{" + strings.Join([]string{string(jobs.Rates), string(jobs.DailyPrices), string(jobs.YearlyPrices),
+	string(jobs.B3Premiums), string(jobs.B3PriceReport), string(jobs.Intraday)}, ",") + "}"
+
 // Claim implements jobs.Repository. The import of old sessions waits until
-// nothing else is due.
+// nothing else is due. Within it come the rates, which value the options,
+// then all prices, then the option files and intraday bars, each newest
+// first: the latest close matters most, and a session needs no other one.
 func (JobRepository) Claim(ctx context.Context, now, stale time.Time) (jobs.Run, bool, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
@@ -46,9 +54,12 @@ func (JobRepository) Claim(ctx context.Context, now, stale time.Time) (jobs.Run,
 		WHERE id = (
 			SELECT id FROM job_runs
 			WHERE status = 'waiting' AND run_after <= ? OR status = 'running' AND started_at < ?
-			ORDER BY trigger = 'history', reference_date, id
+			ORDER BY trigger = 'history',
+				CASE WHEN trigger = 'history' THEN array_position(?::text[], job) END,
+				CASE WHEN trigger = 'history' THEN reference_date END DESC,
+				reference_date, id
 			LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING `+jobColumns, now, now, stale).Scan(&run)
+		RETURNING `+jobColumns, now, now, stale, historyOrder).Scan(&run)
 	if claimed.Error != nil {
 		return jobs.Run{}, false, fmt.Errorf("claim job run: %w", claimed.Error)
 	}

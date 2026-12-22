@@ -6,8 +6,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/adirkuhn/b3core/application"
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -47,9 +49,12 @@ func NewSave(transactor application.Transactor, analyser Analyser, market Market
 func (uc *Save) Execute(ctx context.Context, input SaveInput) (Saved, error) {
 	now := uc.clock.Now()
 	// The analysis reads the market in a transaction of its own.
-	analysis, err := uc.analyser.Execute(ctx, input.Ticker, now)
+	analysis, err := uc.analyser.Execute(ctx, input.Ticker, calendar.Today(now))
 	if err != nil {
 		return Saved{}, err
+	}
+	if analysis.Outdated {
+		return Saved{}, market.ErrOutdatedPrices
 	}
 	if analysis.Chart == nil {
 		return Saved{}, strategy.ErrNoChart

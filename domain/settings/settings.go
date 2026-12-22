@@ -53,44 +53,92 @@ const (
 	RateMinYield     = "strategy.rate_min_yield"
 )
 
+// Group gathers the settings that change one part of the platform.
+type Group string
+
+// The groups, in the order the admin screen shows them.
+const (
+	GroupHistory  Group = "history"
+	GroupSchedule Group = "schedule"
+	GroupQuotes   Group = "quotes"
+	GroupChart    Group = "chart"
+	GroupStrategy Group = "strategy"
+	GroupAPI      Group = "api"
+	GroupSite     Group = "site"
+)
+
+// Groups returns the groups in their order.
+func Groups() []Group {
+	return []Group{GroupHistory, GroupSchedule, GroupQuotes, GroupChart, GroupStrategy, GroupAPI, GroupSite}
+}
+
+// Kind tells what a value is, which decides how it is checked and entered.
+type Kind string
+
+// The kinds.
+const (
+	KindText    Kind = "text"
+	KindSecret  Kind = "secret"
+	KindWhole   Kind = "whole"
+	KindNumber  Kind = "number"
+	KindShare   Kind = "share" // a fraction such as 0.25 for 25%
+	KindTime    Kind = "time"  // HH:MM in São Paulo
+	KindSwitch  Kind = "switch"
+	KindTickers Kind = "tickers"
+	KindOrigin  Kind = "origin"
+)
+
 // Definition declares a setting. All values are text.
 type Definition struct {
 	Key         string
 	Description string
+	Group       Group
+	Kind        Kind
+	// Min and Max bound the numeric kinds, both included.
+	Min *float64
+	Max *float64
+	// ZeroTurnsOff allows 0 below Min, to turn something off.
+	ZeroTurnsOff bool
 	// Secret values are stored encrypted and never shown again.
 	Secret bool
 	// Default applies while the setting has no value. It may be empty.
 	Default string
-	valid   func(value string) bool
 }
 
-var definitions = []Definition{
-	{Key: APIMarketData, Description: "Whether API keys can read prices: on or off", Default: "on",
-		valid: func(v string) bool { return v == "on" || v == "off" }},
-	{Key: APIRequestsPerMinute, Description: "Requests per minute that a user can send with API keys", Default: "120",
-		valid: isWhole(1, 6000)},
-	{Key: PublicURL, Description: "HTTPS origin under which browsers reach the platform", valid: isOrigin},
-	{Key: Overbought, Description: "RSI above which an asset counts as overbought", Default: "70", valid: isNumber(50, 100)},
-	{Key: Oversold, Description: "RSI below which an asset counts as oversold", Default: "30", valid: isNumber(0, 50)},
-	{Key: TrendADX, Description: "Lowest ADX of a trend", Default: "25", valid: isNumber(0, 100)},
-	{Key: GoogleClientID, Description: "OAuth client ID for the Google login", valid: isText},
-	{Key: GoogleClientSecret, Description: "OAuth client secret for the Google login", Secret: true, valid: isText},
-	{Key: PricesTime, Description: "Time of the daily price import, in São Paulo", Default: "21:00", valid: isTime},
-	{Key: QuotesInterval, Description: "Minutes between updates of delayed quotes, or 0 to turn them off", Default: "0",
-		valid: func(v string) bool { return v == "0" || isWhole(5, 120)(v) }},
-	{Key: QuotesTickers, Description: "Assets with delayed quotes, separated by commas, at most 50", valid: isTickers},
-	{Key: RatesTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30", valid: isTime},
-	{Key: HistoryYears, Description: "Years of history to keep complete, at most back to 1998: each session, missing sessions are imported after the daily ones", Default: "2",
-		valid: isWhole(0, jobs.MaxHistoryYears)},
-	{Key: OptionYears, Description: "Years of history that keep option prices and the option files of B3; older sessions keep equities, funds and indices only", Default: "2",
-		valid: isWhole(0, jobs.MaxHistoryYears)},
-	{Key: DebitMinSessions, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30",
-		valid: isWhole(10, 60)},
-	{Key: MaxDebitShare, Description: "Most a suggested debit spread may cost, as a share of the distance between its strikes: 0.25 leaves 3 to gain for 1 to lose", Default: "0.25",
-		valid: isNumber(0.1, 0.5)},
-	{Key: RateMinYield, Description: "Least a suggested rate trade must earn to the expiry, as a share of the capital: 0.02 is 2%", Default: "0.02",
-		valid: isNumber(0.005, 0.1)},
-}
+func bounds(low, high float64) (*float64, *float64) { return &low, &high }
+
+var definitions = func() []Definition {
+	d := []Definition{
+		{Key: APIMarketData, Group: GroupAPI, Kind: KindSwitch, Description: "Whether API keys can read prices: on or off", Default: "on"},
+		{Key: APIRequestsPerMinute, Group: GroupAPI, Kind: KindWhole, Description: "Requests per minute that a user can send with API keys", Default: "120"},
+		{Key: PublicURL, Group: GroupSite, Kind: KindOrigin, Description: "HTTPS origin under which browsers reach the platform"},
+		{Key: Overbought, Group: GroupChart, Kind: KindNumber, Description: "RSI above which an asset counts as overbought", Default: "70"},
+		{Key: Oversold, Group: GroupChart, Kind: KindNumber, Description: "RSI below which an asset counts as oversold", Default: "30"},
+		{Key: TrendADX, Group: GroupChart, Kind: KindNumber, Description: "Lowest ADX of a trend", Default: "25"},
+		{Key: GoogleClientID, Group: GroupSite, Kind: KindText, Description: "OAuth client ID for the Google login"},
+		{Key: GoogleClientSecret, Group: GroupSite, Kind: KindSecret, Secret: true, Description: "OAuth client secret for the Google login"},
+		{Key: PricesTime, Group: GroupSchedule, Kind: KindTime, Description: "Time of the daily price import, in São Paulo", Default: "21:00"},
+		{Key: QuotesInterval, Group: GroupQuotes, Kind: KindWhole, ZeroTurnsOff: true, Description: "Minutes between updates of delayed quotes, or 0 to turn them off", Default: "0"},
+		{Key: QuotesTickers, Group: GroupQuotes, Kind: KindTickers, Description: "Assets with delayed quotes, separated by commas, at most 50"},
+		{Key: RatesTime, Group: GroupSchedule, Kind: KindTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30"},
+		{Key: HistoryYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history to keep complete, at most back to 1998: each session, missing sessions are imported after the daily ones", Default: "2"},
+		{Key: OptionYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history that keep option prices and the option files of B3; older sessions keep equities, funds and indices only", Default: "2"},
+		{Key: DebitMinSessions, Group: GroupStrategy, Kind: KindWhole, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30"},
+		{Key: MaxDebitShare, Group: GroupStrategy, Kind: KindShare, Description: "Most a suggested debit spread may cost, as a share of the distance between its strikes: 0.25 leaves 3 to gain for 1 to lose", Default: "0.25"},
+		{Key: RateMinYield, Group: GroupStrategy, Kind: KindShare, Description: "Least a suggested rate trade must earn to the expiry, as a share of the capital: 0.02 is 2%", Default: "0.02"},
+	}
+	limits := map[string][2]float64{
+		APIRequestsPerMinute: {1, 6000}, Overbought: {50, 100}, Oversold: {0, 50}, TrendADX: {0, 100},
+		QuotesInterval: {5, 120}, HistoryYears: {0, jobs.MaxHistoryYears}, OptionYears: {0, jobs.MaxHistoryYears},
+		DebitMinSessions: {10, 60}, MaxDebitShare: {0.1, 0.5}, RateMinYield: {0.005, 0.1},
+	}
+	for i := range d {
+		if l, ok := limits[d[i].Key]; ok {
+			d[i].Min, d[i].Max = bounds(l[0], l[1])
+		}
+	}
+	return d
+}()
 
 // Definitions returns all settings, ordered by key.
 func Definitions() []Definition {
@@ -118,23 +166,35 @@ func (d Definition) Validate(value string) error {
 	return nil
 }
 
+func (d Definition) valid(value string) bool {
+	switch d.Kind {
+	case KindText, KindSecret:
+		return isText(value)
+	case KindSwitch:
+		return value == "on" || value == "off"
+	case KindTime:
+		return isTime(value)
+	case KindTickers:
+		return isTickers(value)
+	case KindOrigin:
+		return isOrigin(value)
+	case KindWhole:
+		n, err := strconv.Atoi(value)
+		return err == nil && (d.ZeroTurnsOff && n == 0 || d.within(float64(n)))
+	case KindNumber, KindShare:
+		n, err := strconv.ParseFloat(value, 64)
+		return err == nil && (d.ZeroTurnsOff && n == 0 || d.within(n))
+	}
+	return false
+}
+
+func (d Definition) within(n float64) bool {
+	return d.Min != nil && d.Max != nil && n >= *d.Min && n <= *d.Max
+}
+
 func isText(value string) bool {
 	return value != "" && len(value) <= 2000 && utf8.ValidString(value) && strings.TrimSpace(value) == value &&
 		!strings.ContainsFunc(value, unicode.IsControl)
-}
-
-func isNumber(low, high float64) func(string) bool {
-	return func(value string) bool {
-		n, err := strconv.ParseFloat(value, 64)
-		return err == nil && n >= low && n <= high
-	}
-}
-
-func isWhole(low, high int) func(string) bool {
-	return func(value string) bool {
-		n, err := strconv.Atoi(value)
-		return err == nil && n >= low && n <= high
-	}
 }
 
 func isTime(value string) bool {

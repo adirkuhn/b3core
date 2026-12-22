@@ -310,6 +310,7 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/assets/{ticker}/strategies:
     post:
@@ -360,6 +361,7 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/suggestions:
     get:
@@ -1477,10 +1479,16 @@ components:
     Analysis:
       type: object
       additionalProperties: false
-      required: [ticker, date, close, sessions, calendar, horizons]
+      required: [ticker, date, close, sessions, calendar, horizons, outdated]
       properties:
         ticker: { $ref: "#/components/schemas/Ticker" }
         date: { type: string, format: date }
+        outdated:
+          type: boolean
+          description: >-
+            True when the market misses sessions before the day asked for, as while the history import runs, so the
+            close and the analysis do not describe that day. An asset that only did not trade is not outdated.
+            Positions are then refused with OUTDATED_PRICES
         close: { type: number, minimum: 0 }
         sessions: { type: integer, minimum: 1, description: Number of sessions since the last corporate action }
         chart: 
@@ -1964,11 +1972,27 @@ components:
         value: { type: string, minLength: 1, maxLength: 2000 }
     Setting:
       type: object
+      description: >-
+        A setting, with what the admin screen needs to group it and to offer the right input. The server checks every
+        value against the same kind and bounds
       additionalProperties: false
-      required: [key, description, secret, is_set]
+      required: [key, description, group, kind, zero_turns_off, secret, is_set]
       properties:
         key: { type: string, maxLength: 100 }
         description: { type: string, maxLength: 500 }
+        group:
+          type: string
+          enum: [history, schedule, quotes, chart, strategy, api, site]
+          description: The part of the platform it changes. The order of the enum is the order of the screen
+        kind:
+          type: string
+          enum: [text, secret, whole, number, share, time, switch, tickers, origin]
+          description: >-
+            share is a fraction such as 0.25 for 25%; time is HH:MM in São Paulo; switch is on or off; tickers are
+            separated by commas; origin is an HTTPS origin without a path
+        min: { type: number, description: "Numeric kinds only: the lowest value, included" }
+        max: { type: number, description: "Numeric kinds only: the highest value, included" }
+        zero_turns_off: { type: boolean, description: 0 is also allowed, below min, and turns the feature off }
         secret: { type: boolean }
         is_set: { type: boolean }
         default: { type: string, maxLength: 2000, description: Applies while the setting is not set. Absent without a default }
@@ -1979,6 +2003,9 @@ components:
       required: [items]
       properties:
         items: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Setting" } }
+      example:
+        items:
+          - { key: jobs.delayed_quotes_minutes, description: "Minutes between updates of delayed quotes, or 0 to turn them off", group: quotes, kind: whole, min: 5, max: 120, zero_turns_off: true, secret: false, is_set: true, default: "0", value: "15" }
     EventType:
       type: object
       additionalProperties: false

@@ -66,6 +66,8 @@ func (uc *RunNext) Execute(ctx context.Context) (jobs.Run, bool, error) {
 	}
 	if failure == nil {
 		run.Succeed(records, uc.clock.Now())
+	} else if errors.Is(failure, jobs.ErrMisconfigured) {
+		run.GiveUp(failure.Error(), uc.clock.Now())
 	} else {
 		run.Fail(failure.Error(), uc.clock.Now())
 	}

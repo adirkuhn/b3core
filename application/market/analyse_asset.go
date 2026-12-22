@@ -35,6 +35,10 @@ type Analysis struct {
 	// without enough history is left out, and Agreement is nil without any.
 	Horizons  []chart.HorizonAnalysis
 	Agreement *chart.Agreement
+	// Outdated is set by AnalyseAsset when the market misses sessions before
+	// the day asked for, as while the history import runs: the analysis does
+	// not describe today. An asset that did not trade is not outdated.
+	Outdated bool
 }
 
 // AnalyseAsset computes indicators, regime, IV Rank and calendar context.
@@ -49,12 +53,17 @@ func NewAnalyseAsset(transactor application.Transactor, reader market.Reader, se
 	return &AnalyseAsset{transactor, reader, settings}
 }
 
-// Execute returns ErrAssetNotFound when there are no prices.
+// Execute returns ErrAssetNotFound when there are no prices. The date is a
+// day in São Paulo, such as calendar.Today.
 func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Time) (Analysis, error) {
 	var bars []market.AssetBar
 	var values map[string]string
+	var newest time.Time
 	err := uc.transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
 		if bars, err = uc.reader.Bars(ctx, ticker, date, HorizonBars); err != nil {
+			return err
+		}
+		if newest, err = uc.reader.LastSession(ctx); err != nil {
 			return err
 		}
 		values, err = uc.settings.All(ctx)
@@ -68,6 +77,7 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 	}
 	a := Analyse(bars[max(0, len(bars)-AnalysedBars):], settings.Values(values).Thresholds())
 	a.Horizons, a.Agreement = ReadHorizons(bars)
+	a.Outdated = market.Outdated(newest, date)
 	return a, nil
 }
 

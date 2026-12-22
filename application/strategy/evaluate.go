@@ -9,6 +9,7 @@ import (
 	appmarket "github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
@@ -49,9 +50,12 @@ func NewEvaluate(transactor application.Transactor, analyser Analyser, market Ma
 // Execute prices the legs at the last session and measures the position.
 func (uc *Evaluate) Execute(ctx context.Context, input EvaluateInput) (Evaluation, error) {
 	// The analysis reads the market in a transaction of its own.
-	analysis, err := uc.analyser.Execute(ctx, input.Ticker, uc.clock.Now())
+	analysis, err := uc.analyser.Execute(ctx, input.Ticker, calendar.Today(uc.clock.Now()))
 	if err != nil {
 		return Evaluation{}, err
+	}
+	if analysis.Outdated {
+		return Evaluation{}, market.ErrOutdatedPrices
 	}
 	var e Evaluation
 	err = uc.transactor.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {

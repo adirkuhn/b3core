@@ -14,6 +14,9 @@ import (
 var (
 	// ErrAssetNotFound means that no such asset has been imported.
 	ErrAssetNotFound = errors.New("market: asset not found")
+	// ErrOutdatedPrices means that the last prices of an asset are too old to
+	// build a position on.
+	ErrOutdatedPrices = errors.New("market: the last prices are outdated")
 	// ErrOptionNotFound means that no such option has been imported.
 	ErrOptionNotFound = errors.New("market: option not found")
 	// ErrNotPublished means that the source has no data for the day, or not yet.

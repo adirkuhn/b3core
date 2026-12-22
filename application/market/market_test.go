@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,8 +240,11 @@ func TestUpdateQuotes(t *testing.T) {
 	if len(w.savedToday) != 1 || w.savedToday[0].Ticker != "ABCD3" || len(w.savedToday[0].Bars) != 1 || !w.savedToday[0].Bars[0].Provisional {
 		t.Errorf("today = %+v", w.savedToday)
 	}
+	// Quotes that are due without tickers are a mistake of the settings, not
+	// a success with no records.
 	none := &world{}
-	if n, err := app.NewUpdateQuotes(none, stored{}, none.store(), 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); n != 0 || err != nil || none.events != nil {
+	n, err = app.NewUpdateQuotes(none, stored{}, none.store(), 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	if n != 0 || !errors.Is(err, jobs.ErrMisconfigured) || !strings.Contains(err.Error(), settings.QuotesTickers) || none.events != nil {
 		t.Errorf("no tickers: %d, %v", n, err)
 	}
 }

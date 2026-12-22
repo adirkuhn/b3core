@@ -24,6 +24,7 @@ var session = calendar.Date(2026, 12, 18)
 type analyser struct {
 	volatility *float64
 	chart      *chart.Analysis
+	outdated   bool
 	err        error
 }
 
@@ -31,7 +32,7 @@ func (a analyser) Execute(ctx context.Context, ticker string, _ time.Time) (appm
 	if ctx.Value(inTenant{}) != nil {
 		return appmarket.Analysis{}, errors.New("the analysis opens a transaction of its own")
 	}
-	return appmarket.Analysis{Ticker: ticker, Date: session, Close: 40, Volatility: a.volatility, Chart: a.chart}, a.err
+	return appmarket.Analysis{Ticker: ticker, Date: session, Close: 40, Volatility: a.volatility, Chart: a.chart, Outdated: a.outdated}, a.err
 }
 
 type inTenant struct{}
@@ -103,5 +104,24 @@ func TestEvaluate(t *testing.T) {
 	_, err = appstrategy.NewEvaluate(tx, analyser{err: market.ErrAssetNotFound}, data, clock{}).Execute(context.Background(), appstrategy.EvaluateInput{User: user, Ticker: "ZZZZ4", Orders: orders})
 	if !errors.Is(err, market.ErrAssetNotFound) {
 		t.Errorf("unknown asset: %v", err)
+	}
+}
+
+// Positions are not built on the prices of a session long gone.
+func TestOutdatedPricesBuildNothing(t *testing.T) {
+	volatility := 0.3
+	old := analyser{volatility: &volatility, chart: &chart.Analysis{Regime: chart.Uptrend}, outdated: true}
+	user := identity.Identity{UserID: uuid.New(), TenantID: uuid.New()}
+	orders := []strategy.Order{{Side: strategy.Buy, Ticker: "ABCDA40", Quantity: 100}}
+	_, evaluated := appstrategy.NewEvaluate(&transactor{}, old, &marketData{}, clock{}).
+		Execute(t.Context(), appstrategy.EvaluateInput{User: user, Ticker: "ABCD4", Orders: orders})
+	_, saved := appstrategy.NewSave(&transactor{}, old, &marketData{}, nil, nil, clock{}).
+		Execute(t.Context(), appstrategy.SaveInput{User: user, Ticker: "ABCD4", Orders: orders})
+	_, suggested := appstrategy.NewSuggest(&transactor{}, old, &marketData{}, nil, nil, nil, clock{}).
+		Execute(t.Context(), appstrategy.SuggestInput{User: user, Ticker: "ABCD4"})
+	for name, err := range map[string]error{"evaluate": evaluated, "save": saved, "suggest": suggested} {
+		if !errors.Is(err, market.ErrOutdatedPrices) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

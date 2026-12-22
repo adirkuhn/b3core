@@ -213,6 +213,7 @@ type analysisView struct {
 	Calendar       calendarView   `json:"calendar"`
 	Horizons       []horizonView  `json:"horizons"`
 	Agreement      *agreementView `json:"agreement,omitempty"`
+	Outdated       bool           `json:"outdated"`
 }
 
 type averageView struct {
@@ -398,7 +399,7 @@ func viewCalendar(c calendar.Context) calendarView {
 
 func viewAnalysis(a appmarket.Analysis) analysisView {
 	view := analysisView{Ticker: a.Ticker, Date: formatDate(a.Date), Close: a.Close, Sessions: a.Sessions,
-		Volatility: a.Volatility, Calendar: viewCalendar(a.Calendar)}
+		Volatility: a.Volatility, Calendar: viewCalendar(a.Calendar), Outdated: a.Outdated}
 	if c := a.Chart; c != nil {
 		view.Chart = &chartView{
 			Regime: string(c.Regime), Score: c.Score, Candle: string(c.Candle), Support: c.Support, Resistance: c.Resistance,

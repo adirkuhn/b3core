@@ -3,6 +3,7 @@ package jobs_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -67,6 +68,9 @@ func TestRunNext(t *testing.T) {
 		jobs.Rates:         func(_ context.Context, _ time.Time, o events.Origin) (int, error) { cause = o; return 7, nil },
 		jobs.DailyPrices:   func(context.Context, time.Time, events.Origin) (int, error) { return 0, errors.New("broken") },
 		jobs.DelayedQuotes: func(context.Context, time.Time, events.Origin) (int, error) { panic("oops") },
+		jobs.Intraday: func(context.Context, time.Time, events.Origin) (int, error) {
+			return 0, fmt.Errorf("%w: set x", jobs.ErrMisconfigured)
+		},
 	}
 	for name, tt := range map[string]struct {
 		job      jobs.Name
@@ -80,6 +84,8 @@ func TestRunNext(t *testing.T) {
 		"last failure": {jobs.DailyPrices, jobs.MaxAttempts - 1, jobs.Failed, "broken", 1},
 		"panic":        {jobs.DelayedQuotes, 0, jobs.Waiting, "panic: oops", 0},
 		"unknown":      {"nope", 0, jobs.Waiting, "jobs: unknown job", 0},
+		// Trying again cannot help until an admin changes the settings.
+		"misconfigured": {jobs.Intraday, 0, jobs.Failed, "jobs: the settings do not allow the run: set x", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			run := jobs.NewRun(tt.job, monday, jobs.ByHand, "urn:b3lab:user:x", time.Now())

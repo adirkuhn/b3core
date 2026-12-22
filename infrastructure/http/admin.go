@@ -29,12 +29,17 @@ type settingValue struct {
 }
 
 type settingView struct {
-	Key         string `json:"key"`
-	Description string `json:"description"`
-	Secret      bool   `json:"secret"`
-	IsSet       bool   `json:"is_set"`
-	Default     string `json:"default,omitempty"`
-	Value       string `json:"value,omitempty"`
+	Key          string   `json:"key"`
+	Description  string   `json:"description"`
+	Group        string   `json:"group"`
+	Kind         string   `json:"kind"`
+	Min          *float64 `json:"min,omitempty"`
+	Max          *float64 `json:"max,omitempty"`
+	ZeroTurnsOff bool     `json:"zero_turns_off"`
+	Secret       bool     `json:"secret"`
+	IsSet        bool     `json:"is_set"`
+	Default      string   `json:"default,omitempty"`
+	Value        string   `json:"value,omitempty"`
 }
 
 type eventTypeView struct {
@@ -107,7 +112,8 @@ func (d Admin) listSettings(c *gin.Context) {
 	}
 	items := make([]settingView, len(found))
 	for i, s := range found {
-		items[i] = settingView{Key: s.Key, Description: s.Description, Secret: s.Secret, IsSet: s.IsSet, Default: s.Default, Value: s.Value}
+		items[i] = settingView{Key: s.Key, Description: s.Description, Group: string(s.Group), Kind: string(s.Kind), Min: s.Min, Max: s.Max,
+			ZeroTurnsOff: s.ZeroTurnsOff, Secret: s.Secret, IsSet: s.IsSet, Default: s.Default, Value: s.Value}
 	}
 	c.JSON(http.StatusOK, list[settingView]{Items: items})
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/adirkuhn/b3core/application"
 	appmarket "github.com/adirkuhn/b3core/application/market"
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
@@ -55,9 +56,12 @@ func NewSuggest(transactor application.Transactor, analyser Analyser, market Mar
 // first time. The result is empty when nothing fits.
 func (uc *Suggest) Execute(ctx context.Context, input SuggestInput) ([]strategy.Suggestion, error) {
 	now := uc.clock.Now()
-	analysis, err := uc.analyser.Execute(ctx, input.Ticker, now)
+	analysis, err := uc.analyser.Execute(ctx, input.Ticker, calendar.Today(now))
 	if err != nil {
 		return nil, err
+	}
+	if analysis.Outdated {
+		return nil, market.ErrOutdatedPrices
 	}
 	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
 	if err != nil {

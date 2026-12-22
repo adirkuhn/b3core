@@ -491,6 +491,19 @@ func lastSession(tx *gorm.DB, ticker string) (time.Time, bool, error) {
 	return *date, true, nil
 }
 
+// LastSession implements market.Reader.
+func (MarketRepository) LastSession(ctx context.Context) (time.Time, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var date *time.Time
+	if err := tx.Raw("SELECT max(date) FROM daily_bars").Scan(&date).Error; err != nil || date == nil {
+		return time.Time{}, err
+	}
+	return *date, nil
+}
+
 // Expiries implements market.Reader.
 func (MarketRepository) Expiries(ctx context.Context, ticker string) ([]time.Time, error) {
 	tx, err := txctx.FromContext(ctx)

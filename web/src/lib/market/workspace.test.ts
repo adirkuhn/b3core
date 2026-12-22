@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
-import { formatChange, mergeRows, rankMatches, sparkline, strikeInterest, summary } from './workspace.ts';
+import { formatMarketMoment } from '#lib/i18n/format.ts';
+import {
+	formatChange,
+	headline,
+	mergeRows,
+	rankMatches,
+	sparkline,
+	strikeInterest,
+	summary
+} from './workspace.ts';
 
 const zone = (low: number, high: number) => ({ low, high, strength: 1, touches: [] });
 
@@ -116,5 +125,52 @@ describe('mergeRows', () => {
 			{ strike: 41.5, calls: 61, puts: 6, y: 108 },
 			{ strike: 40, calls: 0, puts: 7, y: 140 }
 		]);
+	});
+});
+
+describe('headline', () => {
+	const quote: Schemas['DelayedQuote'] = {
+		price: 40.7,
+		open: 40,
+		high: 41,
+		low: 39.9,
+		change: 0.01,
+		delay_minutes: 15,
+		fetched_at: '2026-12-22T18:05:00Z'
+	};
+	const bar = (date: string, close: number) => ({ date, close });
+
+	it('shows the last close while it is current', () => {
+		expect(headline(false, bar('2026-12-21', 40.1), quote)).toEqual({
+			price: 40.1,
+			source: 'close',
+			outdated: false,
+			closeDay: '2026-12-21'
+		});
+	});
+	it('shows the delayed quote over an outdated close', () => {
+		expect(headline(true, bar('2025-01-28', 37.13), quote)).toEqual({
+			price: 40.7,
+			source: 'quote',
+			outdated: true,
+			closeDay: '2025-01-28'
+		});
+	});
+	it('keeps the outdated close, marked, without a quote', () => {
+		expect(headline(true, bar('2025-01-28', 37.13), undefined)).toEqual({
+			price: 37.13,
+			source: 'close',
+			outdated: true,
+			closeDay: '2025-01-28'
+		});
+	});
+});
+
+describe('formatMarketMoment', () => {
+	it('tells the time of the exchange and its zone', () => {
+		i18n.set('pt-BR');
+		expect(formatMarketMoment('2026-12-22T18:05:00Z')).toBe('22/12/2026, 15:05 BRT');
+		i18n.set('en');
+		expect(formatMarketMoment('2026-12-22T18:05:00Z')).toMatch(/^12\/22\/26, 3:05\sPM (BRT|GMT-3)$/);
 	});
 });

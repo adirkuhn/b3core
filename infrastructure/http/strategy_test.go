@@ -160,6 +160,9 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 	}{
 		{"POST", "/assets/ABCD4/suggestions", "", nil, 200, ""},
 		{"POST", "/assets/ABCD4/suggestions", "", market.ErrAssetNotFound, 404, "NOT_FOUND"},
+		{"POST", "/assets/ABCD4/suggestions", "", market.ErrOutdatedPrices, 409, "OUTDATED_PRICES"},
+		{"POST", "/assets/ABCD4/strategies/evaluate", order, market.ErrOutdatedPrices, 409, "OUTDATED_PRICES"},
+		{"POST", "/assets/ABCD4/strategies", order, market.ErrOutdatedPrices, 409, "OUTDATED_PRICES"},
 		{"POST", "/assets/abcd4/suggestions", "", nil, 400, "INVALID_PARAMETER"},
 		{"POST", "/assets/ABCD4/strategies/evaluate", order, nil, 200, ""},
 		{"POST", "/assets/ABCD4/strategies/evaluate", order, strategy.ErrInvalidLegs, 400, "INVALID_LEGS"},

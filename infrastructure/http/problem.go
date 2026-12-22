@@ -78,6 +78,7 @@ var expected = []struct {
 	{observability.ErrAlreadyResolved, http.StatusConflict, "ALREADY_RESOLVED", nil},
 	{market.ErrAssetNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{market.ErrOptionNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{market.ErrOutdatedPrices, http.StatusConflict, "OUTDATED_PRICES", nil},
 	{strategy.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{strategy.ErrNotOpen, http.StatusConflict, "ALREADY_DECIDED", nil},
 	{strategy.ErrInvalidLegs, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"legs", "INVALID_LEGS"}}},

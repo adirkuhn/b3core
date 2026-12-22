@@ -313,6 +313,12 @@ const en = {
 	'chart.calls': 'calls',
 	'chart.puts': 'puts',
 	'page.delayed': 'Delayed {minutes} minutes: {price} ({change}), {at}',
+	'page.delayed_main': 'delayed {minutes} minutes, {at}',
+	'page.outdated_title': 'The last close imported is from {day}',
+	'page.outdated_body':
+		'Sessions after it are still missing, usually because the history import is running. Trend, support and resistance, ideas and option analysis come back once the recent sessions arrive.',
+	'page.outdated_tab':
+		'Ideas, strategies and indicators need the recent sessions, which are still being imported.',
 	'page.horizons': 'How the horizons agree',
 	'page.horizon': 'Horizon',
 	'page.trend': 'Trend',
@@ -874,6 +880,12 @@ const pt: Record<keyof typeof en, string> = {
 	'chart.calls': 'calls',
 	'chart.puts': 'puts',
 	'page.delayed': 'Com atraso de {minutes} minutos: {price} ({change}), {at}',
+	'page.delayed_main': 'com atraso de {minutes} minutos, {at}',
+	'page.outdated_title': 'O último fechamento importado é de {day}',
+	'page.outdated_body':
+		'Ainda faltam os pregões depois dele, em geral porque a importação do histórico está em andamento. Tendência, suportes e resistências, ideias e análise de opções voltam quando os pregões recentes chegarem.',
+	'page.outdated_tab':
+		'Ideias, estratégias e indicadores precisam dos pregões recentes, que ainda estão sendo importados.',
 	'page.horizons': 'Como os horizontes concordam',
 	'page.horizon': 'Horizonte',
 	'page.trend': 'Tendência',

@@ -18,6 +18,9 @@ var (
 	ErrUnknownJob = errors.New("jobs: unknown job")
 	// ErrInvalidDate means that the job cannot run for this date.
 	ErrInvalidDate = errors.New("jobs: invalid date")
+	// ErrMisconfigured means that the settings do not allow the run, so
+	// trying again cannot help until an admin changes them.
+	ErrMisconfigured = errors.New("jobs: the settings do not allow the run")
 	// ErrAlreadyQueued means that the same work is waiting or running.
 	ErrAlreadyQueued = errors.New("jobs: already queued")
 )
@@ -144,6 +147,12 @@ func (r *Run) Fail(cause string, at time.Time) {
 		return
 	}
 	r.Status, r.FinishedAt = Failed, &at
+}
+
+// GiveUp fails the run without another attempt.
+func (r *Run) GiveUp(cause string, at time.Time) {
+	r.Attempts = MaxAttempts
+	r.Fail(cause, at)
 }
 
 // FirstSession is the first session that the history imports. Before 1998

@@ -1193,6 +1193,8 @@ export interface components {
             ticker: components["schemas"]["Ticker"];
             /** Format: date */
             date: string;
+            /** @description True when the market misses sessions before the day asked for, as while the history import runs, so the close and the analysis do not describe that day. An asset that only did not trade is not outdated. Positions are then refused with OUTDATED_PRICES */
+            outdated: boolean;
             close: number;
             /** @description Number of sessions since the last corporate action */
             sessions: number;
@@ -1753,9 +1755,26 @@ export interface components {
         SettingValue: {
             value: string;
         };
+        /** @description A setting, with what the admin screen needs to group it and to offer the right input. The server checks every value against the same kind and bounds */
         Setting: {
             key: string;
             description: string;
+            /**
+             * @description The part of the platform it changes. The order of the enum is the order of the screen
+             * @enum {string}
+             */
+            group: "history" | "schedule" | "quotes" | "chart" | "strategy" | "api" | "site";
+            /**
+             * @description share is a fraction such as 0.25 for 25%; time is HH:MM in São Paulo; switch is on or off; tickers are separated by commas; origin is an HTTPS origin without a path
+             * @enum {string}
+             */
+            kind: "text" | "secret" | "whole" | "number" | "share" | "time" | "switch" | "tickers" | "origin";
+            /** @description Numeric kinds only: the lowest value, included */
+            min?: number;
+            /** @description Numeric kinds only: the highest value, included */
+            max?: number;
+            /** @description 0 is also allowed */
+            zero_turns_off: boolean;
             secret: boolean;
             is_set: boolean;
             /** @description Applies while the setting is not set. Absent without a default */
@@ -1763,6 +1782,25 @@ export interface components {
             /** @description Absent for secrets and unset settings */
             value?: string;
         };
+        /**
+         * @example {
+         *       "items": [
+         *         {
+         *           "key": "jobs.delayed_quotes_minutes",
+         *           "description": "Minutes between updates of delayed quotes, or 0 to turn them off",
+         *           "group": "quotes",
+         *           "kind": "whole",
+         *           "min": 5,
+         *           "max": 120,
+         *           "zero_turns_off": true,
+         *           "secret": false,
+         *           "is_set": true,
+         *           "default": "0",
+         *           "value": "15"
+         *         }
+         *       ]
+         *     }
+         */
         SettingList: {
             items: components["schemas"]["Setting"][];
         };
@@ -2324,6 +2362,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -2387,6 +2426,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

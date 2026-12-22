@@ -327,6 +327,9 @@
 					"404": {
 						"$ref": "#/components/responses/Problem"
 					},
+					"409": {
+						"$ref": "#/components/responses/Problem"
+					},
 					"default": {
 						"$ref": "#/components/responses/Problem"
 					}
@@ -441,6 +444,9 @@
 						"$ref": "#/components/responses/Problem"
 					},
 					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"409": {
 						"$ref": "#/components/responses/Problem"
 					},
 					"default": {
@@ -1353,7 +1359,8 @@
 					"close",
 					"sessions",
 					"calendar",
-					"horizons"
+					"horizons",
+					"outdated"
 				],
 				"properties": {
 					"ticker": {
@@ -1362,6 +1369,10 @@
 					"date": {
 						"type": "string",
 						"format": "date"
+					},
+					"outdated": {
+						"type": "boolean",
+						"description": "True when the market misses sessions before the day asked for, as while the history import runs, so the close and the analysis do not describe that day. An asset that only did not trade is not outdated. Positions are then refused with OUTDATED_PRICES"
 					},
 					"close": {
 						"type": "number",

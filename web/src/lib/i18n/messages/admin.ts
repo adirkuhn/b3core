@@ -84,7 +84,97 @@ const en = {
 	'admin.error': 'Error',
 	'admin.attempt_next': '(attempt {n}, next',
 	'admin.never_run': 'This job has not run yet.',
-	'admin.run_it': 'Run it'
+	'admin.run_it': 'Run it',
+	'setting.index': 'Groups',
+	'setting.key': 'Key: {key}',
+	'setting.default': 'Default: {value}',
+	'setting.not_set': 'Not set: the default applies.',
+	'setting.not_set_none': 'Not set.',
+	'setting.stored': 'A value is stored. Type a new one to replace it.',
+	'setting.on': 'On',
+	'setting.off': 'Off',
+	'setting.range': 'From {min} to {max}',
+	'setting.range_off': 'From {min} to {max}, or 0 to turn off',
+	'setting.group.history': 'History import',
+	'setting.group.history.intro':
+		'How far back the platform keeps prices. A larger history makes backtests and the past success rates of ideas more reliable, but takes disk space and hours to import.',
+	'setting.group.schedule': 'Import schedule',
+	'setting.group.schedule.intro':
+		'When the daily imports run, in São Paulo time. B3 publishes the prices of the session in the evening and the Central Bank the rates in the morning.',
+	'setting.group.quotes': 'Delayed quotes',
+	'setting.group.quotes.intro':
+		'Prices during the session, 15 minutes late, for a list of assets. They show next to the last close and draw the candles of today. Both settings are needed: an interval and the assets.',
+	'setting.group.chart': 'Chart analysis',
+	'setting.group.chart.intro':
+		'The thresholds that classify a chart as trending, sideways, overbought or oversold. They change the reading of every asset and the regime that picks the ideas.',
+	'setting.group.strategy': 'Strategy suggestions',
+	'setting.group.strategy.intro':
+		'Limits that a suggested position must meet. Stricter limits mean fewer but better ideas.',
+	'setting.group.api': 'Public API',
+	'setting.group.api.intro': 'What users can do with their API keys.',
+	'setting.group.site': 'Site and login',
+	'setting.group.site.intro':
+		'The address of the platform and the Google login. Without a Google client, users sign in with email and password only.',
+	'setting.group.other': 'Other',
+	'setting.group.other.intro': 'Settings that this screen does not describe yet.',
+	'setting.market.history_years.label': 'Years of history',
+	'setting.market.history_years.help':
+		'Sessions of the last years are imported until the history is complete, never before 1998. 2 keeps about 500 sessions; 30 reaches back to 1998. Older years come from the yearly files of B3, about 40 seconds each without options.',
+	'setting.market.history_years.unit': 'years',
+	'setting.market.option_history_years.label': 'Years with options',
+	'setting.market.option_history_years.help':
+		'Of those years, how many keep option prices and the option files. Each year with options takes about 2 GB and much longer to import; older years keep only shares, funds and indices. 0 keeps options of new sessions only.',
+	'setting.market.option_history_years.unit': 'years',
+	'setting.jobs.daily_prices_time.label': 'Daily prices',
+	'setting.jobs.daily_prices_time.help':
+		'When the prices of the session are imported. B3 usually publishes them around 20:00; if they are late, the run is tried again every 15 minutes.',
+	'setting.jobs.rates_time.label': 'Interest rates',
+	'setting.jobs.rates_time.help':
+		'When the Selic and CDI rates are imported. Option pricing needs the rate of each session.',
+	'setting.jobs.delayed_quotes_minutes.label': 'Update every',
+	'setting.jobs.delayed_quotes_minutes.help':
+		'How often the quotes are fetched during the session. 15 fetches each asset every 15 minutes; 0 turns the quotes off. Each update asks B3 once per asset, so a short interval with many assets takes longer.',
+	'setting.jobs.delayed_quotes_minutes.unit': 'minutes',
+	'setting.jobs.delayed_quotes_tickers.label': 'Assets',
+	'setting.jobs.delayed_quotes_tickers.help':
+		'The tickers with quotes, separated by commas, at most 50, such as PETR4,VALE3,BOVA11. With an interval but no assets, the runs fail and say so in Jobs.',
+	'setting.chart.trend_adx.label': 'Trend strength (ADX)',
+	'setting.chart.trend_adx.help':
+		'The ADX at or above which a chart counts as trending. Wilder proposed 25: lower finds more trends, also weak ones; higher only the clear ones.',
+	'setting.chart.rsi_overbought.label': 'Overbought (RSI)',
+	'setting.chart.rsi_overbought.help':
+		'The RSI above which an asset counts as overbought, which can call a fall. 70 is the usual level; 80 only flags the extremes.',
+	'setting.chart.rsi_oversold.label': 'Oversold (RSI)',
+	'setting.chart.rsi_oversold.help':
+		'The RSI below which an asset counts as oversold, which can call a rise. 30 is the usual level; 20 only flags the extremes.',
+	'setting.strategy.max_debit_share.label': 'Most to pay for a debit spread',
+	'setting.strategy.max_debit_share.help':
+		'Of the distance between the strikes. With 25%, a spread of R$ 1.00 costs at most R$ 0.25, so it can earn three times what it can lose. Higher allows spreads nearer the money that pay less.',
+	'setting.strategy.max_debit_share.unit': '% of the width',
+	'setting.strategy.debit_min_sessions.label': 'Fewest sessions to expiry for a debit spread',
+	'setting.strategy.debit_min_sessions.help':
+		'A debit spread loses value slowly far from its expiry. 30 sessions, about a month and a half, leaves time for the move to happen.',
+	'setting.strategy.debit_min_sessions.unit': 'sessions',
+	'setting.strategy.rate_min_yield.label': 'Least a rate trade must earn',
+	'setting.strategy.rate_min_yield.help':
+		'To the expiry, on the capital it ties up: buying the share less the premium of the call. With 2%, a trade of R$ 5,000 must earn at least R$ 100 if the share stays above the strike.',
+	'setting.strategy.rate_min_yield.unit': '% of the capital',
+	'setting.api.market_data.label': 'Prices through API keys',
+	'setting.api.market_data.help':
+		'On lets API keys read prices, charts and options. Off keeps market data on the website only; journals and ideas still work through the API.',
+	'setting.api.requests_per_minute.label': 'Requests per minute',
+	'setting.api.requests_per_minute.help':
+		'How many requests each user may send per minute with API keys. Above that, the API answers 429 until the minute ends.',
+	'setting.api.requests_per_minute.unit': 'per minute',
+	'setting.app.public_url.label': 'Address of the platform',
+	'setting.app.public_url.help':
+		'The HTTPS origin that browsers open, without a path, such as https://b3.example.com. The Google login sends users back to it.',
+	'setting.google.client_id.label': 'Google client ID',
+	'setting.google.client_id.help':
+		'From an OAuth client of the type web application in Google Cloud. Its authorised redirect must be the address of the platform followed by /api/v1/google/callback.',
+	'setting.google.client_secret.label': 'Google client secret',
+	'setting.google.client_secret.help':
+		'The secret of the same OAuth client. It is stored encrypted and never shown again.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -175,7 +265,97 @@ const pt: Record<keyof typeof en, string> = {
 	'admin.error': 'Erro',
 	'admin.attempt_next': '(tentativa {n}, próxima em',
 	'admin.never_run': 'Este job ainda não foi executado.',
-	'admin.run_it': 'Executar'
+	'admin.run_it': 'Executar',
+	'setting.index': 'Grupos',
+	'setting.key': 'Chave: {key}',
+	'setting.default': 'Padrão: {value}',
+	'setting.not_set': 'Sem valor: vale o padrão.',
+	'setting.not_set_none': 'Sem valor.',
+	'setting.stored': 'Há um valor guardado. Digite outro para substituí-lo.',
+	'setting.on': 'Ligado',
+	'setting.off': 'Desligado',
+	'setting.range': 'De {min} a {max}',
+	'setting.range_off': 'De {min} a {max}, ou 0 para desligar',
+	'setting.group.history': 'Importação do histórico',
+	'setting.group.history.intro':
+		'Até quando a plataforma guarda preços. Um histórico maior deixa os testes e as taxas de acerto das ideias mais confiáveis, mas ocupa disco e leva horas para importar.',
+	'setting.group.schedule': 'Horários de importação',
+	'setting.group.schedule.intro':
+		'Quando as importações diárias rodam, no horário de São Paulo. A B3 publica os preços do pregão à noite e o Banco Central as taxas pela manhã.',
+	'setting.group.quotes': 'Cotações com atraso',
+	'setting.group.quotes.intro':
+		'Preços durante o pregão, com 15 minutos de atraso, para uma lista de ativos. Aparecem ao lado do último fechamento e desenham os candles de hoje. As duas configurações são necessárias: um intervalo e os ativos.',
+	'setting.group.chart': 'Análise do gráfico',
+	'setting.group.chart.intro':
+		'Os limites que classificam um gráfico como em tendência, lateral, sobrecomprado ou sobrevendido. Mudam a leitura de todos os ativos e o regime que escolhe as ideias.',
+	'setting.group.strategy': 'Sugestões de estratégia',
+	'setting.group.strategy.intro':
+		'Limites que uma posição sugerida precisa cumprir. Limites mais rígidos trazem menos ideias, mas melhores.',
+	'setting.group.api': 'API pública',
+	'setting.group.api.intro': 'O que os usuários podem fazer com suas chaves de API.',
+	'setting.group.site': 'Site e login',
+	'setting.group.site.intro':
+		'O endereço da plataforma e o login com Google. Sem um cliente Google, os usuários entram só com e-mail e senha.',
+	'setting.group.other': 'Outras',
+	'setting.group.other.intro': 'Configurações que esta tela ainda não descreve.',
+	'setting.market.history_years.label': 'Anos de histórico',
+	'setting.market.history_years.help':
+		'Os pregões dos últimos anos são importados até o histórico ficar completo, nunca antes de 1998. 2 guarda cerca de 500 pregões; 30 volta até 1998. Os anos antigos vêm dos arquivos anuais da B3, cerca de 40 segundos cada um sem opções.',
+	'setting.market.history_years.unit': 'anos',
+	'setting.market.option_history_years.label': 'Anos com opções',
+	'setting.market.option_history_years.help':
+		'Desses anos, quantos guardam os preços de opções e os arquivos de opções. Cada ano com opções ocupa cerca de 2 GB e demora bem mais para importar; os anos mais antigos guardam só ações, fundos e índices. 0 guarda opções só dos pregões novos.',
+	'setting.market.option_history_years.unit': 'anos',
+	'setting.jobs.daily_prices_time.label': 'Preços diários',
+	'setting.jobs.daily_prices_time.help':
+		'Quando os preços do pregão são importados. A B3 costuma publicá-los por volta das 20:00; se atrasar, a importação tenta de novo a cada 15 minutos.',
+	'setting.jobs.rates_time.label': 'Taxas de juros',
+	'setting.jobs.rates_time.help':
+		'Quando a Selic e o CDI são importados. O cálculo das opções precisa da taxa de cada pregão.',
+	'setting.jobs.delayed_quotes_minutes.label': 'Atualizar a cada',
+	'setting.jobs.delayed_quotes_minutes.help':
+		'Com que frequência as cotações são buscadas durante o pregão. 15 busca cada ativo a cada 15 minutos; 0 desliga as cotações. Cada atualização consulta a B3 uma vez por ativo, então intervalo curto com muitos ativos demora mais.',
+	'setting.jobs.delayed_quotes_minutes.unit': 'minutos',
+	'setting.jobs.delayed_quotes_tickers.label': 'Ativos',
+	'setting.jobs.delayed_quotes_tickers.help':
+		'Os códigos com cotação, separados por vírgula, no máximo 50, como PETR4,VALE3,BOVA11. Com intervalo mas sem ativos, as execuções falham e avisam em Jobs.',
+	'setting.chart.trend_adx.label': 'Força da tendência (ADX)',
+	'setting.chart.trend_adx.help':
+		'O ADX a partir do qual um gráfico conta como em tendência. Wilder propôs 25: menor encontra mais tendências, inclusive fracas; maior só as claras.',
+	'setting.chart.rsi_overbought.label': 'Sobrecomprado (IFR)',
+	'setting.chart.rsi_overbought.help':
+		'O IFR acima do qual um ativo conta como sobrecomprado, o que pode antecipar uma queda. 70 é o nível usual; 80 só marca os extremos.',
+	'setting.chart.rsi_oversold.label': 'Sobrevendido (IFR)',
+	'setting.chart.rsi_oversold.help':
+		'O IFR abaixo do qual um ativo conta como sobrevendido, o que pode antecipar uma alta. 30 é o nível usual; 20 só marca os extremos.',
+	'setting.strategy.max_debit_share.label': 'Máximo a pagar numa trava de débito',
+	'setting.strategy.max_debit_share.help':
+		'Da distância entre os strikes. Com 25%, uma trava de R$ 1,00 custa no máximo R$ 0,25, e pode ganhar três vezes o que pode perder. Mais alto aceita travas mais perto do dinheiro, que pagam menos.',
+	'setting.strategy.max_debit_share.unit': '% da largura',
+	'setting.strategy.debit_min_sessions.label': 'Mínimo de pregões até o vencimento numa trava de débito',
+	'setting.strategy.debit_min_sessions.help':
+		'Uma trava de débito perde valor devagar longe do vencimento. 30 pregões, cerca de um mês e meio, dão tempo para o movimento acontecer.',
+	'setting.strategy.debit_min_sessions.unit': 'pregões',
+	'setting.strategy.rate_min_yield.label': 'Mínimo que uma operação de taxa deve render',
+	'setting.strategy.rate_min_yield.help':
+		'Até o vencimento, sobre o capital que ocupa: a compra da ação menos o prêmio da call. Com 2%, uma operação de R$ 5.000 precisa render pelo menos R$ 100 se a ação ficar acima do strike.',
+	'setting.strategy.rate_min_yield.unit': '% do capital',
+	'setting.api.market_data.label': 'Preços pelas chaves de API',
+	'setting.api.market_data.help':
+		'Ligado permite que chaves de API leiam preços, gráficos e opções. Desligado deixa os dados de mercado só no site; diário e ideias continuam pela API.',
+	'setting.api.requests_per_minute.label': 'Requisições por minuto',
+	'setting.api.requests_per_minute.help':
+		'Quantas requisições cada usuário pode enviar por minuto com chaves de API. Acima disso, a API responde 429 até o minuto acabar.',
+	'setting.api.requests_per_minute.unit': 'por minuto',
+	'setting.app.public_url.label': 'Endereço da plataforma',
+	'setting.app.public_url.help':
+		'A origem HTTPS que os navegadores abrem, sem caminho, como https://b3.example.com. O login com Google devolve os usuários para ela.',
+	'setting.google.client_id.label': 'ID do cliente Google',
+	'setting.google.client_id.help':
+		'De um cliente OAuth do tipo aplicativo da web no Google Cloud. O redirecionamento autorizado deve ser o endereço da plataforma seguido de /api/v1/google/callback.',
+	'setting.google.client_secret.label': 'Segredo do cliente Google',
+	'setting.google.client_secret.help':
+		'O segredo do mesmo cliente OAuth. Fica guardado criptografado e nunca mais é exibido.'
 };
 
 export default { en, pt };

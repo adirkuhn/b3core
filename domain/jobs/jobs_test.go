@@ -62,6 +62,11 @@ func TestFailuresAreRetriedLater(t *testing.T) {
 	if run.Status != jobs.Failed || run.FinishedAt == nil || run.Error != "late" {
 		t.Errorf("last attempt: %+v", run)
 	}
+	run.Attempts = 1
+	run.GiveUp("no tickers", now)
+	if run.Status != jobs.Failed || run.FinishedAt == nil || run.Error != "no tickers" {
+		t.Errorf("given up: %+v", run)
+	}
 	run.Succeed(3, now)
 	if run.Status != jobs.Succeeded || *run.Records != 3 || run.Error != "" {
 		t.Errorf("success: %+v", run)
