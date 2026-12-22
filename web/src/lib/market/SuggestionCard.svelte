@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
+	import Info from '#lib/components/Info.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatMoney, formatWhole } from '#lib/i18n/format.ts';
+	import { formatMoney, formatPercent, formatWhole } from '#lib/i18n/format.ts';
 	import { formatDay, formatPrice, formatShare, scopeName, structureName } from './format.ts';
 	import Distances from './Distances.svelte';
 	import Payoff from './Payoff.svelte';
+	import { fitUnits, lot } from './sizing.ts';
 
 	type Props = {
 		suggestion: Schemas['Suggestion'];
@@ -50,6 +52,11 @@
 			label: t('idea.stop_at', { price: formatPrice(price) })
 		}))
 	]);
+
+	const plan = $derived(suggestion.plan);
+	const returns = $derived(suggestion.returns);
+	let risk = $state<number>();
+	const fits = $derived(risk === undefined ? undefined : fitUnits(risk, suggestion.max_loss));
 
 	const limit = (n: number | undefined) => (n === undefined ? t('idea.no_limit') : formatMoney(n * units));
 
@@ -100,10 +107,54 @@
 			<dd>{limit(suggestion.max_loss)}</dd>
 		</div>
 	</dl>
-	<label class="size">
-		<span>{t('idea.size')}</span>
-		<input type="number" min="1" max="100000000" step="100" bind:value={quantity} />
-	</label>
+	{#if returns}
+		<div class="returns" role="group" aria-label={t('idea.returns')}>
+			<p class="caption">
+				{t('idea.returns')}
+				<Info label={t('idea.returns')}>{t('idea.returns.help')}</Info>
+				<span>{t('idea.capital', { amount: formatMoney(returns.capital * units) })}</span>
+			</p>
+			<div>
+				<strong>{formatPercent(returns.max)}</strong>
+				<span>{t('idea.return_capital')}</span>
+			</div>
+			{#if suggestion.structure === 'rate_trade' && returns.per_year !== undefined}
+				<div>
+					<strong>{formatPercent(returns.per_year)}</strong>
+					<span>{t('idea.return_year')}</span>
+				</div>
+			{/if}
+			<div>
+				<strong>{formatPercent(returns.cdi_share)}</strong>
+				<span>{t('idea.return_cdi')}</span>
+			</div>
+		</div>
+	{/if}
+	<div class="sizing">
+		<label class="size">
+			<span>{t('idea.size')}</span>
+			<input type="number" min="1" max="100000000" step={lot} bind:value={quantity} />
+		</label>
+		{#if suggestion.max_loss !== undefined}
+			<label class="size">
+				<span>
+					{t('idea.risk')}
+					<Info label={t('idea.risk')}>{t('idea.risk.help')}</Info>
+				</span>
+				<input type="number" min="0" max="100000000" step="10" bind:value={risk} />
+			</label>
+			{#if fits !== undefined}
+				<p class="fits" aria-live="polite">
+					{#if fits > 0}
+						{t('idea.fits', { units: formatWhole(fits) })}
+						<button type="button" onclick={() => (quantity = fits ?? quantity)}>{t('idea.use_size')}</button>
+					{:else}
+						{t('idea.fits_none')}
+					{/if}
+				</p>
+			{/if}
+		{/if}
+	</div>
 	<ul>
 		{#each suggestion.legs as leg (leg.ticker)}
 			<li>
@@ -137,6 +188,45 @@
 			<dd>{stops.map(formatPrice).join(' · ')}</dd>
 		{/if}
 	</dl>
+	{#if plan}
+		<section class="plan" aria-label={t('idea.plan')}>
+			{#if plan.trigger}
+				<p class="trigger">
+					{t('idea.trigger', { setup: t(`setup.${plan.trigger}`) })}
+					<Info label={t(`setup.${plan.trigger}`)}>{t(`setup.${plan.trigger}.help`)}</Info>
+				</p>
+			{/if}
+			<dl>
+				<dt>{t('idea.exit_by')} <Info label={t('idea.exit_by')}>{t('idea.exit_by.help')}</Info></dt>
+				<dd>{formatDay(plan.exit_by)}</dd>
+				{#if plan.max_cost !== undefined}
+					<dt>{t('idea.max_cost')} <Info label={t('idea.max_cost')}>{t('idea.max_cost.help')}</Info></dt>
+					<dd>{formatPrice(plan.max_cost)}</dd>
+				{/if}
+				{#if plan.take_profit !== undefined}
+					<dt>
+						{t('idea.take_profit')}
+						<Info label={t('idea.take_profit')}>{t('idea.take_profit.help')}</Info>
+					</dt>
+					<dd>{formatPrice(plan.take_profit)}</dd>
+				{/if}
+				{#if plan.partial_at !== undefined}
+					<dt>
+						{t('idea.partial_at')}
+						<Info label={t('idea.partial_at')}>{t('idea.partial_at.help')}</Info>
+					</dt>
+					<dd>{formatPrice(plan.partial_at)}</dd>
+				{/if}
+				{#if plan.protection !== undefined}
+					<dt>
+						{t('idea.protection')}
+						<Info label={t('idea.protection')}>{t('idea.protection.help')}</Info>
+					</dt>
+					<dd>{formatPercent(plan.protection)}</dd>
+				{/if}
+			</dl>
+		</section>
+	{/if}
 	{#if quote}
 		<Distances
 			{quote}
@@ -286,6 +376,55 @@
 	}
 	dd {
 		margin-bottom: 0;
+	}
+	.returns {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 0.5rem 1rem;
+	}
+	.returns .caption {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0;
+		font-weight: 600;
+	}
+	.returns .caption span {
+		margin-left: auto;
+		font-weight: 400;
+		color: var(--muted);
+	}
+	.returns strong {
+		display: block;
+		font-size: 1.15rem;
+		line-height: 1.25;
+		color: var(--rise-text);
+	}
+	.returns div span {
+		font-size: 0.875rem;
+		color: var(--muted);
+	}
+	.sizing {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem 1.5rem;
+	}
+	.fits {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0;
+	}
+	.plan {
+		padding-top: 1rem;
+		border-top: 1px solid var(--line);
+	}
+	.trigger {
+		margin: 0 0 0.5rem;
+		font-weight: 600;
 	}
 	.odds {
 		display: grid;

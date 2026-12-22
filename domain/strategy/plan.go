@@ -1,0 +1,108 @@
+package strategy
+
+import (
+	"math"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/pricing"
+)
+
+// Rules are the limits that an admin sets for the suggestions.
+type Rules struct {
+	// MaxDebitShare is the most a debit spread may cost, as a share of the
+	// distance between its strikes. A quarter leaves three to gain for one to lose.
+	MaxDebitShare float64
+	// DebitMinSessions is the fewest sessions from the entry to the expiry of a
+	// debit spread, which loses value slowly so long before it.
+	DebitMinSessions int
+	// RateMinYield is the least a rate trade must earn to the expiry, as a share
+	// of the capital.
+	RateMinYield float64
+}
+
+// DefaultRules apply while no admin has changed them.
+var DefaultRules = Rules{MaxDebitShare: 0.25, DebitMinSessions: 30, RateMinYield: 0.02}
+
+// Plan says how to manage a position. Prices are per unit of the structure.
+type Plan struct {
+	// ExitBy is the last session to unwind, so that nothing is exercised.
+	ExitBy time.Time
+	// MaxCost, TakeProfit and PartialAt are set for debit spreads.
+	MaxCost    *float64
+	TakeProfit *float64
+	// PartialAt is where half the position pays back the cost of the whole.
+	PartialAt *float64
+	// Trigger is the setup that called for the position, if any.
+	Trigger chart.SetupName
+	// Protection is how far a rate trade may fall before it loses, as a share
+	// of the price of the share.
+	Protection *float64
+}
+
+const (
+	// debitExitSessions is how long before the expiry a debit spread is
+	// unwound: its value then depends on a few cents of the share.
+	debitExitSessions = 5
+	takeProfit        = 2
+	partialAt         = 1.5
+)
+
+func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) Plan {
+	p := Plan{ExitBy: calendar.SessionsBefore(expiry, 1)}
+	switch structure {
+	case BullCallSpread, BearPutSpread:
+		cost := legs.Cost()
+		p.ExitBy = calendar.SessionsBefore(expiry, debitExitSessions)
+		p.MaxCost = new(rules.MaxDebitShare * width(legs))
+		p.TakeProfit, p.PartialAt = new(takeProfit*cost), new(partialAt*cost)
+	case RateTrade:
+		p.Protection = new(legs[1].Price / legs[0].Price)
+	}
+	return p
+}
+
+func width(legs Position) float64 { return math.Abs(legs[0].Strike - legs[1].Strike) }
+
+// Returns compare the most a position can earn with its capital and with the
+// CDI over the same sessions.
+type Returns struct {
+	// Capital is what the position ties up per unit: the price paid or, when
+	// more, what can be lost.
+	Capital float64
+	// Max is the largest profit as a share of the capital.
+	Max float64
+	// PerYear is Max compounded over a year of sessions. It is nil when that
+	// is too big to be a number, as for a cheap spread a session from its expiry.
+	PerYear *float64
+	// CDIPeriod is what the yearly rate earns over the sessions.
+	CDIPeriod float64
+	// CDIShare is Max as a multiple of CDIPeriod.
+	CDIShare float64
+}
+
+// ReturnsOf returns false when the profit has no limit, nothing can be earned
+// or nothing is tied up.
+// The yearly rate stands in for the CDI, which follows it closely.
+func ReturnsOf(p Position, sessions int, selic float64) (Returns, bool) {
+	profit, limited := p.MaxProfit()
+	loss, bounded := p.MaxLoss()
+	if !limited || !bounded || profit <= 0 || sessions <= 0 {
+		return Returns{}, false
+	}
+	capital := math.Max(p.Cost(), loss)
+	if capital <= 0 {
+		return Returns{}, false
+	}
+	r := Returns{Capital: capital, Max: profit / capital}
+	years := float64(sessions) / pricing.SessionsPerYear
+	if perYear := math.Pow(1+r.Max, 1/years) - 1; !math.IsInf(perYear, 0) {
+		r.PerYear = &perYear
+	}
+	r.CDIPeriod = math.Pow(1+selic, years) - 1
+	if r.CDIPeriod > 0 {
+		r.CDIShare = r.Max / r.CDIPeriod
+	}
+	return r, true
+}

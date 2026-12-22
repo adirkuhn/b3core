@@ -198,6 +198,9 @@ const (
 	CoveredCall    Structure = "covered_call"
 	Collar         Structure = "collar"
 	LongStraddle   Structure = "long_straddle"
+	// RateTrade buys the share and sells a call in the money, to earn a rate
+	// to the expiry ("operação de taxa").
+	RateTrade Structure = "rate_trade"
 	// Custom is a position built by hand.
 	Custom Structure = "custom"
 )
@@ -220,4 +223,8 @@ type Idea struct {
 	// ProbChart and ProbTheoretical are independent of each other.
 	ProbChart       float64
 	ProbTheoretical float64
+	// Plan is nil for strategies built by hand and suggestions made before plans.
+	Plan *Plan
+	// Returns is nil when the profit has no limit.
+	Returns *Returns
 }

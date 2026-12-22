@@ -3,7 +3,9 @@ package postgres
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -23,6 +25,37 @@ type levelsRow struct {
 	StopUpper   *float64 `json:"stop_upper,omitempty"`
 	TargetLower *float64 `json:"target_lower,omitempty"`
 	TargetUpper *float64 `json:"target_upper,omitempty"`
+}
+
+type planRow struct {
+	ExitBy     string   `json:"exit_by"`
+	MaxCost    *float64 `json:"max_cost,omitempty"`
+	TakeProfit *float64 `json:"take_profit,omitempty"`
+	PartialAt  *float64 `json:"partial_at,omitempty"`
+	Trigger    string   `json:"trigger,omitempty"`
+	Protection *float64 `json:"protection,omitempty"`
+}
+
+func planRowOf(p strategy.Plan) planRow {
+	return planRow{ExitBy: p.ExitBy.Format(time.DateOnly), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,
+		Trigger: string(p.Trigger), Protection: p.Protection}
+}
+
+func (r planRow) toDomain() (strategy.Plan, error) {
+	exitBy, err := time.Parse(time.DateOnly, r.ExitBy)
+	if err != nil {
+		return strategy.Plan{}, fmt.Errorf("decode plan: %w", err)
+	}
+	return strategy.Plan{ExitBy: exitBy, MaxCost: r.MaxCost, TakeProfit: r.TakeProfit, PartialAt: r.PartialAt,
+		Trigger: chart.SetupName(r.Trigger), Protection: r.Protection}, nil
+}
+
+type returnsRow struct {
+	Capital   float64  `json:"capital"`
+	Max       float64  `json:"max"`
+	PerYear   *float64 `json:"per_year,omitempty"`
+	CDIPeriod float64  `json:"cdi_period"`
+	CDIShare  float64  `json:"cdi_share"`
 }
 
 func legRows(legs strategy.Position) []legRow {

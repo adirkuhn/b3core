@@ -134,8 +134,15 @@ type chartView struct {
 	Ranges     []rangeView    `json:"ranges"`
 	Pivots     []pivotView    `json:"pivots"`
 	Patterns   []patternView  `json:"patterns"`
+	Setups     []setupView    `json:"setups"`
 	Trend      *lineView      `json:"trend,omitempty"`
 	Decision   decisionView   `json:"decision"`
+}
+
+type setupView struct {
+	Name      string `json:"name"`
+	Direction string `json:"direction"`
+	Date      string `json:"date"`
 }
 
 type rangeView struct {
@@ -401,6 +408,9 @@ func viewAnalysis(a appmarket.Analysis) analysisView {
 			Ranges:     mapped(c.Ranges, func(e chart.Extremes) rangeView { return rangeView(e) }),
 			Pivots:     mapped(c.Pivots, viewPivot),
 			Patterns:   mapped(c.Patterns, viewPattern),
+			Setups: mapped(c.Setups, func(s chart.Setup) setupView {
+				return setupView{Name: string(s.Name), Direction: string(s.Direction), Date: formatDate(s.Date)}
+			}),
 			Decision: decisionView{Action: string(c.Decision.Action), Direction: string(c.Decision.Direction),
 				Reason: string(c.Decision.Reason), Trigger: c.Decision.Trigger, Held: c.Decision.Held,
 				Against: mapped(chart.Against(c.Decision, a.Horizons), func(h chart.Horizon) string { return string(h) })},

@@ -11,6 +11,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
 func TestDefinitions(t *testing.T) {
@@ -34,13 +35,16 @@ func TestDefinitions(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	for key, values := range map[string]map[string]bool{
-		settings.GoogleClientID: {"id": true, "": false, " id": false, "a\nb": false, strings.Repeat("x", 2001): false},
-		settings.TrendADX:       {"25": true, "0.5": true, "101": false, "NaN": false, "x": false},
-		settings.PricesTime:     {"21:00": true, "9:30": false, "24:00": false, "": false},
-		settings.QuotesInterval: {"0": true, "15": true, "4": false, "15.5": false, "121": false},
-		settings.HistoryYears:   {"0": true, "2": true, "30": true, "100": true, "101": false, "-1": false, "1.5": false, "": false},
-		settings.OptionYears:    {"0": true, "5": true, "100": true, "101": false, "-1": false, "": false},
-		settings.QuotesTickers:  {"PETR4,VALE3": true, "petr4": false, "PETR4,": false, "../x": false},
+		settings.GoogleClientID:   {"id": true, "": false, " id": false, "a\nb": false, strings.Repeat("x", 2001): false},
+		settings.TrendADX:         {"25": true, "0.5": true, "101": false, "NaN": false, "x": false},
+		settings.PricesTime:       {"21:00": true, "9:30": false, "24:00": false, "": false},
+		settings.QuotesInterval:   {"0": true, "15": true, "4": false, "15.5": false, "121": false},
+		settings.HistoryYears:     {"0": true, "2": true, "30": true, "100": true, "101": false, "-1": false, "1.5": false, "": false},
+		settings.OptionYears:      {"0": true, "5": true, "100": true, "101": false, "-1": false, "": false},
+		settings.MaxDebitShare:    {"0.25": true, "0.1": true, "0.5": true, "0.09": false, "0.51": false, "x": false},
+		settings.DebitMinSessions: {"30": true, "10": true, "60": true, "9": false, "61": false, "30.5": false},
+		settings.RateMinYield:     {"0.02": true, "0.005": true, "0.1": true, "0.004": false, "0.11": false, "": false},
+		settings.QuotesTickers:    {"PETR4,VALE3": true, "petr4": false, "PETR4,": false, "../x": false},
 		settings.PublicURL: {"https://b3.example.com": true, "https://b3.example.com:8443": true, "http://b3.example.com": false,
 			"https://b3.example.com/": false, "https://b3.example.com/x": false, "https://u:p@b3.example.com": false,
 			"https://": false, "javascript:alert(1)": false},
@@ -76,6 +80,13 @@ func TestDefaultsAreValidAndUsed(t *testing.T) {
 	}
 	if got := (settings.Values{settings.OptionYears: "0"}).OptionsSince(today); !got.Equal(today) {
 		t.Errorf("no old options: since %v", got)
+	}
+	if got := none.Rules(); got != strategy.DefaultRules {
+		t.Errorf("rules = %+v, want the defaults", got)
+	}
+	changed := settings.Values{settings.MaxDebitShare: "0.3", settings.DebitMinSessions: "25", settings.RateMinYield: "0.015"}
+	if got := changed.Rules(); got != (strategy.Rules{MaxDebitShare: 0.3, DebitMinSessions: 25, RateMinYield: 0.015}) {
+		t.Errorf("rules = %+v", got)
 	}
 	some := settings.Values{settings.QuotesInterval: "15", settings.QuotesTickers: "PETR4,VALE3", settings.TrendADX: "20.5"}
 	if some.Schedule().QuotesEvery != 15*time.Minute || len(some.QuotedTickers()) != 2 || some.Thresholds().TrendADX != 20.5 {

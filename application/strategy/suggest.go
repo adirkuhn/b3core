@@ -12,6 +12,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -39,14 +40,15 @@ type Suggest struct {
 	analyser    Analyser
 	market      MarketData
 	suggestions strategy.Suggestions
+	settings    settings.Repository
 	recorder    events.Recorder
 	clock       application.Clock
 }
 
 // NewSuggest wires the use case.
 func NewSuggest(transactor application.Transactor, analyser Analyser, market MarketData, suggestions strategy.Suggestions,
-	recorder events.Recorder, clock application.Clock) *Suggest {
-	return &Suggest{transactor, analyser, market, suggestions, recorder, clock}
+	settings settings.Repository, recorder events.Recorder, clock application.Clock) *Suggest {
+	return &Suggest{transactor, analyser, market, suggestions, settings, recorder, clock}
 }
 
 // Execute returns the suggestions of the last session, and creates them the
@@ -57,13 +59,17 @@ func (uc *Suggest) Execute(ctx context.Context, input SuggestInput) ([]strategy.
 	if err != nil {
 		return nil, err
 	}
+	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	if err != nil {
+		return nil, err
+	}
 	var found []strategy.Suggestion
 	err = uc.transactor.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {
 		found, err = uc.suggestions.OfDay(ctx, input.User.UserID, analysis.Ticker, analysis.Date)
 		if err != nil || len(found) > 0 {
 			return err
 		}
-		ideas, err := ideasFor(ctx, uc.market, analysis)
+		ideas, err := ideasFor(ctx, uc.market, analysis, rules)
 		if err != nil {
 			return err
 		}
@@ -98,12 +104,22 @@ func (uc *Suggest) add(ctx context.Context, input SuggestInput, analysis appmark
 	return uc.recorder.Record(ctx, event)
 }
 
+// rulesOf reads the limits that an admin set for the suggestions.
+func rulesOf(ctx context.Context, transactor application.Transactor, repository settings.Repository) (strategy.Rules, error) {
+	var values map[string]string
+	err := transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
+		values, err = repository.All(ctx)
+		return err
+	})
+	return settings.Values(values).Rules(), err
+}
+
 func payloadOf(s strategy.Suggestion) events.SuggestionPayload {
 	return events.SuggestionPayload{SuggestionID: s.ID, Underlying: s.Underlying, Structure: string(s.Key.Structure)}
 }
 
 // ideasFor returns nothing when the history or the options do not suffice.
-func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis) ([]strategy.Idea, error) {
+func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules) ([]strategy.Idea, error) {
 	if analysis.Chart == nil || analysis.Volatility == nil {
 		return nil, nil
 	}
@@ -115,7 +131,7 @@ func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis)
 	if err != nil {
 		return nil, err
 	}
-	return strategy.Suggest(strategy.Situation{Spot: analysis.Close, Chart: *analysis.Chart, Rank: analysis.VolatilityRank,
+	return strategy.Suggest(strategy.Situation{Date: analysis.Date, Rules: rules, Spot: analysis.Close, Chart: *analysis.Chart, Rank: analysis.VolatilityRank,
 		Volatility: *analysis.Volatility, Calendar: analysis.Calendar, Selic: rate.Selic, Options: options}), nil
 }
 

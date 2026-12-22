@@ -53,6 +53,8 @@ type Analysis struct {
 	// Trend is nil when the swings do not form one.
 	Trend    *Line
 	Decision Decision
+	// Setups are the latest setups, oldest first.
+	Setups []Setup
 }
 
 const (
@@ -101,6 +103,7 @@ func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
 		a.Trend = &line
 	}
 	a.Decision = Decide(a, last.Close, t)
+	a.Setups = Setups(bars)
 	return a, true
 }
 

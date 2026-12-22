@@ -43,7 +43,10 @@ func sampleSuggestion() strategy.Suggestion {
 		Key: strategy.Key{Underlying: "ABCD4", Structure: strategy.LongStraddle, Regime: chart.Range, Bracket: strategy.Low, Season: strategy.YearEnd},
 		Idea: strategy.Idea{Structure: strategy.LongStraddle, Expiry: january, ProbChart: 0.75, ProbTheoretical: 0.4, Levels: strategy.Levels{Entry: 40, TargetUpper: new(44.0)},
 			Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2, Quantity: 1},
-				{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM400", Strike: 40, Price: 1.5, Quantity: 1}}},
+				{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM400", Strike: 40, Price: 1.5, Quantity: 1}},
+			Plan: &strategy.Plan{ExitBy: friday, MaxCost: new(0.25), TakeProfit: new(0.5), PartialAt: new(0.375),
+				Trigger: chart.BollingerReentry, Protection: new(0.07)},
+			Returns: &strategy.Returns{Capital: 3.5, Max: 0.4, PerYear: new(2.1), CDIPeriod: 0.011, CDIShare: 36}},
 		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason}}
 }
 
@@ -73,6 +76,7 @@ func (f fakeEvaluate) Execute(_ context.Context, in appstrategy.EvaluateInput) (
 		Evaluation: strategy.Evaluate(legs, nil, nil)}
 	e.Greeks = &pricing.Greeks{Delta: -50, Gamma: 10, Theta: -2, Vega: 5}
 	e.Probability = new(0.4)
+	e.Returns = &strategy.Returns{Capital: 20, Max: 0.1, CDIPeriod: 0.01, CDIShare: 10}
 	return e, f.err
 }
 

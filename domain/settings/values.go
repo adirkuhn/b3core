@@ -7,6 +7,7 @@ import (
 
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
 // Values are the stored settings by key.
@@ -39,6 +40,12 @@ func (v Values) timeOfDay(key string) time.Duration {
 // Thresholds returns the configuration of the chart analysis.
 func (v Values) Thresholds() chart.Thresholds {
 	return chart.Thresholds{TrendADX: v.number(TrendADX), Oversold: v.number(Oversold), Overbought: v.number(Overbought)}
+}
+
+// Rules returns the limits of the suggestions.
+func (v Values) Rules() strategy.Rules {
+	return strategy.Rules{MaxDebitShare: v.number(MaxDebitShare), DebitMinSessions: int(v.number(DebitMinSessions)),
+		RateMinYield: v.number(RateMinYield)}
 }
 
 // Schedule returns the configuration of the jobs.

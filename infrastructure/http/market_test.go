@@ -86,6 +86,7 @@ func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmark
 			Ranges:   []chart.Extremes{{Sessions: 20, Low: 9, High: 12}, {Sessions: 50, Low: 8.5, High: 12}},
 			Pivots:   []chart.Pivot{{Index: 3, Date: friday, Price: 12, Kind: chart.SwingHigh}},
 			Patterns: []chart.Pattern{{Index: 3, Date: friday, Candle: chart.Hammer}},
+			Setups:   []chart.Setup{{Name: chart.BollingerReentry, Direction: chart.Bullish, Date: friday}},
 			Trend:    &chart.Line{From: chart.Point{Date: friday, Price: 10}, To: chart.Point{Date: friday, Price: 11}},
 			Decision: chart.Decision{Action: chart.Enter, Direction: chart.Bullish, Reason: chart.AboveAverage, Trigger: new(9.0), Held: 50}},
 		Horizons: []chart.HorizonAnalysis{{Horizon: chart.Long, Trend: chart.TrendDown, Average: chart.SMA40W, AverageValue: 10.5,

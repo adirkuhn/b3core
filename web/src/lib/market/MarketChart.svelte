@@ -15,6 +15,7 @@
 	} from 'lightweight-charts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
+	import Info from '#lib/components/Info.svelte';
 	import {
 		formatChange,
 		formatCompact,
@@ -30,6 +31,7 @@
 		minutes,
 		nearPrices,
 		patternMarks,
+		setupMarks,
 		placeLabels,
 		visibleBars,
 		type HorizonChoice,
@@ -517,6 +519,7 @@
 					? (analysis.horizons.find((h) => h.horizon === 'long')?.patterns ?? [])
 					: [];
 		const pivots = interval === 'day' ? (analysis.chart?.pivots ?? []) : [];
+		const setups = analysis.chart?.setups ?? [];
 		const markers: SeriesMarker<Time>[] = [
 			...(shown.patterns ? patternMarks(patterns.filter((p) => dates.has(p.date))) : []).map((m) => ({
 				time: m.date as Time,
@@ -524,6 +527,16 @@
 				shape:
 					m.bias === 'bearish' ? ('arrowDown' as const) : m.bias ? ('arrowUp' as const) : ('circle' as const),
 				color: color(m.bias === 'bearish' ? '--fall' : m.bias ? '--rise' : '--muted'),
+				text: m.text
+			})),
+			...(shown.patterns && interval === 'day'
+				? setupMarks(setups.filter((m) => dates.has(m.date)))
+				: []
+			).map((m) => ({
+				time: m.date as Time,
+				position: m.position,
+				shape: 'square' as const,
+				color: color(m.bias === 'bearish' ? '--fall' : '--rise'),
 				text: m.text
 			})),
 			...(shown.swings ? pivots.filter((p) => dates.has(p.date)) : []).map((p) => ({
@@ -765,6 +778,12 @@
 			<span style:--c="var(--ink)" style:--s="dotted">{t('chart.key.trend')}</span>
 		{/if}
 		{#if shown.patterns && !isIntraday(interval)}<span class="arrows">{t('chart.key.patterns')}</span>{/if}
+		{#if shown.patterns && interval === 'day' && analysis.chart?.setups.length}
+			<span class="plain">
+				{t('chart.key.setups')}
+				<Info label={t('setup.bollinger_reentry')}>{t('setup.bollinger_reentry.help')}</Info>
+			</span>
+		{/if}
 		{#if figure}
 			<span style:--c="var(--accent)">{t('chart.key.figure', { name: figureName(figure.kind) })}</span>
 		{/if}

@@ -1325,7 +1325,7 @@ components:
     ChartAnalysis:
       type: object
       additionalProperties: false
-      required: [regime, score, checks, indicators, readings, support, resistance, ranges, pivots, patterns, decision]
+      required: [regime, score, checks, indicators, readings, support, resistance, ranges, pivots, patterns, setups, decision]
       properties:
         regime: { $ref: "#/components/schemas/Regime" }
         score: { type: number, minimum: 0, maximum: 1, description: The share of checks that support the regime }
@@ -1350,6 +1350,11 @@ components:
           maxItems: 300
           description: Candle patterns at or next to a swing point, and on the last session
           items: { $ref: "#/components/schemas/Pattern" }
+        setups:
+          type: array
+          maxItems: 10
+          description: The latest setups of the analysed daily sessions, oldest first
+          items: { $ref: "#/components/schemas/Setup" }
         trend: { $ref: "#/components/schemas/TrendLine" }
         decision: { $ref: "#/components/schemas/Decision" }
     Candle:
@@ -1386,6 +1391,18 @@ components:
         date: { type: string, format: date }
         candle: { $ref: "#/components/schemas/Candle" }
       example: { date: "2026-12-18", candle: bullish_engulfing }
+    Setup:
+      type: object
+      description: >-
+        A sequence of candles that calls for an entry. bollinger_reentry is a close outside a Bollinger band followed by
+        a strong candle, not bigger than two usual sessions, that closes back inside it in the direction of the turn
+      additionalProperties: false
+      required: [name, direction, date]
+      properties:
+        name: { type: string, enum: [bollinger_reentry] }
+        direction: { type: string, enum: [bullish, bearish] }
+        date: { type: string, format: date, description: The session that completed the setup }
+      example: { name: bollinger_reentry, direction: bullish, date: "2026-12-18" }
     PricePoint:
       type: object
       additionalProperties: false
@@ -1643,8 +1660,10 @@ components:
       enum: [open, executed, ignored]
     Structure:
       type: string
-      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, custom]
-      description: custom is a strategy built by hand
+      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, custom]
+      description: >-
+        custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate
+        to the expiry (operação de taxa)
     Leg:
       type: object
       additionalProperties: false
@@ -1715,6 +1734,7 @@ components:
         breakevens: { type: array, maxItems: 8, items: { type: number, minimum: 0 } }
         greeks: { $ref: "#/components/schemas/PositionGreeks", description: Absent when an option has no valuation }
         prob_theoretical: { type: number, minimum: 0, maximum: 1, description: Chance of any profit at expiry in the pricing model. Absent without a volatility }
+        returns: { $ref: "#/components/schemas/Returns", description: Absent without a volatility or when the profit has no limit }
       examples:
         - underlying: PETR4
           date: "2026-12-18"
@@ -1772,8 +1792,39 @@ components:
         prob_chart: { type: number, minimum: 0, maximum: 1, description: Share of the chart checks that support the regime }
         prob_theoretical: { type: number, minimum: 0, maximum: 1, description: Chance of a profit at expiry under the log-normal model }
         prob_historical: { $ref: "#/components/schemas/HistoricalRate" }
+        plan: { $ref: "#/components/schemas/Plan", description: Absent for strategies built by hand and suggestions made before plans }
+        returns: { $ref: "#/components/schemas/Returns", description: Absent when the profit has no limit and for suggestions made before returns }
         status: { $ref: "#/components/schemas/SuggestionStatus" }
         created_at: { type: string, format: date-time }
+    Plan:
+      type: object
+      description: How to manage a suggestion. Prices are net per unit of the structure
+      additionalProperties: false
+      required: [exit_by]
+      properties:
+        exit_by: { type: string, format: date, description: The last session to unwind, so that nothing is exercised }
+        max_cost: { type: number, minimum: 0, description: "Debit spreads only: the most to pay, a share of the distance between the strikes" }
+        take_profit: { type: number, minimum: 0, description: "Debit spreads only: the price to sell the whole position at, twice the cost" }
+        partial_at: { type: number, minimum: 0, description: "Debit spreads only: the price at which selling half pays back the cost of all" }
+        trigger: { type: string, enum: [bollinger_reentry], description: The setup of the session that called for the suggestion }
+        protection: { type: number, minimum: 0, maximum: 1, description: "Rate trades only: how far the share may fall before a loss, as a share of its price" }
+      examples:
+        - { exit_by: "2027-02-12", max_cost: 0.25, take_profit: 0.46, partial_at: 0.345 }
+        - { exit_by: "2027-01-21", protection: 0.072 }
+    Returns:
+      type: object
+      description: >-
+        The largest profit against the capital the position ties up, and against the CDI over the same sessions to the
+        expiry. The capital is the net price paid or, when more, the most that can be lost, as the margin of a credit spread
+      additionalProperties: false
+      required: [capital, max, cdi_period, cdi_share]
+      properties:
+        capital: { type: number, minimum: 0, description: Per unit of the structure }
+        max: { type: number, minimum: 0, description: "Largest profit as a share of the capital: 0.03 is 3%" }
+        per_year: { type: number, minimum: 0, description: "max compounded over a year of 252 sessions. Absent when too big to be a number, as for a cheap spread a session from its expiry" }
+        cdi_period: { type: number, minimum: 0, description: What the CDI earns over the sessions, taken from the Selic }
+        cdi_share: { type: number, minimum: 0, description: "max as a multiple of cdi_period: 2 is 200% of the CDI" }
+      example: { capital: 37.13, max: 0.0236, per_year: 0.307, cdi_period: 0.0112, cdi_share: 2.11 }
     SuggestionList:
       type: object
       additionalProperties: false

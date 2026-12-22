@@ -47,6 +47,10 @@ const (
 	QuotesTickers  = "jobs.delayed_quotes_tickers"
 	HistoryYears   = "market.history_years"
 	OptionYears    = "market.option_history_years"
+
+	DebitMinSessions = "strategy.debit_min_sessions"
+	MaxDebitShare    = "strategy.max_debit_share"
+	RateMinYield     = "strategy.rate_min_yield"
 )
 
 // Definition declares a setting. All values are text.
@@ -80,6 +84,12 @@ var definitions = []Definition{
 		valid: isWhole(0, jobs.MaxHistoryYears)},
 	{Key: OptionYears, Description: "Years of history that keep option prices and the option files of B3; older sessions keep equities, funds and indices only", Default: "2",
 		valid: isWhole(0, jobs.MaxHistoryYears)},
+	{Key: DebitMinSessions, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30",
+		valid: isWhole(10, 60)},
+	{Key: MaxDebitShare, Description: "Most a suggested debit spread may cost, as a share of the distance between its strikes: 0.25 leaves 3 to gain for 1 to lose", Default: "0.25",
+		valid: isNumber(0.1, 0.5)},
+	{Key: RateMinYield, Description: "Least a suggested rate trade must earn to the expiry, as a share of the capital: 0.02 is 2%", Default: "0.02",
+		valid: isNumber(0.005, 0.1)},
 }
 
 // Definitions returns all settings, ordered by key.

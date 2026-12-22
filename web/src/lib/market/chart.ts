@@ -1,4 +1,5 @@
 import type { Schemas } from '#lib/api/client.ts';
+import { t } from '#lib/i18n/i18n.svelte.ts';
 import { candleName } from './explain.ts';
 
 export type HorizonChoice = Schemas['Horizon'] | 'all';
@@ -167,6 +168,23 @@ export type PatternMark = {
 	name: string;
 	bias: 'bullish' | 'bearish' | undefined;
 };
+
+export type SetupMark = {
+	date: string;
+	text: string;
+	position: 'aboveBar' | 'belowBar';
+	bias: Schemas['Setup']['direction'];
+};
+
+/** Marks for setups: a turn up below its bar and a turn down above it. */
+export function setupMarks(setups: Schemas['Setup'][]): SetupMark[] {
+	return setups.map((s) => ({
+		date: s.date,
+		text: `${t(`setup.mark.${s.name}`)} ${s.direction === 'bullish' ? '↑' : '↓'}`,
+		position: s.direction === 'bullish' ? 'belowBar' : 'aboveBar',
+		bias: s.direction
+	}));
+}
 
 /** Marks for candle patterns: the last ones by name, the others by initials, so that names never pile up. */
 export function patternMarks(patterns: Schemas['Pattern'][], named = 3): PatternMark[] {

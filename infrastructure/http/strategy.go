@@ -45,6 +45,30 @@ type historyView struct {
 	Scope string  `json:"scope"`
 }
 
+type planView struct {
+	ExitBy     string   `json:"exit_by"`
+	MaxCost    *float64 `json:"max_cost,omitempty"`
+	TakeProfit *float64 `json:"take_profit,omitempty"`
+	PartialAt  *float64 `json:"partial_at,omitempty"`
+	Trigger    string   `json:"trigger,omitempty"`
+	Protection *float64 `json:"protection,omitempty"`
+}
+
+type returnsView struct {
+	Capital   float64  `json:"capital"`
+	Max       float64  `json:"max"`
+	PerYear   *float64 `json:"per_year,omitempty"`
+	CDIPeriod float64  `json:"cdi_period"`
+	CDIShare  float64  `json:"cdi_share"`
+}
+
+func viewReturns(r *strategy.Returns) *returnsView {
+	if r == nil {
+		return nil
+	}
+	return new(returnsView(*r))
+}
+
 type suggestionView struct {
 	ID              uuid.UUID    `json:"id"`
 	URI             string       `json:"uri"`
@@ -64,6 +88,8 @@ type suggestionView struct {
 	ProbChart       float64      `json:"prob_chart"`
 	ProbTheoretical float64      `json:"prob_theoretical"`
 	ProbHistorical  *historyView `json:"prob_historical,omitempty"`
+	Plan            *planView    `json:"plan,omitempty"`
+	Returns         *returnsView `json:"returns,omitempty"`
 	Status          string       `json:"status"`
 	CreatedAt       time.Time    `json:"created_at"`
 }
@@ -82,6 +108,11 @@ func viewSuggestion(s strategy.Suggestion) suggestionView {
 	if profit, limited := s.Legs.MaxProfit(); limited {
 		view.MaxProfit = &profit
 	}
+	if p := s.Plan; p != nil {
+		view.Plan = &planView{ExitBy: formatDate(p.ExitBy), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,
+			Trigger: string(p.Trigger), Protection: p.Protection}
+	}
+	view.Returns = viewReturns(s.Returns)
 	if h := s.History; h != nil {
 		view.ProbHistorical = &historyView{Rate: h.Rate(), Wins: h.Wins, Cases: h.Cases, Scope: string(h.Scope)}
 	}
@@ -291,18 +322,19 @@ type strategyRequest struct {
 }
 
 type evaluationView struct {
-	Underlying      string      `json:"underlying"`
-	Date            string      `json:"date"`
-	Spot            float64     `json:"spot"`
-	Expiry          string      `json:"expiry"`
-	Sessions        int         `json:"sessions_to_expiry"`
-	Legs            []legView   `json:"legs"`
-	Cost            float64     `json:"cost"`
-	MaxProfit       *float64    `json:"max_profit,omitempty"`
-	MaxLoss         *float64    `json:"max_loss,omitempty"`
-	Breakevens      []float64   `json:"breakevens"`
-	Greeks          *greeksView `json:"greeks,omitempty"`
-	ProbTheoretical *float64    `json:"prob_theoretical,omitempty"`
+	Underlying      string       `json:"underlying"`
+	Date            string       `json:"date"`
+	Spot            float64      `json:"spot"`
+	Expiry          string       `json:"expiry"`
+	Sessions        int          `json:"sessions_to_expiry"`
+	Legs            []legView    `json:"legs"`
+	Cost            float64      `json:"cost"`
+	MaxProfit       *float64     `json:"max_profit,omitempty"`
+	MaxLoss         *float64     `json:"max_loss,omitempty"`
+	Breakevens      []float64    `json:"breakevens"`
+	Greeks          *greeksView  `json:"greeks,omitempty"`
+	ProbTheoretical *float64     `json:"prob_theoretical,omitempty"`
+	Returns         *returnsView `json:"returns,omitempty"`
 }
 
 func (d API) evaluateStrategy(c *gin.Context) {
@@ -320,7 +352,8 @@ func (d API) evaluateStrategy(c *gin.Context) {
 		return
 	}
 	view := evaluationView{Underlying: e.Ticker, Date: formatDate(e.Date), Spot: e.Spot, Expiry: formatDate(e.Expiry), Sessions: e.Sessions,
-		Legs: viewLegs(e.Legs), Cost: e.Cost, MaxProfit: e.MaxProfit, MaxLoss: e.MaxLoss, Breakevens: e.Breakevens, ProbTheoretical: e.Probability}
+		Legs: viewLegs(e.Legs), Cost: e.Cost, MaxProfit: e.MaxProfit, MaxLoss: e.MaxLoss, Breakevens: e.Breakevens, ProbTheoretical: e.Probability,
+		Returns: viewReturns(e.Returns)}
 	if view.Breakevens == nil {
 		view.Breakevens = []float64{}
 	}

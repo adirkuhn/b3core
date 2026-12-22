@@ -78,13 +78,13 @@ var (
 	friday = calendar.Date(2026, 12, 18)
 )
 
-// situation has a chain with strikes from 30 to 50, priced at 30% volatility.
+// situation has a chain with strikes from 30 to 50, priced at 30% volatility,
+// in three expiries: 17, 22 and 40 sessions away.
 func situation(regime chart.Regime, rank float64) strategy.Situation {
-	s := strategy.Situation{Spot: 40, Volatility: 0.3, Selic: 0.1365, Calendar: calendar.ContextOf(friday),
+	s := strategy.Situation{Date: friday, Spot: 40, Volatility: 0.3, Selic: 0.1365, Calendar: calendar.ContextOf(friday), Rules: strategy.DefaultRules,
 		Rank:  &pricing.VolatilityRank{Value: rank, Sessions: 252},
 		Chart: chart.Analysis{Regime: regime, Score: 0.75, Support: 39, Resistance: 43, Indicators: chart.Indicators{ATR: new(0.8)}}}
-	for _, expiry := range []int{15, 22} {
-		e := calendar.Date(2027, 1, expiry)
+	for _, e := range []time.Time{calendar.Date(2027, 1, 15), calendar.Date(2027, 1, 22), calendar.Date(2027, 2, 19)} {
 		years := float64(calendar.SessionsBetween(friday, e)) / 252
 		for strike := 30.0; strike <= 50; strike++ {
 			for _, kind := range []pricing.Kind{pricing.Call, pricing.Put} {
@@ -110,13 +110,13 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		rank   float64
 		want   []strategy.Structure
 	}{
-		{chart.Uptrend, 0.1, []strategy.Structure{strategy.BullCallSpread}},
-		{chart.BullishReversal, 0.5, []strategy.Structure{strategy.BullCallSpread, strategy.CoveredCall}},
-		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall}},
+		{chart.Uptrend, 0.1, []strategy.Structure{strategy.BullCallSpread, strategy.RateTrade}},
+		{chart.BullishReversal, 0.5, []strategy.Structure{strategy.BullCallSpread, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall, strategy.RateTrade}},
 		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.Collar}},
 		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar}},
-		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall}},
-		{chart.Range, 0.1, nil}, // the Copom meets after the expiry
+		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.Range, 0.1, []strategy.Structure{strategy.RateTrade}}, // the Copom meets after the expiry
 	} {
 		ideas := strategy.Suggest(situation(tt.regime, tt.rank))
 		if !slices.Equal(structures(ideas), tt.want) {
@@ -127,8 +127,12 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 			if !limited || loss <= 0 || idea.ProbChart != 0.75 || idea.ProbTheoretical <= 0 || idea.ProbTheoretical >= 1 {
 				t.Errorf("%s: loss = %v, idea = %+v", idea.Structure, loss, idea)
 			}
-			if !idea.Expiry.Equal(calendar.Date(2027, 1, 22)) {
-				t.Errorf("expiry = %s, want the one closest to 21 sessions", idea.Expiry)
+			want := calendar.Date(2027, 1, 22) // the one closest to 21 sessions
+			if idea.Structure == strategy.BullCallSpread || idea.Structure == strategy.BearPutSpread {
+				want = calendar.Date(2027, 2, 19) // the first at least 30 sessions away
+			}
+			if !idea.Expiry.Equal(want) {
+				t.Errorf("%s: expiry = %s, want %s", idea.Structure, idea.Expiry, want)
 			}
 		}
 	}
@@ -138,7 +142,7 @@ func TestStraddleBeforeCopom(t *testing.T) {
 	s := situation(chart.Range, 0.1)
 	s.Calendar.SessionsToCopom = 10
 	ideas := strategy.Suggest(s)
-	if len(ideas) != 1 || ideas[0].Structure != strategy.LongStraddle || ideas[0].Legs[0].Strike != ideas[0].Legs[1].Strike ||
+	if len(ideas) != 2 || ideas[0].Structure != strategy.LongStraddle || ideas[0].Legs[0].Strike != ideas[0].Legs[1].Strike ||
 		*ideas[0].Levels.TargetUpper <= 40 || ideas[0].Levels.StopLower != nil {
 		t.Errorf("ideas = %+v", ideas)
 	}

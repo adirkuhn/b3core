@@ -75,7 +75,7 @@ func (uc *Save) Execute(ctx context.Context, input SaveInput) (Saved, error) {
 		s := strategy.Suggestion{ID: uuid.Must(uuid.NewV7()), UserID: input.User.UserID, Key: keyOf(analysis, strategy.Custom),
 			Date: analysis.Date, Status: strategy.Open, CreatedAt: now,
 			Idea: strategy.Idea{Structure: strategy.Custom, Expiry: e.Expiry, Legs: legs, Levels: strategy.Levels{Entry: analysis.Close},
-				ProbChart: analysis.Chart.Score, ProbTheoretical: probability}}
+				ProbChart: analysis.Chart.Score, ProbTheoretical: probability, Returns: e.Returns}}
 		if _, err := uc.suggestions.Add(ctx, input.User.TenantID, s); err != nil {
 			return err
 		}

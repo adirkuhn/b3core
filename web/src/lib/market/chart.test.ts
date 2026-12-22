@@ -6,6 +6,7 @@ import {
 	nearestLevels,
 	nearPrices,
 	patternMarks,
+	setupMarks,
 	placeLabels,
 	visibleBars
 } from './chart.ts';
@@ -144,5 +145,19 @@ describe('pattern marks', () => {
 			['Inverted hammer', 'bullish'],
 			['Doji', undefined]
 		]);
+	});
+});
+
+describe('setupMarks', () => {
+	it('marks a turn up below the bar and a turn down above it', () => {
+		const got = setupMarks([
+			{ name: 'bollinger_reentry', direction: 'bullish', date: '2026-12-01' },
+			{ name: 'bollinger_reentry', direction: 'bearish', date: '2026-12-10' }
+		]);
+		expect(got.map((m) => [m.date, m.position, m.bias])).toEqual([
+			['2026-12-01', 'belowBar', 'bullish'],
+			['2026-12-10', 'aboveBar', 'bearish']
+		]);
+		expect(got.map((m) => m.text)).toEqual(['Bollinger ↑', 'Bollinger ↓']);
 	});
 });

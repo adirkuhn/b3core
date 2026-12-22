@@ -66,6 +66,7 @@ const chart = {
 	],
 	pivots: [],
 	patterns: [],
+	setups: [],
 	decision: { action: 'enter', direction: 'bearish', reason: 'below_average', trigger: 42.35 }
 } satisfies Schemas['ChartAnalysis'];
 

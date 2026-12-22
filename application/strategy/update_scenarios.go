@@ -51,12 +51,13 @@ func NewUpdateScenarios(transactor application.Transactor, market PastMarket, sc
 func (uc *UpdateScenarios) Execute(ctx context.Context, input appmarket.ImportInput) (int, error) {
 	var sessions []time.Time
 	var thresholds chart.Thresholds
+	var rules strategy.Rules
 	err := uc.inSystem(ctx, func(ctx context.Context) error {
 		values, err := uc.settings.All(ctx)
 		if err != nil {
 			return err
 		}
-		thresholds = settings.Values(values).Thresholds()
+		thresholds, rules = settings.Values(values).Thresholds(), settings.Values(values).Rules()
 		sessions, err = uc.scenarios.MissingSessions(ctx, earlierSessions, sessionsPerRun)
 		return err
 	})
@@ -65,7 +66,7 @@ func (uc *UpdateScenarios) Execute(ctx context.Context, input appmarket.ImportIn
 	}
 	var total events.ScenariosPayload
 	for _, session := range sessions {
-		n, err := uc.create(ctx, session, thresholds)
+		n, err := uc.create(ctx, session, thresholds, rules)
 		if err != nil {
 			return 0, err
 		}
@@ -96,7 +97,7 @@ func (uc *UpdateScenarios) inSystem(ctx context.Context, fn func(context.Context
 }
 
 // create uses only data up to the session.
-func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresholds chart.Thresholds) (int, error) {
+func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresholds chart.Thresholds, rules strategy.Rules) (int, error) {
 	var found []strategy.Scenario
 	err := uc.inSystem(ctx, func(ctx context.Context) error {
 		tickers, err := uc.scenarios.Optionable(ctx, session)
@@ -109,7 +110,7 @@ func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresh
 				return err
 			}
 			analysis := appmarket.Analyse(bars, thresholds)
-			ideas, err := ideasFor(ctx, uc.market, analysis)
+			ideas, err := ideasFor(ctx, uc.market, analysis, rules)
 			if err != nil {
 				return err
 			}

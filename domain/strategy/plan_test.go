@@ -1,0 +1,163 @@
+package strategy_test
+
+import (
+	"math"
+	"slices"
+	"testing"
+
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/strategy"
+)
+
+func find(t *testing.T, ideas []strategy.Idea, structure strategy.Structure) strategy.Idea {
+	t.Helper()
+	for _, i := range ideas {
+		if i.Structure == structure {
+			return i
+		}
+	}
+	t.Fatalf("no %s in %v", structure, structures(ideas))
+	return strategy.Idea{}
+}
+
+func TestDebitSpreadsFollowTheRules(t *testing.T) {
+	for regime, structure := range map[chart.Regime]strategy.Structure{
+		chart.Uptrend: strategy.BullCallSpread, chart.Downtrend: strategy.BearPutSpread,
+	} {
+		idea := find(t, strategy.Suggest(situation(regime, 0.1)), structure)
+		if n := calendar.SessionsBetween(friday, idea.Expiry); n < strategy.DefaultRules.DebitMinSessions {
+			t.Errorf("%s: %d sessions to the expiry", structure, n)
+		}
+		cost, width := idea.Legs.Cost(), math.Abs(idea.Legs[0].Strike-idea.Legs[1].Strike)
+		if cost <= 0 || cost > width/4 {
+			t.Errorf("%s: cost %v for a width of %v", structure, cost, width)
+		}
+		p := idea.Plan
+		if p.MaxCost == nil || !near(*p.MaxCost, width/4) || p.TakeProfit == nil || !near(*p.TakeProfit, 2*cost) ||
+			p.PartialAt == nil || !near(*p.PartialAt, 1.5*cost) || !p.ExitBy.Equal(calendar.SessionsBefore(idea.Expiry, 5)) {
+			t.Errorf("%s: plan %+v for a cost of %v", structure, p, cost)
+		}
+		// Of the spreads within the share, the one nearest to the money.
+		if bought := idea.Legs[0].Strike; math.Abs(bought-40) > 3 {
+			t.Errorf("%s: bought strike %v is far from the money", structure, bought)
+		}
+	}
+}
+
+func TestNoDebitSpreadAboveTheShare(t *testing.T) {
+	s := situation(chart.Uptrend, 0.1)
+	s.Rules.MaxDebitShare = 0.01
+	if got := structures(strategy.Suggest(s)); slices.Contains(got, strategy.BullCallSpread) {
+		t.Errorf("ideas = %v", got)
+	}
+}
+
+func TestEveryIdeaHasAPlan(t *testing.T) {
+	for _, regime := range []chart.Regime{chart.Uptrend, chart.Downtrend, chart.Range} {
+		for _, rank := range []float64{0.1, 0.5, 0.9} {
+			for _, idea := range strategy.Suggest(situation(regime, rank)) {
+				if !idea.Plan.ExitBy.Before(idea.Expiry) || idea.Plan.ExitBy.Before(friday) {
+					t.Errorf("%s: exit by %s for the expiry %s", idea.Structure, idea.Plan.ExitBy, idea.Expiry)
+				}
+				if _, limited := idea.Legs.MaxProfit(); limited != (idea.Returns != nil) {
+					t.Errorf("%s: returns %+v", idea.Structure, idea.Returns)
+				}
+			}
+		}
+	}
+}
+
+func TestRateTrade(t *testing.T) {
+	s := situation(chart.Range, 0.9)
+	idea := find(t, strategy.Suggest(s), strategy.RateTrade)
+	stock, call := idea.Legs[0], idea.Legs[1]
+	if len(idea.Legs) != 2 || stock.Instrument != strategy.Stock || stock.Side != strategy.Buy ||
+		call.Instrument != strategy.Call || call.Side != strategy.Sell || call.Strike >= 40 {
+		t.Fatalf("legs = %+v", idea.Legs)
+	}
+	yield := (call.Strike + call.Price - 40) / (40 - call.Price)
+	if idea.Returns == nil || !near(idea.Returns.Max, yield) || yield < strategy.DefaultRules.RateMinYield {
+		t.Errorf("returns = %+v, want a yield of %v", idea.Returns, yield)
+	}
+	if idea.Plan.Protection == nil || !near(*idea.Plan.Protection, call.Price/40) {
+		t.Errorf("protection = %v", idea.Plan.Protection)
+	}
+	if !near(*idea.Levels.StopLower, 40-call.Price) || !near(*idea.Levels.TargetUpper, call.Strike) {
+		t.Errorf("levels = %+v", idea.Levels)
+	}
+	// No other call in the money of that expiry yields enough with more protection.
+	for _, o := range s.Options {
+		if o.Kind == pricing.Call && o.Expiry.Equal(idea.Expiry) && o.Strike < 40 && o.Close > call.Price &&
+			(o.Strike+o.Close-40)/(40-o.Close) >= strategy.DefaultRules.RateMinYield {
+			t.Errorf("strike %v yields enough with more protection than %v", o.Strike, call.Strike)
+		}
+	}
+}
+
+func TestRateTradeNeedsItsYieldAndNoDowntrend(t *testing.T) {
+	s := situation(chart.Range, 0.9)
+	s.Rules.RateMinYield = 0.5
+	if got := structures(strategy.Suggest(s)); slices.Contains(got, strategy.RateTrade) {
+		t.Errorf("too little yield: %v", got)
+	}
+	for _, regime := range []chart.Regime{chart.Downtrend, chart.BearishReversal} {
+		if got := structures(strategy.Suggest(situation(regime, 0.9))); slices.Contains(got, strategy.RateTrade) {
+			t.Errorf("%s: %v", regime, got)
+		}
+	}
+}
+
+func TestBollingerReentrySuggestsADebitSpread(t *testing.T) {
+	for direction, structure := range map[chart.Direction]strategy.Structure{
+		chart.Bullish: strategy.BullCallSpread, chart.Bearish: strategy.BearPutSpread,
+	} {
+		s := situation(chart.Range, 0.9)
+		s.Chart.Setups = []chart.Setup{{Name: chart.BollingerReentry, Direction: direction, Date: friday}}
+		idea := find(t, strategy.Suggest(s), structure)
+		if idea.Plan.Trigger != chart.BollingerReentry {
+			t.Errorf("%s: trigger %q", structure, idea.Plan.Trigger)
+		}
+		s.Chart.Setups[0].Date = calendar.PreviousSession(friday)
+		if got := structures(strategy.Suggest(s)); slices.Contains(got, structure) {
+			t.Errorf("a setup of an earlier session: %v", got)
+		}
+	}
+}
+
+func TestReturns(t *testing.T) {
+	const sessions, selic = 21, 0.1365
+	cdi := math.Pow(1+selic, sessions/252.0) - 1
+	for _, tt := range []struct {
+		name    string
+		legs    strategy.Position
+		capital float64
+		max     float64
+	}{
+		{"debit spread", strategy.Position{option(strategy.Buy, strategy.Call, 40, 0.5), option(strategy.Sell, strategy.Call, 41, 0.25)}, 0.25, 3},
+		{"credit spread", strategy.Position{option(strategy.Sell, strategy.Put, 40, 0.5), option(strategy.Buy, strategy.Put, 39, 0.2)}, 0.7, 0.3 / 0.7},
+		{"covered call", strategy.Position{{Side: strategy.Buy, Instrument: strategy.Stock, Price: 40, Quantity: 1},
+			option(strategy.Sell, strategy.Call, 42, 1)}, 39, 3.0 / 39},
+	} {
+		got, ok := strategy.ReturnsOf(tt.legs, sessions, selic)
+		if !ok || !near(got.Capital, tt.capital) || !near(got.Max, tt.max) || !near(got.CDIPeriod, cdi) ||
+			!near(got.CDIShare, tt.max/cdi) || got.PerYear == nil || !near(*got.PerYear, math.Pow(1+tt.max, 252.0/sessions)-1) {
+			t.Errorf("%s: %+v, %v", tt.name, got, ok)
+		}
+	}
+	unlimited := strategy.Position{option(strategy.Buy, strategy.Call, 40, 1)}
+	if _, ok := strategy.ReturnsOf(unlimited, sessions, selic); ok {
+		t.Error("returns of an unlimited profit")
+	}
+	// A cheap spread a session before its expiry earns too much to compound
+	// over a year: the yearly figure is left out rather than infinite.
+	cheap := strategy.Position{option(strategy.Buy, strategy.Call, 40, 0.06), option(strategy.Sell, strategy.Call, 42, 0.01)}
+	if got, ok := strategy.ReturnsOf(cheap, 1, selic); !ok || got.PerYear != nil || math.IsInf(got.CDIShare, 0) || math.IsNaN(got.CDIShare) {
+		t.Errorf("cheap spread: %+v, %v", got, ok)
+	}
+	losing := strategy.Position{option(strategy.Buy, strategy.Call, 40, 1.5), option(strategy.Sell, strategy.Call, 41, 0.2)}
+	if _, ok := strategy.ReturnsOf(losing, sessions, selic); ok {
+		t.Error("returns of a position that cannot earn")
+	}
+}

@@ -1053,6 +1053,8 @@ export interface components {
             pivots: components["schemas"]["Pivot"][];
             /** @description Candle patterns at or next to a swing point, and on the last session */
             patterns: components["schemas"]["Pattern"][];
+            /** @description The latest setups of the analysed daily sessions, oldest first */
+            setups: components["schemas"]["Setup"][];
             trend?: components["schemas"]["TrendLine"];
             decision: components["schemas"]["Decision"];
         };
@@ -1098,6 +1100,25 @@ export interface components {
             /** Format: date */
             date: string;
             candle: components["schemas"]["Candle"];
+        };
+        /**
+         * @description A sequence of candles that calls for an entry. bollinger_reentry is a close outside a Bollinger band followed by a strong candle, not bigger than two usual sessions, that closes back inside it in the direction of the turn
+         * @example {
+         *       "name": "bollinger_reentry",
+         *       "direction": "bullish",
+         *       "date": "2026-12-18"
+         *     }
+         */
+        Setup: {
+            /** @enum {string} */
+            name: "bollinger_reentry";
+            /** @enum {string} */
+            direction: "bullish" | "bearish";
+            /**
+             * Format: date
+             * @description The session that completed the setup
+             */
+            date: string;
         };
         PricePoint: {
             /** Format: date */
@@ -1356,10 +1377,10 @@ export interface components {
         /** @enum {string} */
         SuggestionStatus: "open" | "executed" | "ignored";
         /**
-         * @description custom is a strategy built by hand
+         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa)
          * @enum {string}
          */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "custom";
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -1489,6 +1510,8 @@ export interface components {
             greeks?: components["schemas"]["PositionGreeks"];
             /** @description Chance of any profit at expiry in the pricing model. Absent without a volatility */
             prob_theoretical?: number;
+            /** @description Absent without a volatility or when the profit has no limit */
+            returns?: components["schemas"]["Returns"];
         };
         /** @description Prices of the share */
         Levels: {
@@ -1542,9 +1565,68 @@ export interface components {
             /** @description Chance of a profit at expiry under the log-normal model */
             prob_theoretical: number;
             prob_historical?: components["schemas"]["HistoricalRate"];
+            /** @description Absent for strategies built by hand and suggestions made before plans */
+            plan?: components["schemas"]["Plan"];
+            /** @description Absent when the profit has no limit and for suggestions made before returns */
+            returns?: components["schemas"]["Returns"];
             status: components["schemas"]["SuggestionStatus"];
             /** Format: date-time */
             created_at: string;
+        };
+        /**
+         * @description How to manage a suggestion. Prices are net per unit of the structure
+         * @example {
+         *       "exit_by": "2027-02-12",
+         *       "max_cost": 0.25,
+         *       "take_profit": 0.46,
+         *       "partial_at": 0.345
+         *     }
+         * @example {
+         *       "exit_by": "2027-01-21",
+         *       "protection": 0.072
+         *     }
+         */
+        Plan: {
+            /**
+             * Format: date
+             * @description The last session to unwind
+             */
+            exit_by: string;
+            /** @description Debit spreads only: the most to pay, a share of the distance between the strikes */
+            max_cost?: number;
+            /** @description Debit spreads only: the price to sell the whole position at, twice the cost */
+            take_profit?: number;
+            /** @description Debit spreads only: the price at which selling half pays back the cost of all */
+            partial_at?: number;
+            /**
+             * @description The setup of the session that called for the suggestion
+             * @enum {string}
+             */
+            trigger?: "bollinger_reentry";
+            /** @description Rate trades only: how far the share may fall before a loss, as a share of its price */
+            protection?: number;
+        };
+        /**
+         * @description The largest profit against the capital the position ties up, and against the CDI over the same sessions to the expiry. The capital is the net price paid or, when more, the most that can be lost, as the margin of a credit spread
+         * @example {
+         *       "capital": 37.13,
+         *       "max": 0.0236,
+         *       "per_year": 0.307,
+         *       "cdi_period": 0.0112,
+         *       "cdi_share": 2.11
+         *     }
+         */
+        Returns: {
+            /** @description Per unit of the structure */
+            capital: number;
+            /** @description Largest profit as a share of the capital: 0.03 is 3% */
+            max: number;
+            /** @description max compounded over a year of 252 sessions. Absent when too big to be a number, as for a cheap spread a session from its expiry */
+            per_year?: number;
+            /** @description What the CDI earns over the sessions */
+            cdi_period: number;
+            /** @description max as a multiple of cdi_period: 2 is 200% of the CDI */
+            cdi_share: number;
         };
         SuggestionList: {
             items: components["schemas"]["Suggestion"][];

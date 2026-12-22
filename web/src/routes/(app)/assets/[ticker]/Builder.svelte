@@ -2,8 +2,16 @@
 	import { api, ApiError, call, type Schemas } from '#lib/api/client.ts';
 	import { describeError } from '#lib/api/messages.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatDay, formatDecimal, formatMoney, formatPrice, formatShare } from '#lib/i18n/format.ts';
+	import {
+		formatDay,
+		formatDecimal,
+		formatMoney,
+		formatPercent,
+		formatPrice,
+		formatShare
+	} from '#lib/i18n/format.ts';
 	import { Action } from '#lib/api/action.svelte.ts';
+	import Info from '#lib/components/Info.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Payoff from '#lib/market/Payoff.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
@@ -159,6 +167,15 @@
 				<dd>
 					{result.prob_theoretical === undefined ? t('idea.unknown') : formatShare(result.prob_theoretical)}
 				</dd>
+				{#if result.returns}
+					<dt>{t('idea.returns')} <Info label={t('idea.returns')}>{t('idea.returns.help')}</Info></dt>
+					<dd>
+						{formatPercent(result.returns.max)}
+						{t('idea.return_capital')} · {formatPercent(result.returns.cdi_share)}
+						{t('idea.return_cdi')}
+						<br />{t('idea.capital', { amount: formatMoney(result.returns.capital) })}
+					</dd>
+				{/if}
 				{#if result.greeks}
 					<dt>{t('builder.greeks')}</dt>
 					<dd>

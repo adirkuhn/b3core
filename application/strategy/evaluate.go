@@ -29,6 +29,8 @@ type Evaluation struct {
 	Sessions int
 	Legs     strategy.Position
 	strategy.Evaluation
+	// Returns is nil without a rate or when the profit has no limit.
+	Returns *strategy.Returns
 }
 
 // Evaluate measures a strategy built by hand. It saves nothing.
@@ -72,6 +74,7 @@ func price(ctx context.Context, data MarketData, analysis appmarket.Analysis, or
 	}
 	sessions := calendar.SessionsBetween(analysis.Date, expiry)
 	var prices *pricing.Distribution
+	var returns *strategy.Returns
 	if analysis.Volatility != nil {
 		rate, err := data.RateOn(ctx, analysis.Date)
 		if err != nil {
@@ -79,7 +82,10 @@ func price(ctx context.Context, data MarketData, analysis appmarket.Analysis, or
 		}
 		prices = &pricing.Distribution{Spot: analysis.Close, Volatility: *analysis.Volatility,
 			Years: float64(sessions) / pricing.SessionsPerYear, Rate: pricing.ContinuousRate(rate.Selic)}
+		if r, ok := strategy.ReturnsOf(legs, sessions, rate.Selic); ok {
+			returns = &r
+		}
 	}
 	return Evaluation{Ticker: analysis.Ticker, Date: analysis.Date, Spot: analysis.Close, Expiry: expiry, Sessions: sessions,
-		Legs: legs, Evaluation: strategy.Evaluate(legs, options, prices)}, nil
+		Legs: legs, Evaluation: strategy.Evaluate(legs, options, prices), Returns: returns}, nil
 }

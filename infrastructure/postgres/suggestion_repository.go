@@ -30,6 +30,8 @@ type suggestionRow struct {
 	Expiry          time.Time
 	Legs            []byte
 	Levels          []byte
+	Plan            []byte
+	Returns         []byte
 	ProbChart       float64
 	ProbTheoretical float64
 	HistoryWins     *int
@@ -54,6 +56,24 @@ func (r suggestionRow) toDomain() (strategy.Suggestion, error) {
 			Bracket: strategy.Bracket(r.IvBracket), Season: strategy.Season(r.Season)},
 		Idea: strategy.Idea{Structure: strategy.Structure(r.Structure), Expiry: r.Expiry, Legs: legs, Levels: strategy.Levels(levels),
 			ProbChart: r.ProbChart, ProbTheoretical: r.ProbTheoretical},
+	}
+	if len(r.Plan) > 0 {
+		var row planRow
+		if err := json.Unmarshal(r.Plan, &row); err != nil {
+			return strategy.Suggestion{}, fmt.Errorf("decode plan: %w", err)
+		}
+		plan, err := row.toDomain()
+		if err != nil {
+			return strategy.Suggestion{}, err
+		}
+		s.Plan = &plan
+	}
+	if len(r.Returns) > 0 {
+		var row returnsRow
+		if err := json.Unmarshal(r.Returns, &row); err != nil {
+			return strategy.Suggestion{}, fmt.Errorf("decode returns: %w", err)
+		}
+		s.Returns = new(strategy.Returns(row))
 	}
 	if r.HistoryCases != nil {
 		s.History = &strategy.History{Wins: *r.HistoryWins, Cases: *r.HistoryCases, Scope: strategy.Scope(*r.HistoryScope)}
@@ -87,17 +107,32 @@ func (SuggestionRepository) Add(ctx context.Context, tenantID uuid.UUID, s strat
 	if err != nil {
 		return false, err
 	}
+	var plan, returns *string
+	if s.Plan != nil {
+		b, err := json.Marshal(planRowOf(*s.Plan))
+		if err != nil {
+			return false, err
+		}
+		plan = new(string(b))
+	}
+	if s.Returns != nil {
+		b, err := json.Marshal(returnsRow(*s.Returns))
+		if err != nil {
+			return false, err
+		}
+		returns = new(string(b))
+	}
 	var wins, cases *int
 	var scope *string
 	if h := s.History; h != nil {
 		wins, cases, scope = &h.Wins, &h.Cases, new(string(h.Scope))
 	}
 	added := tx.Exec(`INSERT INTO suggestions (id, tenant_id, user_id, underlying, date, structure, regime, iv_bracket, season, expiry,
-			legs, levels, prob_chart, prob_theoretical, history_wins, history_cases, history_scope, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)
+			legs, levels, plan, returns, prob_chart, prob_theoretical, history_wins, history_cases, history_scope, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, underlying, date, structure) WHERE structure <> 'custom' DO NOTHING`,
 		s.ID, tenantID, s.UserID, s.Underlying, s.Date, s.Key.Structure, s.Regime, s.Bracket, s.Season, s.Expiry,
-		string(legs), string(levels), s.ProbChart, s.ProbTheoretical, wins, cases, scope, s.CreatedAt)
+		string(legs), string(levels), plan, returns, s.ProbChart, s.ProbTheoretical, wins, cases, scope, s.CreatedAt)
 	if added.Error != nil {
 		return false, fmt.Errorf("add suggestion: %w", added.Error)
 	}

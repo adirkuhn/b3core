@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/adirkuhn/b3core/domain/calendar"
@@ -15,7 +16,9 @@ const (
 	nearestExpiry  = 10
 	typicalExpiry  = 21
 	farthestExpiry = 45
-	minTrades      = 5
+	// farthestDebit is the last expiry of a debit spread. The first comes from the rules.
+	farthestDebit = 60
+	minTrades     = 5
 	// deltaTolerance is how far the delta of an option may be from the wanted one.
 	deltaTolerance = 0.12
 )
@@ -77,6 +80,8 @@ func SeasonOf(c calendar.Context) Season {
 
 // Situation is what is known about an asset after a session.
 type Situation struct {
+	// Date is the session.
+	Date       time.Time
 	Spot       float64
 	Chart      chart.Analysis
 	Rank       *pricing.VolatilityRank
@@ -86,41 +91,87 @@ type Situation struct {
 	Selic float64
 	// Options are all options of the asset that were traded in the session.
 	Options []market.OptionQuote
+	Rules   Rules
 }
 
 // Suggest returns the positions that fit, if any.
 func Suggest(s Situation) []Idea {
-	m, ok := newMenu(s)
-	if !ok {
+	usual, ok1 := newMenu(s, nearestExpiry, typicalExpiry, farthestExpiry)
+	debit, ok2 := newMenu(s, s.Rules.DebitMinSessions, s.Rules.DebitMinSessions, farthestDebit)
+	if !ok1 && !ok2 {
 		return nil
 	}
+	trigger := setupOf(s)
 	var ideas []Idea
-	for _, structure := range structuresFor(s, m.sessions) {
-		legs, ok := m.build(structure)
+	for _, structure := range structuresFor(s, usual.sessions, trigger) {
+		m, ok := usual, ok1
+		if isDebit(structure) {
+			m, ok = debit, ok2
+		}
+		if !ok {
+			continue
+		}
+		legs, ok := m.build(structure, s.Rules)
 		if !ok || !plausible(legs) {
 			continue
 		}
-		ideas = append(ideas, Idea{
+		idea := Idea{
 			Structure: structure, Expiry: m.expiry, Legs: legs, Levels: levelsOf(structure, legs, s),
 			ProbChart: s.Chart.Score,
 			ProbTheoretical: legs.ProbabilityOfProfit(pricing.Distribution{Spot: s.Spot, Volatility: s.Volatility,
 				Years: float64(m.sessions) / pricing.SessionsPerYear, Rate: pricing.ContinuousRate(s.Selic)}),
-		})
+			Plan: new(planOf(structure, legs, m.expiry, s.Rules)),
+		}
+		if trigger != nil && structure == triggered(trigger.Direction) {
+			idea.Plan.Trigger = trigger.Name
+		}
+		if r, ok := ReturnsOf(legs, m.sessions, s.Selic); ok {
+			idea.Returns = &r
+		}
+		ideas = append(ideas, idea)
 	}
 	return ideas
 }
 
-func structuresFor(s Situation, sessionsToExpiry int) []Structure {
+func isDebit(structure Structure) bool {
+	return structure == BullCallSpread || structure == BearPutSpread
+}
+
+// setupOf returns the setup that completed in the session, if any.
+func setupOf(s Situation) *chart.Setup {
+	if n := len(s.Chart.Setups); n > 0 && s.Chart.Setups[n-1].Date.Equal(s.Date) {
+		return &s.Chart.Setups[n-1]
+	}
+	return nil
+}
+
+// triggered is the debit spread that a setup calls for.
+func triggered(d chart.Direction) Structure {
+	if d == chart.Bearish {
+		return BearPutSpread
+	}
+	return BullCallSpread
+}
+
+func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup) []Structure {
+	out := regimeStructures(s, sessionsToExpiry)
+	if trigger != nil && !slices.Contains(out, triggered(trigger.Direction)) {
+		out = append([]Structure{triggered(trigger.Direction)}, out...)
+	}
+	return out
+}
+
+func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 	bracket := BracketOf(s.Rank)
 	switch s.Chart.Regime {
 	case chart.Uptrend, chart.BullishReversal:
 		switch bracket {
 		case Low:
-			return []Structure{BullCallSpread}
+			return []Structure{BullCallSpread, RateTrade}
 		case High:
-			return []Structure{BullPutSpread, CoveredCall}
+			return []Structure{BullPutSpread, CoveredCall, RateTrade}
 		default:
-			return []Structure{BullCallSpread, CoveredCall}
+			return []Structure{BullCallSpread, CoveredCall, RateTrade}
 		}
 	case chart.Downtrend, chart.BearishReversal:
 		if bracket == High {
@@ -130,11 +181,11 @@ func structuresFor(s Situation, sessionsToExpiry int) []Structure {
 	default:
 		switch {
 		case bracket == Middle || bracket == High:
-			return []Structure{IronCondor, CoveredCall}
+			return []Structure{IronCondor, CoveredCall, RateTrade}
 		case bracket == Low && s.Calendar.CopomKnown && s.Calendar.SessionsToCopom < sessionsToExpiry:
-			return []Structure{LongStraddle}
+			return []Structure{LongStraddle, RateTrade}
 		default:
-			return nil
+			return []Structure{RateTrade}
 		}
 	}
 }
@@ -159,7 +210,9 @@ type menu struct {
 	options  []market.OptionQuote
 }
 
-func newMenu(s Situation) (menu, bool) {
+// newMenu takes the expiry from nearest to farthest sessions away that is
+// closest to typical.
+func newMenu(s Situation, nearest, typical, farthest int) (menu, bool) {
 	m := menu{spot: s.Spot}
 	distance := math.MaxInt
 	for _, o := range s.Options {
@@ -167,10 +220,10 @@ func newMenu(s Situation) (menu, bool) {
 			continue
 		}
 		n := calendar.SessionsBetween(o.Date, o.Expiry)
-		if n < nearestExpiry || n > farthestExpiry {
+		if n < nearest || n > farthest {
 			continue
 		}
-		d := max(n-typicalExpiry, typicalExpiry-n)
+		d := max(n-typical, typical-n)
 		if d < distance || d == distance && o.Expiry.Before(m.expiry) {
 			distance, m.expiry, m.sessions, m.options = d, o.Expiry, n, nil
 		}
@@ -206,13 +259,15 @@ func leg(side Side, o market.OptionQuote) Leg {
 	return Leg{Side: side, Instrument: instrument, Ticker: o.Ticker, Strike: o.Strike, Price: o.Close, Quantity: 1}
 }
 
-func (m menu) build(structure Structure) (Position, bool) {
+func (m menu) build(structure Structure, rules Rules) (Position, bool) {
 	highest := math.Inf(1)
 	switch structure {
 	case BullCallSpread:
-		return m.pair(pricing.Call, 0.55, 0.30)
+		return m.debit(pricing.Call, rules.MaxDebitShare)
 	case BearPutSpread:
-		return m.pair(pricing.Put, 0.55, 0.30)
+		return m.debit(pricing.Put, rules.MaxDebitShare)
+	case RateTrade:
+		return m.rate(rules.RateMinYield)
 	case BullPutSpread:
 		return m.credit(pricing.Put, 0.30, 0.15)
 	case BearCallSpread:
@@ -236,11 +291,63 @@ func (m menu) build(structure Structure) (Position, bool) {
 	return nil, false
 }
 
-// pair buys the option closer to the money and sells the other one.
-func (m menu) pair(kind pricing.Kind, near, far float64) (Position, bool) {
-	bought, ok1 := m.find(Buy, kind, near, 0, math.Inf(1))
-	sold, ok2 := m.beyond(Sell, kind, far, bought.Strike)
-	return Position{bought, sold}, ok1 && ok2
+// debit buys an option and sells one further from the money, for at most the
+// share of the distance between their strikes. Of the spreads that qualify it
+// takes the one bought nearest to the money, which follows the share soonest,
+// and then the narrowest.
+func (m menu) debit(kind pricing.Kind, share float64) (Position, bool) {
+	var best Position
+	for _, b := range m.options {
+		if b.Kind != kind || math.Abs(b.Valuation.Delta) < minDebitDelta {
+			continue
+		}
+		for _, o := range m.options {
+			further := o.Strike > b.Strike
+			if kind == pricing.Put {
+				further = o.Strike < b.Strike
+			}
+			if o.Kind != kind || !further {
+				continue
+			}
+			p := Position{leg(Buy, b), leg(Sell, o)}
+			if cost := p.Cost(); cost <= 0 || cost > share*width(p) {
+				continue
+			}
+			if best == nil || nearer(p, best, m.spot) {
+				best = p
+			}
+		}
+	}
+	return best, best != nil
+}
+
+// minDebitDelta keeps out options so far from the money that they hardly move.
+const minDebitDelta = 0.15
+
+func nearer(p, than Position, spot float64) bool {
+	a, b := math.Abs(p[0].Strike-spot), math.Abs(than[0].Strike-spot)
+	if a != b {
+		return a < b
+	}
+	return width(p) < width(than)
+}
+
+// rate buys the share and sells the call in the money that protects the most
+// among those that earn at least the yield to the expiry.
+func (m menu) rate(minYield float64) (Position, bool) {
+	var best Position
+	for _, o := range m.options {
+		if o.Kind != pricing.Call || o.Strike >= m.spot || o.Close >= m.spot {
+			continue
+		}
+		if (o.Strike+o.Close-m.spot)/(m.spot-o.Close) < minYield {
+			continue
+		}
+		if best == nil || o.Close > best[1].Price {
+			best = Position{m.stock, leg(Sell, o)}
+		}
+	}
+	return best, best != nil
 }
 
 // credit sells the option closer to the money and buys the other one.
@@ -279,6 +386,8 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 		l.StopUpper, l.TargetLower = new(s.Spot+risk), new(math.Max(s.Spot-2*risk, 0))
 	case Collar:
 		l.StopLower, l.TargetUpper = new(legs[1].Strike), new(legs[2].Strike)
+	case RateTrade:
+		l.StopLower, l.TargetUpper = new(legs[0].Price-legs[1].Price), new(legs[1].Strike)
 	case IronCondor:
 		l.TargetLower, l.TargetUpper = new(legs[0].Strike), new(legs[2].Strike)
 		if b := legs.Breakevens(); len(b) == 2 {

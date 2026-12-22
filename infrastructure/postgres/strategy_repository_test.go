@@ -51,14 +51,17 @@ func fillMarket(t *testing.T, sessions int) (dates []time.Time) {
 			close := 40 + float64(i)*0.1
 			day := market.Day{Date: date, Assets: []market.AssetBar{{Asset: market.Asset{Ticker: "ABCD4", ISIN: "X", Kind: market.Stock},
 				Bar: chart.Bar{Open: close, High: close + 0.2, Low: close - 0.2, Close: close}}}}
-			expiry := calendar.NextExpiry(date.AddDate(0, 0, 25))
-			years := float64(calendar.SessionsBetween(date, expiry)) / 252
-			for strike := 30.0; strike <= 60; strike++ {
-				for prefix, kind := range map[string]pricing.Kind{"ABCDC": pricing.Call, "ABCDP": pricing.Put} {
-					model := pricing.Option{Kind: kind, Spot: close, Strike: strike, Years: years, Rate: pricing.ContinuousRate(0.1365)}
-					if price := model.Price(0.3); price > 0.01 {
-						day.Options = append(day.Options, market.OptionQuote{Ticker: prefix + time.Duration(strike).String()[:2] + "0", UnderlyingISIN: "X",
-							Expiry: expiry, Date: date, Kind: kind, Style: market.European, Strike: strike, Close: price, Trades: 9})
+			// A near expiry for most structures, and a far one for debit spreads.
+			near := calendar.NextExpiry(date.AddDate(0, 0, 25))
+			for expiry, prefixes := range map[time.Time][2]string{near: {"ABCDC", "ABCDP"}, calendar.NextExpiry(near.AddDate(0, 0, 25)): {"ABCDD", "ABCDQ"}} {
+				years := float64(calendar.SessionsBetween(date, expiry)) / 252
+				for strike := 30.0; strike <= 60; strike++ {
+					for i, kind := range []pricing.Kind{pricing.Call, pricing.Put} {
+						model := pricing.Option{Kind: kind, Spot: close, Strike: strike, Years: years, Rate: pricing.ContinuousRate(0.1365)}
+						if price := model.Price(0.3); price > 0.01 {
+							day.Options = append(day.Options, market.OptionQuote{Ticker: prefixes[i] + time.Duration(strike).String()[:2] + "0", UnderlyingISIN: "X",
+								Expiry: expiry, Date: date, Kind: kind, Style: market.European, Strike: strike, Close: price, Trades: 9})
+						}
 					}
 				}
 			}
@@ -106,7 +109,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 
 	ana, rui := seedUser(t), seedUser(t)
 	analyse := appmarket.NewAnalyseAsset(app, prices, plain)
-	suggest := appstrategy.NewSuggest(app, analyse, prices, suggestions, recorder, clock)
+	suggest := appstrategy.NewSuggest(app, analyse, prices, suggestions, plain, recorder, clock)
 	origin := events.Origin{ActorURI: identity.URI(ana.identity().UserID), CorrelationID: uuid.New()}
 	found, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin})
 	if err != nil || len(found) == 0 {
@@ -116,6 +119,14 @@ func TestFromScenariosToJournal(t *testing.T) {
 	if first.Regime != chart.Uptrend || len(first.Legs) != 2 || first.Levels.StopLower == nil || first.History == nil || first.History.Rate() != 1 ||
 		!first.Date.Equal(today) || first.ProbTheoretical <= 0 {
 		t.Errorf("first = %+v, history = %+v", first, first.History)
+	}
+	for _, s := range found {
+		if s.Plan == nil || !s.Plan.ExitBy.Before(s.Expiry) || s.Returns == nil || s.Returns.Capital <= 0 {
+			t.Errorf("%s: plan %+v, returns %+v", s.Key.Structure, s.Plan, s.Returns)
+		}
+		if s.Key.Structure == strategy.BullCallSpread && (s.Plan.MaxCost == nil || s.Plan.TakeProfit == nil) {
+			t.Errorf("debit spread plan: %+v", s.Plan)
+		}
 	}
 	again, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin})
 	if err != nil || !reflect.DeepEqual(again, found) {
