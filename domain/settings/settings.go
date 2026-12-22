@@ -48,9 +48,13 @@ const (
 	HistoryYears   = "market.history_years"
 	OptionYears    = "market.option_history_years"
 
-	DebitMinSessions = "strategy.debit_min_sessions"
-	MaxDebitShare    = "strategy.max_debit_share"
-	RateMinYield     = "strategy.rate_min_yield"
+	DebitMinSessions  = "strategy.debit_min_sessions"
+	MaxDebitShare     = "strategy.max_debit_share"
+	RateMinYield      = "strategy.rate_min_yield"
+	CheapIVRank       = "strategy.cheap_iv_rank"
+	CheapIVPercentile = "strategy.cheap_iv_percentile"
+	RichIVRank        = "strategy.rich_iv_rank"
+	RichIVPercentile  = "strategy.rich_iv_percentile"
 )
 
 // Group gathers the settings that change one part of the platform.
@@ -123,14 +127,20 @@ var definitions = func() []Definition {
 		{Key: RatesTime, Group: GroupSchedule, Kind: KindTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30"},
 		{Key: HistoryYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history to keep complete, at most back to 1998: each session, missing sessions are imported after the daily ones", Default: "2"},
 		{Key: OptionYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history that keep option prices and the option files of B3; older sessions keep equities, funds and indices only", Default: "2"},
+		{Key: CheapIVPercentile, Group: GroupStrategy, Kind: KindShare, Description: "IV Percentile below which options count as cheap, if the IV Rank agrees", Default: "0.3"},
+		{Key: CheapIVRank, Group: GroupStrategy, Kind: KindShare, Description: "IV Rank below which options count as cheap, if the IV Percentile agrees, and are suggested to buy", Default: "0.25"},
 		{Key: DebitMinSessions, Group: GroupStrategy, Kind: KindWhole, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30"},
 		{Key: MaxDebitShare, Group: GroupStrategy, Kind: KindShare, Description: "Most a suggested debit spread may cost, as a share of the distance between its strikes: 0.25 leaves 3 to gain for 1 to lose", Default: "0.25"},
 		{Key: RateMinYield, Group: GroupStrategy, Kind: KindShare, Description: "Least a suggested rate trade must earn to the expiry, as a share of the capital: 0.02 is 2%", Default: "0.02"},
+		{Key: RichIVPercentile, Group: GroupStrategy, Kind: KindShare, Description: "IV Percentile from which options count as rich, if the IV Rank agrees", Default: "0.5"},
+		{Key: RichIVRank, Group: GroupStrategy, Kind: KindShare, Description: "IV Rank from which options count as rich, if the IV Percentile agrees, and are suggested to sell", Default: "0.5"},
 	}
 	limits := map[string][2]float64{
 		APIRequestsPerMinute: {1, 6000}, Overbought: {50, 100}, Oversold: {0, 50}, TrendADX: {0, 100},
 		QuotesInterval: {5, 120}, HistoryYears: {0, jobs.MaxHistoryYears}, OptionYears: {0, jobs.MaxHistoryYears},
 		DebitMinSessions: {10, 60}, MaxDebitShare: {0.1, 0.5}, RateMinYield: {0.005, 0.1},
+		// Cheap stays below rich, so that no reading is both.
+		CheapIVRank: {0.05, 0.5}, CheapIVPercentile: {0.05, 0.5}, RichIVRank: {0.5, 0.95}, RichIVPercentile: {0.5, 0.95},
 	}
 	for i := range d {
 		if l, ok := limits[d[i].Key]; ok {

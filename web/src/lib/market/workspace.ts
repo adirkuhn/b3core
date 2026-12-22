@@ -46,10 +46,15 @@ export function summary(analysis: Schemas['Analysis']): string {
 	});
 	if (chart.candle)
 		text += ` ${t('page.sentence_candle', { candle: candleName(chart.candle).toLowerCase() })}`;
+	// The server reads the volatility, by the thresholds that also pick the ideas.
 	const rank = analysis.volatility_rank;
-	if (rank) {
-		const cost = rank.value < 0.3 ? 'page.cheap' : rank.value > 0.6 ? 'page.expensive' : 'page.fair';
-		text += ` ${t(cost, { rank: formatShare(rank.value), sessions: rank.sessions })}`;
+	const cost = { cheap: 'page.cheap', fair: 'page.fair', rich: 'page.expensive' } as const;
+	if (rank && analysis.iv_reading !== 'unknown') {
+		text += ` ${t(cost[analysis.iv_reading], {
+			rank: formatShare(rank.value),
+			percentile: formatShare(rank.percentile),
+			sessions: rank.sessions
+		})}`;
 	}
 	return text;
 }

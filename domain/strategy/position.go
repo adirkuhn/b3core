@@ -36,7 +36,8 @@ type Leg struct {
 	// Strike is zero for a share.
 	Strike float64
 	Price  float64
-	// Quantity is one in suggestions, which are priced per unit.
+	// Quantity is one in suggestions, which are priced per unit, except for
+	// ratios such as the two calls bought in a call backspread.
 	Quantity int
 }
 
@@ -201,6 +202,9 @@ const (
 	// RateTrade buys the share and sells a call in the money, to earn a rate
 	// to the expiry ("operação de taxa").
 	RateTrade Structure = "rate_trade"
+	// CallBackspread, the Boi, sells one call near the money and buys two
+	// above. It gains without limit on a strong rise.
+	CallBackspread Structure = "call_backspread"
 	// Custom is a position built by hand.
 	Custom Structure = "custom"
 )

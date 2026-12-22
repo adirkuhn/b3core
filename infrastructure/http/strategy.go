@@ -46,12 +46,14 @@ type historyView struct {
 }
 
 type planView struct {
-	ExitBy     string   `json:"exit_by"`
-	MaxCost    *float64 `json:"max_cost,omitempty"`
-	TakeProfit *float64 `json:"take_profit,omitempty"`
-	PartialAt  *float64 `json:"partial_at,omitempty"`
-	Trigger    string   `json:"trigger,omitempty"`
-	Protection *float64 `json:"protection,omitempty"`
+	ExitBy         string   `json:"exit_by"`
+	MaxCost        *float64 `json:"max_cost,omitempty"`
+	TakeProfit     *float64 `json:"take_profit,omitempty"`
+	PartialAt      *float64 `json:"partial_at,omitempty"`
+	Trigger        string   `json:"trigger,omitempty"`
+	Protection     *float64 `json:"protection,omitempty"`
+	Danger         *float64 `json:"danger,omitempty"`
+	ProfitAtTarget *float64 `json:"profit_at_target,omitempty"`
 }
 
 type returnsView struct {
@@ -110,7 +112,7 @@ func viewSuggestion(s strategy.Suggestion) suggestionView {
 	}
 	if p := s.Plan; p != nil {
 		view.Plan = &planView{ExitBy: formatDate(p.ExitBy), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,
-			Trigger: string(p.Trigger), Protection: p.Protection}
+			Trigger: string(p.Trigger), Protection: p.Protection, Danger: p.Danger, ProfitAtTarget: p.ProfitAtTarget}
 	}
 	view.Returns = viewReturns(s.Returns)
 	if h := s.History; h != nil {

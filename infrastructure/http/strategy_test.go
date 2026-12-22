@@ -45,7 +45,7 @@ func sampleSuggestion() strategy.Suggestion {
 			Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2, Quantity: 1},
 				{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM400", Strike: 40, Price: 1.5, Quantity: 1}},
 			Plan: &strategy.Plan{ExitBy: friday, MaxCost: new(0.25), TakeProfit: new(0.5), PartialAt: new(0.375),
-				Trigger: chart.BollingerReentry, Protection: new(0.07)},
+				Trigger: chart.BollingerReentry, Protection: new(0.07), Danger: new(44.0), ProfitAtTarget: new(-1.2)},
 			Returns: &strategy.Returns{Capital: 3.5, Max: 0.4, PerYear: new(2.1), CDIPeriod: 0.011, CDIShare: 36}},
 		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason}}
 }

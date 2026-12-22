@@ -113,9 +113,14 @@ func TestBollingerReentrySuggestsADebitSpread(t *testing.T) {
 	for direction, structure := range map[chart.Direction]strategy.Structure{
 		chart.Bullish: strategy.BullCallSpread, chart.Bearish: strategy.BearPutSpread,
 	} {
-		s := situation(chart.Range, 0.9)
+		s := situation(chart.Range, 0.1)
 		s.Chart.Setups = []chart.Setup{{Name: chart.BollingerReentry, Direction: direction, Date: friday}}
 		idea := find(t, strategy.Suggest(s), structure)
+		rich := situation(chart.Range, 0.9)
+		rich.Chart.Setups = s.Chart.Setups
+		if got := structures(strategy.Suggest(rich)); slices.Contains(got, structure) {
+			t.Errorf("options are not bought while rich: %v", got)
+		}
 		if idea.Plan.Trigger != chart.BollingerReentry {
 			t.Errorf("%s: trigger %q", structure, idea.Plan.Trigger)
 		}
@@ -159,5 +164,49 @@ func TestReturns(t *testing.T) {
 	losing := strategy.Position{option(strategy.Buy, strategy.Call, 40, 1.5), option(strategy.Sell, strategy.Call, 41, 0.2)}
 	if _, ok := strategy.ReturnsOf(losing, sessions, selic); ok {
 		t.Error("returns of a position that cannot earn")
+	}
+}
+
+// TestCallBackspread: the Boi sells one call near the money and buys two
+// above, leaves ten sessions before the expiry and marks where it loses most.
+func TestCallBackspread(t *testing.T) {
+	s := situation(chart.Uptrend, 0.1)
+	s.Chart.Indicators.ATR = new(5.0) // a target of 50, past the valley
+	idea := find(t, strategy.Suggest(s), strategy.CallBackspread)
+	sold, bought := idea.Legs[0], idea.Legs[1]
+	if len(idea.Legs) != 2 || sold.Side != strategy.Sell || sold.Quantity != 1 || bought.Side != strategy.Buy ||
+		bought.Quantity != 2 || sold.Instrument != strategy.Call || bought.Instrument != strategy.Call ||
+		bought.Strike <= sold.Strike || math.Abs(sold.Strike-40) > 2 {
+		t.Fatalf("legs = %+v", idea.Legs)
+	}
+	if !idea.Expiry.Equal(calendar.Date(2027, 2, 19)) {
+		t.Errorf("expiry %s, want the first at least 30 sessions away", idea.Expiry)
+	}
+	p := idea.Plan
+	if !p.ExitBy.Equal(calendar.SessionsBefore(idea.Expiry, 10)) {
+		t.Errorf("exit by %s", p.ExitBy)
+	}
+	loss, _ := idea.Legs.MaxLoss()
+	if p.Danger == nil || *p.Danger != bought.Strike || !near(idea.Legs.ProfitAt(*p.Danger), -loss) {
+		t.Errorf("danger %v, max loss %v", p.Danger, loss)
+	}
+	if _, limited := idea.Legs.MaxProfit(); limited || idea.Returns != nil {
+		t.Errorf("the profit has no limit: returns %+v", idea.Returns)
+	}
+	target := idea.Levels.TargetUpper
+	if target == nil || p.ProfitAtTarget == nil || !near(*p.ProfitAtTarget, idea.Legs.ProfitAt(*target)) || *p.ProfitAtTarget <= 0 {
+		t.Errorf("target %v, profit at target %v", target, p.ProfitAtTarget)
+	}
+}
+
+// TestNoBoiThatLosesAtItsTarget: a Boi pays only past its upper break-even, so
+// it is not suggested when the target is short of it.
+func TestNoBoiThatLosesAtItsTarget(t *testing.T) {
+	for _, atr := range []float64{0.8, 2} { // targets of 42 and 44, in the valley
+		s := situation(chart.Uptrend, 0.1)
+		s.Chart.Indicators.ATR = new(atr)
+		if got := structures(strategy.Suggest(s)); slices.Contains(got, strategy.CallBackspread) {
+			t.Errorf("ATR %v: %v", atr, got)
+		}
 	}
 }

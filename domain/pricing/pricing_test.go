@@ -87,10 +87,27 @@ func TestRank(t *testing.T) {
 	if got, ok := pricing.Rank(append(history, 174)); !ok || got.Sessions != 252 || math.Abs(got.Value-(174.0-49)/(299-49)) > 1e-9 {
 		t.Errorf("Rank() = %+v, %v", got, ok)
 	}
+	if got, _ := pricing.Rank(append(history, 174)); math.Abs(got.Percentile-125.0/251) > 1e-9 {
+		t.Errorf("Percentile = %v, want 125 of 251 earlier sessions below", got.Percentile)
+	}
 	if _, ok := pricing.Rank(history[:19]); ok {
 		t.Error("19 sessions are too few")
 	}
 	if _, ok := pricing.Rank(make([]float64, 50)); ok {
 		t.Error("a constant history has no rank")
+	}
+}
+
+// TestPercentileIgnoresASpike: one spike makes the rank low while most of the
+// past was cheaper, which the percentile tells.
+func TestPercentileIgnoresASpike(t *testing.T) {
+	history := make([]float64, 100)
+	for i := range history {
+		history[i] = 0.20
+	}
+	history[50] = 0.80
+	got, ok := pricing.Rank(append(history, 0.25))
+	if !ok || math.Abs(got.Value-0.05/0.60) > 1e-9 || math.Abs(got.Percentile-99.0/100) > 1e-9 {
+		t.Errorf("Rank() = %+v, %v", got, ok)
 	}
 }

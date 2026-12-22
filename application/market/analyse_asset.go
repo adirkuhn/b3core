@@ -10,6 +10,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
 // AnalysedBars covers the longest average and the window of the IV Rank.
@@ -30,7 +31,11 @@ type Analysis struct {
 	// Volatility is the implied volatility at the money, if known.
 	Volatility     *float64
 	VolatilityRank *pricing.VolatilityRank
-	Calendar       calendar.Context
+	// Bracket tells whether options are cheap, fair or rich, by the rules of
+	// the settings. AnalyseAsset sets it; who calls Analyse sets it with
+	// strategy.BracketOf.
+	Bracket  strategy.Bracket
+	Calendar calendar.Context
 	// Horizons and Agreement are filled by AnalyseAsset only. A horizon
 	// without enough history is left out, and Agreement is nil without any.
 	Horizons  []chart.HorizonAnalysis
@@ -76,6 +81,7 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 		return Analysis{}, market.ErrAssetNotFound
 	}
 	a := Analyse(bars[max(0, len(bars)-AnalysedBars):], settings.Values(values).Thresholds())
+	a.Bracket = strategy.BracketOf(a.VolatilityRank, settings.Values(values).Rules())
 	a.Horizons, a.Agreement = ReadHorizons(bars)
 	a.Outdated = market.Outdated(newest, date)
 	return a, nil

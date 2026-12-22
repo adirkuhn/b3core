@@ -33,7 +33,8 @@ type fixedClock struct{ time.Time }
 
 func (c fixedClock) Now() time.Time { return c.Time }
 
-// fillMarket stores a steady uptrend with a full chain on every session.
+// fillMarket stores a steady uptrend with a full chain on every session. The
+// volatility falls slowly, so options are cheap and spreads are bought.
 func fillMarket(t *testing.T, sessions int) (dates []time.Time) {
 	t.Helper()
 	resetMarket(t)
@@ -48,7 +49,7 @@ func fillMarket(t *testing.T, sessions int) (dates []time.Time) {
 			return err
 		}
 		for i, date := range dates {
-			close := 40 + float64(i)*0.1
+			close, volatility := 40+float64(i)*0.1, 0.45-float64(i)*0.001
 			day := market.Day{Date: date, Assets: []market.AssetBar{{Asset: market.Asset{Ticker: "ABCD4", ISIN: "X", Kind: market.Stock},
 				Bar: chart.Bar{Open: close, High: close + 0.2, Low: close - 0.2, Close: close}}}}
 			// A near expiry for most structures, and a far one for debit spreads.
@@ -58,7 +59,7 @@ func fillMarket(t *testing.T, sessions int) (dates []time.Time) {
 				for strike := 30.0; strike <= 60; strike++ {
 					for i, kind := range []pricing.Kind{pricing.Call, pricing.Put} {
 						model := pricing.Option{Kind: kind, Spot: close, Strike: strike, Years: years, Rate: pricing.ContinuousRate(0.1365)}
-						if price := model.Price(0.3); price > 0.01 {
+						if price := model.Price(volatility); price > 0.01 {
 							day.Options = append(day.Options, market.OptionQuote{Ticker: prefixes[i] + time.Duration(strike).String()[:2] + "0", UnderlyingISIN: "X",
 								Expiry: expiry, Date: date, Kind: kind, Style: market.European, Strike: strike, Close: price, Trades: 9})
 						}
@@ -120,13 +121,21 @@ func TestFromScenariosToJournal(t *testing.T) {
 		!first.Date.Equal(today) || first.ProbTheoretical <= 0 {
 		t.Errorf("first = %+v, history = %+v", first, first.History)
 	}
+	var boi bool
 	for _, s := range found {
-		if s.Plan == nil || !s.Plan.ExitBy.Before(s.Expiry) || s.Returns == nil || s.Returns.Capital <= 0 {
+		_, limited := s.Legs.MaxProfit()
+		if s.Plan == nil || !s.Plan.ExitBy.Before(s.Expiry) || limited != (s.Returns != nil) || s.Returns != nil && s.Returns.Capital <= 0 {
 			t.Errorf("%s: plan %+v, returns %+v", s.Key.Structure, s.Plan, s.Returns)
+		}
+		if s.Key.Structure == strategy.CallBackspread {
+			boi = s.Plan.Danger != nil && *s.Plan.Danger == s.Legs[1].Strike && s.Legs[1].Quantity == 2 && s.Plan.ProfitAtTarget != nil
 		}
 		if s.Key.Structure == strategy.BullCallSpread && (s.Plan.MaxCost == nil || s.Plan.TakeProfit == nil) {
 			t.Errorf("debit spread plan: %+v", s.Plan)
 		}
+	}
+	if !boi {
+		t.Error("a call backspread with its valley, two calls bought and its profit at the target, while options are cheap")
 	}
 	again, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin})
 	if err != nil || !reflect.DeepEqual(again, found) {

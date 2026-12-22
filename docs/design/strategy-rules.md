@@ -1,6 +1,6 @@
 # Strategy rules, setups and returns
 
-The first batch of ideas collected from options courses: rules for debit spreads, the Bollinger re-entry setup, the rate trade, and the returns of every idea against its capital and the CDI.
+The ideas collected from options courses. The first batch: rules for debit spreads, the Bollinger re-entry setup, the rate trade, and the returns of every idea against its capital and the CDI. The second batch: IV Rank and IV Percentile decide whether options are bought or sold, and the Boi (call backspread).
 
 ## Debit spreads
 
@@ -45,7 +45,22 @@ Every suggestion and every strategy built by hand has `returns` when its profit 
 
 The card also takes a risk per trade in reais, which is not stored, and shows how many lots of 100 units fit within it.
 
+## Cheap and rich options (batch 2)
+
+- **IV Percentile:** the share of the earlier sessions of the window (the last 252) whose at-the-money volatility was lower than today's. One spike in the window lowers the IV Rank of every later session but barely moves the percentile.
+- **Reading:** options are cheap while the IV Rank is below `strategy.cheap_iv_rank` (25%) **and** the IV Percentile below `strategy.cheap_iv_percentile` (30%); rich while both are at least `strategy.rich_iv_rank` and `strategy.rich_iv_percentile` (50%); fair otherwise; unknown without a history. Cheap stays below 50% and rich from 50%, so that no reading is both. The reading is the `iv_bracket` of a suggestion (`low`, `middle`, `high`, `unknown`) and the `iv_reading` of an analysis (`cheap`, `fair`, `rich`, `unknown`).
+- **Ideas:** options are bought (bull call and bear put spreads, long straddle, Boi) only while cheap, and sold (bull put and bear call spreads, iron condor, covered call) only while rich. Fair and unknown keep to the collar and the rate trade. A Bollinger re-entry calls for a debit spread only while options are cheap.
+- Scenarios made before this batch keep the bracket of the earlier rule, thirds of the IV Rank, so the historical rates mix both until the old scenarios expire from the window.
+
+## Boi (call backspread)
+
+- **When:** an uptrend or a bullish reversal while options are cheap, at the expiry of the debit spreads (at least 30 sessions away).
+- **Legs:** sell one call near the money (delta about 0.55) and buy two above it (delta about 0.27). Its cost is whatever the chain gives, a credit or a debit, and the card says which. A higher call priced as much as the lower one tells trades at different times, and no Boi is made from it.
+- **Plan:** unwind 10 sessions before the expiry. `danger` is the strike of the calls bought, where the position loses most at the expiry (the valley); the payoff marks it. The profit has no limit, so there are no `returns`; `profit_at_target` says what one unit earns at the expiry at the target.
+
 ## Contract and storage
+
+- Batch 2: `VolatilityRank` gains `percentile`, `Analysis` gains `iv_reading`, `Structure` gains `call_backspread`, `Plan` gains `danger` and `profit_at_target` (stored in the plan JSON column, so no migration). Four settings in the strategy group set the thresholds.
 
 - `Structure` gains `rate_trade`. `Suggestion` gains optional `plan` and `returns`. `StrategyEvaluation` gains `returns`. `ChartAnalysis` gains `setups`.
 - `suggestions` gains nullable `plan` and `returns` JSON columns. The table already forces row-level security, and suggestions made before have neither.

@@ -20,10 +20,16 @@ type Rules struct {
 	// RateMinYield is the least a rate trade must earn to the expiry, as a share
 	// of the capital.
 	RateMinYield float64
+	// Options are cheap while the IV Rank and the IV Percentile are both below
+	// these, and only then bought.
+	CheapRank, CheapPercentile float64
+	// Options are rich while both are at least these, and only then sold.
+	RichRank, RichPercentile float64
 }
 
 // DefaultRules apply while no admin has changed them.
-var DefaultRules = Rules{MaxDebitShare: 0.25, DebitMinSessions: 30, RateMinYield: 0.02}
+var DefaultRules = Rules{MaxDebitShare: 0.25, DebitMinSessions: 30, RateMinYield: 0.02,
+	CheapRank: 0.25, CheapPercentile: 0.30, RichRank: 0.50, RichPercentile: 0.50}
 
 // Plan says how to manage a position. Prices are per unit of the structure.
 type Plan struct {
@@ -39,14 +45,24 @@ type Plan struct {
 	// Protection is how far a rate trade may fall before it loses, as a share
 	// of the price of the share.
 	Protection *float64
+	// Danger is where a call backspread loses most at the expiry: its long
+	// strike, the bottom of the valley between its break-evens.
+	Danger *float64
+	// ProfitAtTarget is what a call backspread, whose profit has no limit,
+	// earns at the expiry if the price reaches the target. It is positive: a
+	// Boi that would lose at its target is not suggested.
+	ProfitAtTarget *float64
 }
 
 const (
 	// debitExitSessions is how long before the expiry a debit spread is
 	// unwound: its value then depends on a few cents of the share.
 	debitExitSessions = 5
-	takeProfit        = 2
-	partialAt         = 1.5
+	// backspreadExitSessions keeps a call backspread out of the last weeks,
+	// when the price near the long strike costs the most.
+	backspreadExitSessions = 10
+	takeProfit             = 2
+	partialAt              = 1.5
 )
 
 func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) Plan {
@@ -59,6 +75,9 @@ func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) P
 		p.TakeProfit, p.PartialAt = new(takeProfit*cost), new(partialAt*cost)
 	case RateTrade:
 		p.Protection = new(legs[1].Price / legs[0].Price)
+	case CallBackspread:
+		p.ExitBy = calendar.SessionsBefore(expiry, backspreadExitSessions)
+		p.Danger = new(legs[1].Strike)
 	}
 	return p
 }

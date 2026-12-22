@@ -1454,9 +1454,14 @@ components:
     VolatilityRank:
       type: object
       additionalProperties: false
-      required: [value, sessions]
+      required: [value, percentile, sessions]
       properties:
-        value: { type: number, minimum: 0, maximum: 1, description: 0 at the lowest and 1 at the highest volatility of the window }
+        value: { type: number, minimum: 0, maximum: 1, description: "IV Rank: 0 at the lowest and 1 at the highest volatility of the window" }
+        percentile:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: IV Percentile, the share of the earlier sessions of the window whose volatility was lower
         sessions: { type: integer, minimum: 20, maximum: 252 }
     CalendarDay:
       type: object
@@ -1479,7 +1484,7 @@ components:
     Analysis:
       type: object
       additionalProperties: false
-      required: [ticker, date, close, sessions, calendar, horizons, outdated]
+      required: [ticker, date, close, sessions, iv_reading, calendar, horizons, outdated]
       properties:
         ticker: { $ref: "#/components/schemas/Ticker" }
         date: { type: string, format: date }
@@ -1496,6 +1501,13 @@ components:
           description: Absent below 60 sessions
         volatility: { type: number, minimum: 0 }
         volatility_rank: { $ref: "#/components/schemas/VolatilityRank" }
+        iv_reading:
+          type: string
+          enum: [cheap, fair, rich, unknown]
+          description: >-
+            Whether options are cheap (IV Rank and IV Percentile both below the settings, 25% and 30% by default),
+            rich (both at least 50% by default) or fair. Ideas buy options only while cheap and sell them only while
+            rich. Unknown without a volatility history
         calendar: { $ref: "#/components/schemas/CalendarDay" }
         horizons:
           type: array
@@ -1668,10 +1680,11 @@ components:
       enum: [open, executed, ignored]
     Structure:
       type: string
-      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, custom]
+      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, custom]
       description: >-
         custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate
-        to the expiry (operação de taxa)
+        to the expiry (operação de taxa). call_backspread (Boi) sells one call near the money and buys two above, for
+        a credit or a debit, and gains without limit on a strong rise
     Leg:
       type: object
       additionalProperties: false
@@ -1816,9 +1829,19 @@ components:
         partial_at: { type: number, minimum: 0, description: "Debit spreads only: the price at which selling half pays back the cost of all" }
         trigger: { type: string, enum: [bollinger_reentry], description: The setup of the session that called for the suggestion }
         protection: { type: number, minimum: 0, maximum: 1, description: "Rate trades only: how far the share may fall before a loss, as a share of its price" }
+        danger:
+          type: number
+          minimum: 0
+          description: "Call backspreads only: the price at which the position loses most at the expiry, its long strike (the valley)"
+        profit_at_target:
+          type: number
+          description: >-
+            Call backspreads only, whose profit has no limit: what one unit earns at the expiry if the price reaches
+            the target. A Boi whose target is in its valley is not suggested
       examples:
         - { exit_by: "2027-02-12", max_cost: 0.25, take_profit: 0.46, partial_at: 0.345 }
         - { exit_by: "2027-01-21", protection: 0.072 }
+        - { exit_by: "2027-02-05", danger: 44, profit_at_target: 1.35 }
     Returns:
       type: object
       description: >-

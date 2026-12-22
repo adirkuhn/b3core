@@ -110,6 +110,7 @@ func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresh
 				return err
 			}
 			analysis := appmarket.Analyse(bars, thresholds)
+			analysis.Bracket = strategy.BracketOf(analysis.VolatilityRank, rules)
 			ideas, err := ideasFor(ctx, uc.market, analysis, rules)
 			if err != nil {
 				return err

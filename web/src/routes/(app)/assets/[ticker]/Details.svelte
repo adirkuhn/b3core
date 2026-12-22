@@ -91,6 +91,10 @@
 						</b>
 					</dd>
 				</div>
+				<div>
+					<dt>{t('page.iv_percentile')}</dt>
+					<dd><b>{formatShare(analysis.volatility_rank.percentile)}</b></dd>
+				</div>
 			{/if}
 			<div>
 				<dt>{t('page.expiry')}</dt>

@@ -85,8 +85,10 @@ func TestDefaultsAreValidAndUsed(t *testing.T) {
 	if got := none.Rules(); got != strategy.DefaultRules {
 		t.Errorf("rules = %+v, want the defaults", got)
 	}
-	changed := settings.Values{settings.MaxDebitShare: "0.3", settings.DebitMinSessions: "25", settings.RateMinYield: "0.015"}
-	if got := changed.Rules(); got != (strategy.Rules{MaxDebitShare: 0.3, DebitMinSessions: 25, RateMinYield: 0.015}) {
+	changed := settings.Values{settings.MaxDebitShare: "0.3", settings.DebitMinSessions: "25", settings.RateMinYield: "0.015",
+		settings.CheapIVRank: "0.2", settings.CheapIVPercentile: "0.25", settings.RichIVRank: "0.6", settings.RichIVPercentile: "0.7"}
+	if got := changed.Rules(); got != (strategy.Rules{MaxDebitShare: 0.3, DebitMinSessions: 25, RateMinYield: 0.015,
+		CheapRank: 0.2, CheapPercentile: 0.25, RichRank: 0.6, RichPercentile: 0.7}) {
 		t.Errorf("rules = %+v", got)
 	}
 	some := settings.Values{settings.QuotesInterval: "15", settings.QuotesTickers: "PETR4,VALE3", settings.TrendADX: "20.5"}

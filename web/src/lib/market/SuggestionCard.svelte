@@ -50,7 +50,16 @@
 			price,
 			kind: 'stop' as const,
 			label: t('idea.stop_at', { price: formatPrice(price) })
-		}))
+		})),
+		...(suggestion.plan?.danger === undefined
+			? []
+			: [
+					{
+						price: suggestion.plan.danger,
+						kind: 'danger' as const,
+						label: t('idea.danger_at', { price: formatPrice(suggestion.plan.danger) })
+					}
+				])
 	]);
 
 	const plan = $derived(suggestion.plan);
@@ -88,6 +97,12 @@
 				{#if named}{t('ideas.after', { day: formatDay(suggestion.date) })},{/if}
 				{t('idea.expires', { day: formatDay(suggestion.expiry) })}
 			</p>
+			{#if suggestion.structure !== 'custom'}
+				<p class="when">
+					{t(`idea.iv.${suggestion.iv_bracket}`)}
+					<Info label={t(`idea.iv.${suggestion.iv_bracket}`)}>{t('idea.iv.help')}</Info>
+				</p>
+			{/if}
 		</div>
 		{#if onchoose}
 			<button type="button" aria-pressed={chosen} onclick={onchoose}>{t('idea.show_levels')}</button>
@@ -216,6 +231,20 @@
 						<Info label={t('idea.partial_at')}>{t('idea.partial_at.help')}</Info>
 					</dt>
 					<dd>{formatPrice(plan.partial_at)}</dd>
+				{/if}
+				{#if plan.danger !== undefined}
+					<dt>
+						{t('idea.danger')}
+						<Info label={t('idea.danger')}>{t('idea.danger.help')}</Info>
+					</dt>
+					<dd>{formatPrice(plan.danger)}</dd>
+				{/if}
+				{#if plan.profit_at_target !== undefined}
+					<dt>
+						{t('idea.profit_at_target')}
+						<Info label={t('idea.profit_at_target')}>{t('idea.profit_at_target.help')}</Info>
+					</dt>
+					<dd>{formatMoney(plan.profit_at_target * units)}</dd>
 				{/if}
 				{#if plan.protection !== undefined}
 					<dt>

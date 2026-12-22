@@ -9,6 +9,8 @@ import (
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
 // barsUntil serves 80 sessions of an asset that end on the last one, in a
@@ -47,6 +49,49 @@ func TestAnalysisTellsOutdatedPrices(t *testing.T) {
 		got, err := app.NewAnalyseAsset(w, barsUntil{last: c.last, market: c.market}, stored{}).Execute(t.Context(), "ABCD4", tuesday)
 		if err != nil || got.Outdated != c.want || !got.Date.Equal(c.last) {
 			t.Errorf("%s: outdated = %v, %v", name, got.Outdated, err)
+		}
+	}
+}
+
+// volatileBars serves the bars of barsUntil with a volatility that rises from
+// 0.20 to 0.80 and ends at today.
+type volatileBars struct {
+	barsUntil
+	today float64
+}
+
+func (b volatileBars) Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error) {
+	bars, _ := b.barsUntil.Bars(ctx, ticker, to, limit)
+	for i := range bars {
+		v := 0.20 + 0.60*float64(i)/float64(len(bars)-2)
+		if i == len(bars)-1 {
+			v = b.today
+		}
+		bars[i].Volatility = &v
+	}
+	return bars, nil
+}
+
+// TestAnalysisReadsTheVolatility: whether options are cheap or rich follows
+// the thresholds of the settings.
+func TestAnalysisReadsTheVolatility(t *testing.T) {
+	tuesday, monday := calendar.Date(2026, 12, 22), calendar.Date(2026, 12, 21)
+	at := barsUntil{last: monday, market: monday}
+	for name, c := range map[string]struct {
+		reader market.Reader
+		values map[string]string
+		want   strategy.Bracket
+	}{
+		"no volatility": {at, nil, strategy.Unknown},
+		"cheap":         {volatileBars{at, 0.25}, nil, strategy.Low},
+		"rich":          {volatileBars{at, 0.75}, nil, strategy.High},
+		"fair":          {volatileBars{at, 0.40}, nil, strategy.Middle},
+		"cheap by the settings": {volatileBars{at, 0.40}, map[string]string{settings.CheapIVRank: "0.5",
+			settings.CheapIVPercentile: "0.5", settings.RichIVRank: "0.9", settings.RichIVPercentile: "0.9"}, strategy.Low},
+	} {
+		got, err := app.NewAnalyseAsset(&world{}, c.reader, stored{values: c.values}).Execute(t.Context(), "ABCD4", tuesday)
+		if err != nil || got.Bracket != c.want {
+			t.Errorf("%s: bracket %q, rank %+v, %v", name, got.Bracket, got.VolatilityRank, err)
 		}
 	}
 }

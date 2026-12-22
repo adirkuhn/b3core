@@ -140,11 +140,15 @@ const (
 // VolatilityRank tells how expensive volatility is compared to the past.
 type VolatilityRank struct {
 	// Value is 0 at the lowest and 1 at the highest volatility of the window.
-	Value    float64
-	Sessions int
+	Value float64
+	// Percentile is the share of the earlier sessions of the window whose
+	// volatility was lower. A single spike moves it less than the rank.
+	Percentile float64
+	Sessions   int
 }
 
-// Rank places the last value among those of the last 252 sessions. It returns
+// Rank places the last value among those of the last 252 sessions, as IV
+// Rank and IV Percentile. It returns
 // false when the history is too short or constant.
 func Rank(history []float64) (VolatilityRank, bool) {
 	if len(history) > rankSessions {
@@ -160,5 +164,13 @@ func Rank(history []float64) (VolatilityRank, bool) {
 	if high == low {
 		return VolatilityRank{}, false
 	}
-	return VolatilityRank{Value: (history[len(history)-1] - low) / (high - low), Sessions: len(history)}, true
+	last, earlier := history[len(history)-1], history[:len(history)-1]
+	below := 0
+	for _, v := range earlier {
+		if v < last {
+			below++
+		}
+	}
+	return VolatilityRank{Value: (last - low) / (high - low), Percentile: float64(below) / float64(len(earlier)),
+		Sessions: len(history)}, true
 }

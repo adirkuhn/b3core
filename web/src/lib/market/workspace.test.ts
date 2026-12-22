@@ -14,6 +14,9 @@ import {
 
 const zone = (low: number, high: number) => ({ low, high, strength: 1, touches: [] });
 
+// The server reads the volatility; the fixture follows its default thresholds.
+const readingOf = (rank: number) => (rank < 0.25 ? 'cheap' : rank >= 0.5 ? 'rich' : 'fair');
+
 const analysis = (chart?: Partial<Schemas['ChartAnalysis']>, rank?: number) =>
 	({
 		sessions: 96,
@@ -23,20 +26,25 @@ const analysis = (chart?: Partial<Schemas['ChartAnalysis']>, rank?: number) =>
 			{ horizon: 'medium', support: zone(40.41, 40.97), resistance: zone(48, 48) }
 		],
 		chart: chart && { regime: 'downtrend', support: 38.73, resistance: 44.87, ...chart },
-		volatility_rank: rank === undefined ? undefined : { value: rank, sessions: 96 }
+		volatility_rank: rank === undefined ? undefined : { value: rank, percentile: rank / 2, sessions: 96 },
+		iv_reading: rank === undefined ? 'unknown' : readingOf(rank)
 	}) as unknown as Schemas['Analysis'];
 
 describe('summary', () => {
 	it('says where the price stands and what options cost', () => {
 		expect(summary(analysis({}, 0.12))).toBe(
-			'Downtrend, between support at 40.69 and resistance at 42.96. Options are cheap: IV Rank 12% of 96 sessions.'
+			'Downtrend, between support at 40.69 and resistance at 42.96. Options are cheap: IV Rank 12% and IV Percentile 6% of 96 sessions.'
 		);
-		expect(summary(analysis({ regime: 'range' }, 0.5))).toContain('Moving sideways');
-		expect(summary(analysis({ regime: 'range' }, 0.5))).toContain('fairly priced');
+		expect(summary(analysis({ regime: 'range' }, 0.4))).toContain('Moving sideways');
+		expect(summary(analysis({ regime: 'range' }, 0.4))).toContain('fairly priced');
 		expect(summary(analysis({ regime: 'bullish_reversal', candle: 'hammer' }, 0.8))).toContain('expensive');
 		expect(summary(analysis({ regime: 'uptrend', candle: 'morning_star' }))).toContain(
 			'The last session formed a morning star.'
 		);
+		// The reading is the server's: it needs the IV Percentile to agree.
+		const spiked = { ...analysis({ regime: 'range' }, 0.1), iv_reading: 'fair' } as Schemas['Analysis'];
+		expect(summary(spiked)).toContain('fairly priced');
+		expect(summary(analysis({ regime: 'range' }))).not.toContain('IV');
 	});
 
 	it('leaves out what it does not know', () => {
@@ -55,7 +63,7 @@ describe('summary', () => {
 	it('speaks Portuguese', () => {
 		i18n.set('pt-BR');
 		expect(summary(analysis({}, 0.12))).toBe(
-			'Tendência de baixa, entre o suporte em 40,69 e a resistência em 42,96. Opções baratas: IV Rank 12% de 96 pregões.'
+			'Tendência de baixa, entre o suporte em 40,69 e a resistência em 42,96. Opções baratas: IV Rank 12% e IV Percentil 6% de 96 pregões.'
 		);
 		expect(formatChange(-0.004)).toBe('−0,4%');
 		i18n.set('en');

@@ -159,6 +159,22 @@ const en = {
 	'setting.strategy.rate_min_yield.help':
 		'To the expiry, on the capital it ties up: buying the share less the premium of the call. With 2%, a trade of R$ 5,000 must earn at least R$ 100 if the share stays above the strike.',
 	'setting.strategy.rate_min_yield.unit': '% of the capital',
+	'setting.strategy.cheap_iv_rank.label': 'Cheap below this IV Rank',
+	'setting.strategy.cheap_iv_rank.help':
+		"Where today's volatility sits between the lowest and the highest of the last year. Options count as cheap, and are suggested to buy, only below this and the IV Percentile below its own limit. 25% is the usual rule.",
+	'setting.strategy.cheap_iv_rank.unit': '%',
+	'setting.strategy.cheap_iv_percentile.label': 'Cheap below this IV Percentile',
+	'setting.strategy.cheap_iv_percentile.help':
+		'The share of the sessions of the last year with a lower volatility than today. Unlike the IV Rank, one spike does not move it. 30% means at most 3 in 10 sessions were cheaper.',
+	'setting.strategy.cheap_iv_percentile.unit': '%',
+	'setting.strategy.rich_iv_rank.label': 'Rich from this IV Rank',
+	'setting.strategy.rich_iv_rank.help':
+		'Options count as rich, and selling them is suggested (credit spreads, iron condors, covered calls), from this IV Rank if the IV Percentile also reaches its limit.',
+	'setting.strategy.rich_iv_rank.unit': '%',
+	'setting.strategy.rich_iv_percentile.label': 'Rich from this IV Percentile',
+	'setting.strategy.rich_iv_percentile.help':
+		'With 50%, at least half of the sessions of the last year had a lower volatility than today.',
+	'setting.strategy.rich_iv_percentile.unit': '%',
 	'setting.api.market_data.label': 'Prices through API keys',
 	'setting.api.market_data.help':
 		'On lets API keys read prices, charts and options. Off keeps market data on the website only; journals and ideas still work through the API.',
@@ -340,6 +356,22 @@ const pt: Record<keyof typeof en, string> = {
 	'setting.strategy.rate_min_yield.help':
 		'Até o vencimento, sobre o capital que ocupa: a compra da ação menos o prêmio da call. Com 2%, uma operação de R$ 5.000 precisa render pelo menos R$ 100 se a ação ficar acima do strike.',
 	'setting.strategy.rate_min_yield.unit': '% do capital',
+	'setting.strategy.cheap_iv_rank.label': 'Baratas abaixo deste IV Rank',
+	'setting.strategy.cheap_iv_rank.help':
+		'Onde a volatilidade de hoje está entre a menor e a maior do último ano. As opções contam como baratas, e a compra é sugerida, só abaixo dele e com o IV Percentil abaixo do seu limite. 25% é a regra usual.',
+	'setting.strategy.cheap_iv_rank.unit': '%',
+	'setting.strategy.cheap_iv_percentile.label': 'Baratas abaixo deste IV Percentil',
+	'setting.strategy.cheap_iv_percentile.help':
+		'A parte dos pregões do último ano com volatilidade menor que a de hoje. Ao contrário do IV Rank, um pico isolado não o mexe. 30% quer dizer que no máximo 3 em 10 pregões foram mais baratos.',
+	'setting.strategy.cheap_iv_percentile.unit': '%',
+	'setting.strategy.rich_iv_rank.label': 'Caras a partir deste IV Rank',
+	'setting.strategy.rich_iv_rank.help':
+		'As opções contam como caras, e a venda é sugerida (travas de crédito, iron condor, venda coberta), a partir deste IV Rank se o IV Percentil também chegar ao seu limite.',
+	'setting.strategy.rich_iv_rank.unit': '%',
+	'setting.strategy.rich_iv_percentile.label': 'Caras a partir deste IV Percentil',
+	'setting.strategy.rich_iv_percentile.help':
+		'Com 50%, pelo menos metade dos pregões do último ano teve volatilidade menor que a de hoje.',
+	'setting.strategy.rich_iv_percentile.unit': '%',
 	'setting.api.market_data.label': 'Preços pelas chaves de API',
 	'setting.api.market_data.help':
 		'Ligado permite que chaves de API leiam preços, gráficos e opções. Desligado deixa os dados de mercado só no site; diário e ideias continuam pela API.',

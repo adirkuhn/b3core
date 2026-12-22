@@ -141,5 +141,5 @@ func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis,
 
 func keyOf(analysis appmarket.Analysis, structure strategy.Structure) strategy.Key {
 	return strategy.Key{Underlying: analysis.Ticker, Structure: structure, Regime: analysis.Chart.Regime,
-		Bracket: strategy.BracketOf(analysis.VolatilityRank), Season: strategy.SeasonOf(analysis.Calendar)}
+		Bracket: analysis.Bracket, Season: strategy.SeasonOf(analysis.Calendar)}
 }

@@ -1162,8 +1162,10 @@ export interface components {
             against?: components["schemas"]["Horizon"][];
         };
         VolatilityRank: {
-            /** @description 0 at the lowest and 1 at the highest volatility of the window */
+            /** @description IV Rank: 0 at the lowest and 1 at the highest volatility of the window */
             value: number;
+            /** @description IV Percentile, the share of the earlier sessions of the window whose volatility was lower */
+            percentile: number;
             sessions: number;
         };
         CalendarDay: {
@@ -1202,6 +1204,11 @@ export interface components {
             chart?: components["schemas"]["ChartAnalysis"];
             volatility?: number;
             volatility_rank?: components["schemas"]["VolatilityRank"];
+            /**
+             * @description Whether options are cheap (IV Rank and IV Percentile both below the settings, 25% and 30% by default), rich (both at least 50% by default) or fair. Ideas buy options only while cheap and sell them only while rich. Unknown without a volatility history
+             * @enum {string}
+             */
+            iv_reading: "cheap" | "fair" | "rich" | "unknown";
             calendar: components["schemas"]["CalendarDay"];
             /** @description The short (60 daily sessions, EMA 21), medium (250 sessions, SMA 50) and long (104 weeks, SMA of 40 weeks) horizons, in that order. A horizon without enough history since the last corporate action is left out. */
             horizons: components["schemas"]["HorizonAnalysis"][];
@@ -1379,10 +1386,10 @@ export interface components {
         /** @enum {string} */
         SuggestionStatus: "open" | "executed" | "ignored";
         /**
-         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa)
+         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise
          * @enum {string}
          */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "custom";
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -1587,6 +1594,11 @@ export interface components {
          *       "exit_by": "2027-01-21",
          *       "protection": 0.072
          *     }
+         * @example {
+         *       "exit_by": "2027-02-05",
+         *       "danger": 44,
+         *       "profit_at_target": 1.35
+         *     }
          */
         Plan: {
             /**
@@ -1607,6 +1619,10 @@ export interface components {
             trigger?: "bollinger_reentry";
             /** @description Rate trades only: how far the share may fall before a loss, as a share of its price */
             protection?: number;
+            /** @description Call backspreads only: the price at which the position loses most at the expiry, its long strike (the valley) */
+            danger?: number;
+            /** @description Positions without a limit to their profit only. What one unit earns at the expiry if the price reaches the target; negative for a loss */
+            profit_at_target?: number;
         };
         /**
          * @description The largest profit against the capital the position ties up, and against the CDI over the same sessions to the expiry. The capital is the net price paid or, when more, the most that can be lost, as the margin of a credit spread

@@ -4,7 +4,7 @@
 	import { formatMoney, formatPrice } from '#lib/i18n/format.ts';
 	import { payoffPoints, priceRange, profitAt } from './payoff.ts';
 
-	type Mark = { price: number; label: string; kind?: 'target' | 'stop' };
+	type Mark = { price: number; label: string; kind?: 'target' | 'stop' | 'danger' };
 	type Props = { legs: Schemas['Leg'][]; spot: number; marks?: Mark[]; height?: number };
 	let { legs, spot, marks = [], height = 260 }: Props = $props();
 
@@ -137,6 +137,12 @@
 		stroke-width: 2;
 		stroke-dasharray: 2 4;
 	}
+	/* Solid and thick: the valley is neither a target nor a stop. */
+	.mark.danger {
+		stroke: var(--fall);
+		stroke-width: 3;
+		stroke-dasharray: none;
+	}
 	.cross {
 		stroke: var(--line);
 	}
@@ -180,6 +186,9 @@
 	}
 	.swatch.stop {
 		border-top: 2px dotted var(--bad);
+	}
+	.swatch.danger {
+		border-top: 3px solid var(--fall);
 	}
 	.swatch.now {
 		border-top: 2px solid var(--accent);

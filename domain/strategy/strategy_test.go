@@ -79,10 +79,11 @@ var (
 )
 
 // situation has a chain with strikes from 30 to 50, priced at 30% volatility,
-// in three expiries: 17, 22 and 40 sessions away.
+// in three expiries: 17, 22 and 40 sessions away. The IV Rank and Percentile
+// are both rank: 0.1 is cheap, 0.4 fair and 0.9 rich.
 func situation(regime chart.Regime, rank float64) strategy.Situation {
 	s := strategy.Situation{Date: friday, Spot: 40, Volatility: 0.3, Selic: 0.1365, Calendar: calendar.ContextOf(friday), Rules: strategy.DefaultRules,
-		Rank:  &pricing.VolatilityRank{Value: rank, Sessions: 252},
+		Rank:  &pricing.VolatilityRank{Value: rank, Percentile: rank, Sessions: 252},
 		Chart: chart.Analysis{Regime: regime, Score: 0.75, Support: 39, Resistance: 43, Indicators: chart.Indicators{ATR: new(0.8)}}}
 	for _, e := range []time.Time{calendar.Date(2027, 1, 15), calendar.Date(2027, 1, 22), calendar.Date(2027, 2, 19)} {
 		years := float64(calendar.SessionsBetween(friday, e)) / 252
@@ -110,12 +111,16 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		rank   float64
 		want   []strategy.Structure
 	}{
+		// Options are bought only while cheap and sold only while rich.
+		// A target two usual days away is in the valley of a Boi, so there is none.
 		{chart.Uptrend, 0.1, []strategy.Structure{strategy.BullCallSpread, strategy.RateTrade}},
-		{chart.BullishReversal, 0.5, []strategy.Structure{strategy.BullCallSpread, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.BullishReversal, 0.4, []strategy.Structure{strategy.Collar, strategy.RateTrade}},
 		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall, strategy.RateTrade}},
 		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.Collar}},
+		{chart.Downtrend, 0.4, []strategy.Structure{strategy.Collar}},
 		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar}},
 		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.Range, 0.4, []strategy.Structure{strategy.RateTrade}},
 		{chart.Range, 0.1, []strategy.Structure{strategy.RateTrade}}, // the Copom meets after the expiry
 	} {
 		ideas := strategy.Suggest(situation(tt.regime, tt.rank))
@@ -123,17 +128,32 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 			t.Errorf("%s at %v: %v, want %v", tt.regime, tt.rank, structures(ideas), tt.want)
 		}
 		for _, idea := range ideas {
-			loss, limited := idea.Legs.MaxLoss()
+			loss, limited := idea.Legs.MaxLoss() // a Boi loses most at its long strike
 			if !limited || loss <= 0 || idea.ProbChart != 0.75 || idea.ProbTheoretical <= 0 || idea.ProbTheoretical >= 1 {
 				t.Errorf("%s: loss = %v, idea = %+v", idea.Structure, loss, idea)
 			}
 			want := calendar.Date(2027, 1, 22) // the one closest to 21 sessions
-			if idea.Structure == strategy.BullCallSpread || idea.Structure == strategy.BearPutSpread {
+			if idea.Structure == strategy.BullCallSpread || idea.Structure == strategy.BearPutSpread ||
+				idea.Structure == strategy.CallBackspread {
 				want = calendar.Date(2027, 2, 19) // the first at least 30 sessions away
 			}
 			if !idea.Expiry.Equal(want) {
 				t.Errorf("%s: expiry = %s, want %s", idea.Structure, idea.Expiry, want)
 			}
+		}
+	}
+}
+
+func TestUnknownVolatilityBuysAndSellsNoOptions(t *testing.T) {
+	for regime, want := range map[chart.Regime][]strategy.Structure{
+		chart.Uptrend:   {strategy.Collar, strategy.RateTrade},
+		chart.Downtrend: {strategy.Collar},
+		chart.Range:     {strategy.RateTrade},
+	} {
+		s := situation(regime, 0.1)
+		s.Rank = nil
+		if got := structures(strategy.Suggest(s)); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", regime, got, want)
 		}
 	}
 }
@@ -181,12 +201,16 @@ func TestSuggestNeedsUsableOptions(t *testing.T) {
 }
 
 func TestBracketAndSeason(t *testing.T) {
-	for rank, want := range map[float64]strategy.Bracket{0: "low", 0.34: "middle", 0.67: "high", 1: "high"} {
-		if got := strategy.BracketOf(&pricing.VolatilityRank{Value: rank}); got != want {
+	// Cheap needs both below 25% and 30%, rich both at 50% or more.
+	for rank, want := range map[[2]float64]strategy.Bracket{
+		{0.1, 0.1}: "low", {0.24, 0.29}: "low", {0.25, 0.1}: "middle", {0.1, 0.3}: "middle",
+		{0.5, 0.5}: "high", {1, 1}: "high", {0.6, 0.49}: "middle", {0.49, 0.9}: "middle",
+	} {
+		if got := strategy.BracketOf(&pricing.VolatilityRank{Value: rank[0], Percentile: rank[1]}, strategy.DefaultRules); got != want {
 			t.Errorf("%v: %s, want %s", rank, got, want)
 		}
 	}
-	if strategy.BracketOf(nil) != strategy.Unknown {
+	if strategy.BracketOf(nil, strategy.DefaultRules) != strategy.Unknown {
 		t.Error("no rank has no bracket")
 	}
 	for date, want := range map[[3]int]strategy.Season{{2026, 12, 18}: "year_end", {2027, 2, 5}: "carnival", {2027, 3, 12}: "copom_week",

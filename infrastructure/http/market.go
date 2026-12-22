@@ -15,6 +15,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
 const (
@@ -182,9 +183,14 @@ type decisionView struct {
 }
 
 type rankView struct {
-	Value    float64 `json:"value"`
-	Sessions int     `json:"sessions"`
+	Value      float64 `json:"value"`
+	Percentile float64 `json:"percentile"`
+	Sessions   int     `json:"sessions"`
 }
+
+// ivReadings name the brackets for people: options are cheap, fair or rich.
+var ivReadings = map[strategy.Bracket]string{strategy.Low: "cheap", strategy.Middle: "fair", strategy.High: "rich",
+	strategy.Unknown: "unknown"}
 
 type calendarView struct {
 	Date             string `json:"date"`
@@ -210,6 +216,7 @@ type analysisView struct {
 	Chart          *chartView     `json:"chart,omitempty"`
 	Volatility     *float64       `json:"volatility,omitempty"`
 	VolatilityRank *rankView      `json:"volatility_rank,omitempty"`
+	IVReading      string         `json:"iv_reading"`
 	Calendar       calendarView   `json:"calendar"`
 	Horizons       []horizonView  `json:"horizons"`
 	Agreement      *agreementView `json:"agreement,omitempty"`
@@ -420,6 +427,10 @@ func viewAnalysis(a appmarket.Analysis) analysisView {
 	}
 	if a.VolatilityRank != nil {
 		view.VolatilityRank = new(rankView(*a.VolatilityRank))
+	}
+	view.IVReading = ivReadings[a.Bracket]
+	if view.IVReading == "" {
+		view.IVReading = ivReadings[strategy.Unknown]
 	}
 	view.Horizons = mapped(a.Horizons, viewHorizon)
 	if g := a.Agreement; g != nil {

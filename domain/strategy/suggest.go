@@ -23,7 +23,8 @@ const (
 	deltaTolerance = 0.12
 )
 
-// Bracket groups values of the IV Rank.
+// Bracket tells whether options are cheap (Low), fair (Middle) or rich (High),
+// from the IV Rank and the IV Percentile.
 type Bracket string
 
 // The brackets.
@@ -34,17 +35,18 @@ const (
 	Unknown Bracket = "unknown"
 )
 
-// BracketOf returns Unknown without a rank.
-func BracketOf(rank *pricing.VolatilityRank) Bracket {
+// BracketOf returns Unknown without a rank. Both measures must agree, so that
+// one spike in the window does not make options look cheap.
+func BracketOf(rank *pricing.VolatilityRank, rules Rules) Bracket {
 	switch {
 	case rank == nil:
 		return Unknown
-	case rank.Value < 1.0/3:
+	case rank.Value < rules.CheapRank && rank.Percentile < rules.CheapPercentile:
 		return Low
-	case rank.Value < 2.0/3:
-		return Middle
-	default:
+	case rank.Value >= rules.RichRank && rank.Percentile >= rules.RichPercentile:
 		return High
+	default:
+		return Middle
 	}
 }
 
@@ -105,7 +107,7 @@ func Suggest(s Situation) []Idea {
 	var ideas []Idea
 	for _, structure := range structuresFor(s, usual.sessions, trigger) {
 		m, ok := usual, ok1
-		if isDebit(structure) {
+		if longer(structure) {
 			m, ok = debit, ok2
 		}
 		if !ok {
@@ -125,6 +127,15 @@ func Suggest(s Situation) []Idea {
 		if trigger != nil && structure == triggered(trigger.Direction) {
 			idea.Plan.Trigger = trigger.Name
 		}
+		if structure == CallBackspread {
+			// A Boi pays only past its upper break-even: one whose target is in
+			// the valley would lose where it means to win.
+			target := idea.Levels.TargetUpper
+			if target == nil || legs.ProfitAt(*target) <= 0 {
+				continue
+			}
+			idea.Plan.ProfitAtTarget = new(legs.ProfitAt(*target))
+		}
 		if r, ok := ReturnsOf(legs, m.sessions, s.Selic); ok {
 			idea.Returns = &r
 		}
@@ -133,8 +144,10 @@ func Suggest(s Situation) []Idea {
 	return ideas
 }
 
-func isDebit(structure Structure) bool {
-	return structure == BullCallSpread || structure == BearPutSpread
+// longer tells the structures that buy options and need time: they take an
+// expiry at least DebitMinSessions away.
+func longer(structure Structure) bool {
+	return structure == BullCallSpread || structure == BearPutSpread || structure == CallBackspread
 }
 
 // setupOf returns the setup that completed in the session, if any.
@@ -155,32 +168,40 @@ func triggered(d chart.Direction) Structure {
 
 func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup) []Structure {
 	out := regimeStructures(s, sessionsToExpiry)
-	if trigger != nil && !slices.Contains(out, triggered(trigger.Direction)) {
+	// A setup buys a spread, which only pays while options are cheap.
+	if trigger != nil && BracketOf(s.Rank, s.Rules) == Low && !slices.Contains(out, triggered(trigger.Direction)) {
 		out = append([]Structure{triggered(trigger.Direction)}, out...)
 	}
 	return out
 }
 
+// regimeStructures buys options only while they are cheap and sells them only
+// while they are rich. Otherwise, and without a known volatility, it keeps to
+// the collar and the rate trade.
 func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
-	bracket := BracketOf(s.Rank)
+	bracket := BracketOf(s.Rank, s.Rules)
 	switch s.Chart.Regime {
 	case chart.Uptrend, chart.BullishReversal:
 		switch bracket {
 		case Low:
-			return []Structure{BullCallSpread, RateTrade}
+			return []Structure{BullCallSpread, CallBackspread, RateTrade}
 		case High:
 			return []Structure{BullPutSpread, CoveredCall, RateTrade}
 		default:
-			return []Structure{BullCallSpread, CoveredCall, RateTrade}
+			return []Structure{Collar, RateTrade}
 		}
 	case chart.Downtrend, chart.BearishReversal:
-		if bracket == High {
+		switch bracket {
+		case Low:
+			return []Structure{BearPutSpread, Collar}
+		case High:
 			return []Structure{BearCallSpread, Collar}
+		default:
+			return []Structure{Collar}
 		}
-		return []Structure{BearPutSpread, Collar}
 	default:
 		switch {
-		case bracket == Middle || bracket == High:
+		case bracket == High:
 			return []Structure{IronCondor, CoveredCall, RateTrade}
 		case bracket == Low && s.Calendar.CopomKnown && s.Calendar.SessionsToCopom < sessionsToExpiry:
 			return []Structure{LongStraddle, RateTrade}
@@ -283,12 +304,34 @@ func (m menu) build(structure Structure, rules Rules) (Position, bool) {
 		put, ok1 := m.find(Buy, pricing.Put, 0.30, 0, m.spot)
 		call, ok2 := m.find(Sell, pricing.Call, 0.30, m.spot, highest)
 		return Position{m.stock, put, call}, ok1 && ok2
+	case CallBackspread:
+		return m.backspread()
 	case LongStraddle:
 		call, ok1 := m.find(Buy, pricing.Call, 0.50, 0, highest)
 		put, ok2 := m.find(Buy, pricing.Put, 0.50, math.Nextafter(call.Strike, 0), math.Nextafter(call.Strike, highest))
 		return Position{call, put}, ok1 && ok2
 	}
 	return nil, false
+}
+
+// Deltas of the call backspread: the call sold is near the money, the two
+// bought are as far out as a usual credit spread sells.
+const (
+	backspreadSold   = 0.55
+	backspreadBought = 0.27
+)
+
+// backspread sells a call near the money and buys two above it. Its cost is
+// whatever the chain gives, a credit or a debit, and is shown as such.
+func (m menu) backspread() (Position, bool) {
+	sold, ok := m.find(Sell, pricing.Call, backspreadSold, 0, math.Inf(1))
+	if !ok {
+		return nil, false
+	}
+	bought, ok := m.find(Buy, pricing.Call, backspreadBought, sold.Strike, math.Inf(1))
+	bought.Quantity = 2
+	// A higher call that costs as much tells last trades at different times.
+	return Position{sold, bought}, ok && bought.Price < sold.Price
 }
 
 // debit buys an option and sells one further from the money, for at most the
@@ -374,7 +417,7 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 		risk, noise = 2**s.Chart.Indicators.ATR, *s.Chart.Indicators.ATR
 	}
 	switch structure {
-	case BullCallSpread, BullPutSpread, CoveredCall:
+	case BullCallSpread, BullPutSpread, CoveredCall, CallBackspread:
 		if d := s.Spot - s.Chart.Support; d > 0 {
 			risk = math.Min(risk, math.Max(d, noise))
 		}
