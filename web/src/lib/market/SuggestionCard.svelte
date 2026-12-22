@@ -92,6 +92,7 @@
 			<h3>
 				{#if named}<a href="/assets/{suggestion.underlying}">{suggestion.underlying}</a>{/if}
 				{structureName(suggestion.structure)}
+				<Info label={structureName(suggestion.structure)}>{t(`structure.${suggestion.structure}.help`)}</Info>
 			</h3>
 			<p class="when">
 				{#if named}{t('ideas.after', { day: formatDay(suggestion.date) })},{/if}

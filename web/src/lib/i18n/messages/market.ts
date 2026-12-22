@@ -494,6 +494,60 @@ const en = {
 	'idea.expires': 'expires {day}',
 	'structure.rate_trade': 'Rate trade',
 	'structure.call_backspread': 'Boi (call backspread)',
+	'structure.sigo': 'SIGO',
+	'structure.broken_wing_put': 'Broken wing with puts',
+	'structure.equity_butterfly': 'Equity butterfly',
+	'structure.covered_strangle': 'Covered strangle',
+	'structure.covered_straddle': 'Covered straddle',
+	'structure.slide': 'Slide',
+	'structure.monster_slide': 'Monster Slide',
+	'structure.leveraged_fence': 'Leveraged fence',
+	'structure.hexabox': 'Hexabox',
+	'structure.booster_vertical': 'Vertical booster',
+	'structure.booster_reverse': 'Reverse booster',
+	'structure.bull_call_spread.help':
+		'Buy a call and sell one higher. Gains on a rise up to the higher strike and loses at most what it cost. Suggested in an uptrend while options are cheap.',
+	'structure.bull_put_spread.help':
+		'Sell a put and buy one lower. Receives a credit that is kept if the price stays above the put sold. Suggested in an uptrend while options are rich.',
+	'structure.bear_put_spread.help':
+		'Buy a put and sell one lower. Gains on a fall down to the lower strike and loses at most what it cost. Suggested in a downtrend while options are cheap.',
+	'structure.bear_call_spread.help':
+		'Sell a call and buy one higher. Receives a credit that is kept if the price stays below the call sold. Suggested in a downtrend while options are rich.',
+	'structure.iron_condor.help':
+		'A bull put spread below and a bear call spread above. Gains while the price stays between them. Suggested in a range while options are rich.',
+	'structure.covered_call.help':
+		'Hold the share and sell a call above it. The premium lowers the price paid; the share is delivered if it rises past the strike.',
+	'structure.collar.help':
+		'Hold the share, buy a put below as protection and sell a call above to pay for it. The result stays between the two strikes.',
+	'structure.long_straddle.help':
+		'Buy a call and a put at the same strike. Gains on a big move either way, as around a Copom meeting, while options are cheap.',
+	'structure.rate_trade.help':
+		'Buy the share and sell a call in the money. If the share stays above the strike, the trade earns a fixed rate to the expiry, like a fixed income.',
+	'structure.call_backspread.help':
+		'Sell one call near the money and buy two above. Gains without limit on a strong rise, keeps the credit on a fall, and loses most in the valley at the strike bought.',
+	'structure.custom.help': 'A strategy you built yourself.',
+	'structure.sigo.help':
+		'Sell a put near the money and spend its premium on bull call spreads above it. Costs nothing, earns more than the put alone on a rise, and buys the share at the strike on a fall.',
+	'structure.broken_wing_put.help':
+		'Buy a put, sell two lower and buy one lower still, closer than the first. Gains most on a moderate fall and loses at most what it cost, even on a crash.',
+	'structure.equity_butterfly.help':
+		'Hold the share, sell two calls above it and buy one higher. Earns more than a covered call while the price goes sideways; the credit covers the distance between the calls on a rally.',
+	'structure.covered_strangle.help':
+		'Hold the share, sell a call above and a put below. Earns two premiums while the price stays between them, but a fall means buying more shares at the put strike.',
+	'structure.covered_straddle.help':
+		'Hold the share and sell a call and a put at the money. The largest premium for a sideways market, and the largest risk of buying more shares on a fall.',
+	'structure.slide.help':
+		'Buy a put in the money, sell one nearby and another at the support, for a credit. Earns more than a put sale if the price slides toward the support; below it you may buy the share.',
+	'structure.monster_slide.help':
+		'Sell one call near the money, buy ten bull call spreads above it and a far call as protection, for a credit. Gains a lot on a strong rise and loses most in the valley before the spreads.',
+	'structure.leveraged_fence.help':
+		'Sell a call in the money, buy ten bear put spreads below it and a far call as protection, for a credit. Gains a lot on a fall; a rally loses up to the far call.',
+	'structure.hexabox.help':
+		'A slide of puts below the price and one of calls above, with a far call as protection. Gains while the price stays in the range between the two, from time and high volatility.',
+	'structure.booster_vertical.help':
+		'Hold the share, buy a call in the money and sell two near the money. Earns more than a covered call on a rise, for almost nothing; below the call bought it is like holding the share.',
+	'structure.booster_reverse.help':
+		'Buy a put above the money and sell two at the money, for nothing or a credit. Gains most at the strike sold; below it you buy the share at a lower effective price.',
 	'chart.key.setups': 'Bollinger re-entries',
 	'setup.mark.bollinger_reentry': 'Bollinger',
 	'setup.bollinger_reentry': 'Closed outside, closed back inside',
@@ -1076,6 +1130,60 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.expires': 'vence em {day}',
 	'structure.rate_trade': 'Operação de taxa',
 	'structure.call_backspread': 'Boi (call backspread)',
+	'structure.sigo': 'SIGO',
+	'structure.broken_wing_put': 'Broken wing com puts',
+	'structure.equity_butterfly': 'Equity butterfly',
+	'structure.covered_strangle': 'Strangle coberto',
+	'structure.covered_straddle': 'Straddle coberto',
+	'structure.slide': 'Slide',
+	'structure.monster_slide': 'Monster Slide',
+	'structure.leveraged_fence': 'Fence alavancada',
+	'structure.hexabox': 'Hexabox',
+	'structure.booster_vertical': 'Booster vertical',
+	'structure.booster_reverse': 'Booster reverso',
+	'structure.bull_call_spread.help':
+		'Compra uma call e vende outra acima. Ganha na alta até o strike de cima e perde no máximo o que custou. Sugerida em tendência de alta com opções baratas.',
+	'structure.bull_put_spread.help':
+		'Vende uma put e compra outra abaixo. Recebe um crédito que fica se o preço ficar acima da put vendida. Sugerida em tendência de alta com opções caras.',
+	'structure.bear_put_spread.help':
+		'Compra uma put e vende outra abaixo. Ganha na queda até o strike de baixo e perde no máximo o que custou. Sugerida em tendência de baixa com opções baratas.',
+	'structure.bear_call_spread.help':
+		'Vende uma call e compra outra acima. Recebe um crédito que fica se o preço ficar abaixo da call vendida. Sugerida em tendência de baixa com opções caras.',
+	'structure.iron_condor.help':
+		'Uma trava de alta com puts abaixo e uma de baixa com calls acima. Ganha enquanto o preço ficar entre elas. Sugerido em mercado lateral com opções caras.',
+	'structure.covered_call.help':
+		'Tem a ação e vende uma call acima. O prêmio baixa o preço pago; a ação é entregue se subir além do strike.',
+	'structure.collar.help':
+		'Tem a ação, compra uma put abaixo como proteção e vende uma call acima para pagá-la. O resultado fica entre os dois strikes.',
+	'structure.long_straddle.help':
+		'Compra uma call e uma put no mesmo strike. Ganha num movimento grande para qualquer lado, como perto do Copom, com opções baratas.',
+	'structure.rate_trade.help':
+		'Compra a ação e vende uma call dentro do dinheiro. Se a ação ficar acima do strike, a operação rende uma taxa fixa até o vencimento, como renda fixa.',
+	'structure.call_backspread.help':
+		'Vende uma call perto do dinheiro e compra duas acima. Ganha sem limite numa alta forte, fica com o crédito na queda e perde mais no vale, no strike comprado.',
+	'structure.custom.help': 'Uma estratégia montada por você.',
+	'structure.sigo.help':
+		'Vende uma put perto do dinheiro e usa o prêmio em travas de alta com calls acima dela. Não custa nada, ganha mais que a put sozinha na alta e compra a ação no strike na queda.',
+	'structure.broken_wing_put.help':
+		'Compra uma put, vende duas abaixo e compra uma ainda mais abaixo, mais perto que a primeira. Ganha mais numa queda moderada e perde no máximo o que custou, mesmo num tombo.',
+	'structure.equity_butterfly.help':
+		'Tem a ação, vende duas calls acima e compra uma mais alta. Ganha mais que a venda coberta com o preço de lado; o crédito cobre a distância entre as calls numa alta.',
+	'structure.covered_strangle.help':
+		'Tem a ação, vende uma call acima e uma put abaixo. Recebe dois prêmios enquanto o preço ficar entre elas, mas na queda compra mais ações no strike da put.',
+	'structure.covered_straddle.help':
+		'Tem a ação e vende uma call e uma put no dinheiro. O maior prêmio para mercado lateral e o maior risco de comprar mais ações na queda.',
+	'structure.slide.help':
+		'Compra uma put dentro do dinheiro, vende uma próxima e outra no suporte, com crédito. Ganha mais que a venda de put se o preço escorregar até o suporte; abaixo dele pode comprar a ação.',
+	'structure.monster_slide.help':
+		'Vende uma call perto do dinheiro, compra dez travas de alta acima dela e uma call distante como proteção, com crédito. Ganha muito numa alta forte e perde mais no vale antes das travas.',
+	'structure.leveraged_fence.help':
+		'Vende uma call dentro do dinheiro, compra dez travas de baixa com puts abaixo e uma call distante como proteção, com crédito. Ganha muito na queda; uma alta perde até a call distante.',
+	'structure.hexabox.help':
+		'Um slide de puts abaixo do preço e um de calls acima, com uma call distante como proteção. Ganha enquanto o preço ficar na faixa entre os dois, com o tempo e a volatilidade alta.',
+	'structure.booster_vertical.help':
+		'Tem a ação, compra uma call dentro do dinheiro e vende duas perto do dinheiro. Ganha mais que a venda coberta na alta, quase sem custo; abaixo da call comprada é como ter a ação.',
+	'structure.booster_reverse.help':
+		'Compra uma put acima do dinheiro e vende duas no dinheiro, sem custo ou com crédito. Ganha mais no strike vendido; abaixo dele compra a ação a um preço efetivo menor.',
 	'chart.key.setups': 'Reentradas nas Bandas de Bollinger',
 	'setup.mark.bollinger_reentry': 'Bollinger',
 	'setup.bollinger_reentry': 'Fechou fora, fechou dentro',

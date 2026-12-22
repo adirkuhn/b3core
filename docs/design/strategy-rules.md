@@ -1,6 +1,6 @@
 # Strategy rules, setups and returns
 
-The ideas collected from options courses. The first batch: rules for debit spreads, the Bollinger re-entry setup, the rate trade, and the returns of every idea against its capital and the CDI. The second batch: IV Rank and IV Percentile decide whether options are bought or sold, and the Boi (call backspread).
+The ideas collected from options courses. The first batch: rules for debit spreads, the Bollinger re-entry setup, the rate trade, and the returns of every idea against its capital and the CDI. The second batch: IV Rank and IV Percentile decide whether options are bought or sold, and the Boi (call backspread). The third batch: eleven more structures that use one expiry.
 
 ## Debit spreads
 
@@ -58,8 +58,34 @@ The card also takes a risk per trade in reais, which is not stored, and shows ho
 - **Legs:** sell one call near the money (delta about 0.55) and buy two above it (delta about 0.27). Its cost is whatever the chain gives, a credit or a debit, and the card says which. A higher call priced as much as the lower one tells trades at different times, and no Boi is made from it.
 - **Plan:** unwind 10 sessions before the expiry. `danger` is the strike of the calls bought, where the position loses most at the expiry (the valley); the payoff marks it. The profit has no limit, so there are no `returns`; `profit_at_target` says what one unit earns at the expiry at the target.
 
+## More structures (batch 3)
+
+All use one expiry and the rule of batch 2: those that buy options are suggested only while options are cheap, those that sell them only while they are rich. A gap is at least 1% of the price between two strikes of a structure. Each is unwound 5 sessions before the expiry, so that no leg is exercised alone.
+
+| Structure | Legs | Money rule | When |
+|---|---|---|---|
+| SIGO | sell a put near the money; buy n calls above it (delta 0.40), sell n calls a gap higher | n is what the put premium pays for, at most 10: zero cost or a credit | uptrend, rich |
+| Broken wing with puts | buy a put (delta about 0.5), sell two 4% lower, buy one lower by at least half of that and less than all of it | a debit within `strategy.max_debit_share` of the upper width; the loss is at most the cost, also on a crash | downtrend, cheap, debit expiry |
+| Equity butterfly | hold the share, sell two calls above it (delta 0.40), buy one a gap higher | the credit exceeds the distance between the calls, so a rally costs nothing beyond the shares | range, rich |
+| Covered strangle | hold the share, sell a call (delta 0.30) above and a put (delta 0.30) below | none | uptrend, rich |
+| Covered straddle | hold the share, sell a call and a put at the money | none | range, rich |
+| Slide | buy the first put in the money, sell the next a gap lower, sell a third at or below the support | a credit | uptrend, rich |
+| Monster Slide | sell a call (delta 0.45), buy 10 calls within 5% above it, sell 10 a gap higher, buy a far call (delta 0.03) | a credit; the nearest spreads that give it. Its target must be past the valley, like the Boi's; the valley is the plan's `danger` | uptrend, cheap |
+| Leveraged fence | sell a call in the money (delta 0.60), buy 10 puts within 5% below it, sell 10 a gap lower, buy a far call | a credit; its target must earn | downtrend, cheap |
+| Hexabox | a put slide below and a call slide above (buy the call just in the money, sell one a gap higher, sell one at or above the resistance), and a far call | none: each side gains where the other loses | range, rich |
+| Vertical booster | hold the share, buy the lowest call in the money and sell two near the money (delta 0.45) | the options cost at most `strategy.max_debit_share` of the distance between their strikes | uptrend, rich |
+| Reverse booster | sell two puts at the money, buy the highest put above them that the two pay for | zero cost or a credit | uptrend, rich |
+
+Differences from the videos, so that no suggestion can lose without limit:
+
+- The Hexabox's call slide sells a call above another without cover, so a far call is bought against a rally.
+- The leveraged fence's video shows no cover for its call sold; it gets the same far call as the Monster Slide.
+
+The structures with two expiries (diagonal, horizontal and diagonal reverse boosters, temporal slide) need a pricing of the long leg at the first expiry and come in a later batch.
+
 ## Contract and storage
 
+- Batch 3: `Structure` gains the eleven names above. Each has a name and an explanation on the card, in both languages.
 - Batch 2: `VolatilityRank` gains `percentile`, `Analysis` gains `iv_reading`, `Structure` gains `call_backspread`, `Plan` gains `danger` and `profit_at_target` (stored in the plan JSON column, so no migration). Four settings in the strategy group set the thresholds.
 
 - `Structure` gains `rate_trade`. `Suggestion` gains optional `plan` and `returns`. `StrategyEvaluation` gains `returns`. `ChartAnalysis` gains `setups`.

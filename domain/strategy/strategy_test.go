@@ -115,11 +115,13 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		// A target two usual days away is in the valley of a Boi, so there is none.
 		{chart.Uptrend, 0.1, []strategy.Structure{strategy.BullCallSpread, strategy.RateTrade}},
 		{chart.BullishReversal, 0.4, []strategy.Structure{strategy.Collar, strategy.RateTrade}},
-		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall, strategy.RateTrade}},
-		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.Collar}},
+		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall, strategy.Sigo, strategy.Slide,
+			strategy.CoveredStrangle, strategy.BoosterVertical, strategy.BoosterReverse, strategy.RateTrade}},
+		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.BrokenWingPut, strategy.LeveragedFence, strategy.Collar}},
 		{chart.Downtrend, 0.4, []strategy.Structure{strategy.Collar}},
 		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar}},
-		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.EquityButterfly,
+			strategy.CoveredStraddle, strategy.Hexabox, strategy.RateTrade}},
 		{chart.Range, 0.4, []strategy.Structure{strategy.RateTrade}},
 		{chart.Range, 0.1, []strategy.Structure{strategy.RateTrade}}, // the Copom meets after the expiry
 	} {
@@ -134,7 +136,7 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 			}
 			want := calendar.Date(2027, 1, 22) // the one closest to 21 sessions
 			if idea.Structure == strategy.BullCallSpread || idea.Structure == strategy.BearPutSpread ||
-				idea.Structure == strategy.CallBackspread {
+				idea.Structure == strategy.CallBackspread || idea.Structure == strategy.BrokenWingPut {
 				want = calendar.Date(2027, 2, 19) // the first at least 30 sessions away
 			}
 			if !idea.Expiry.Equal(want) {
