@@ -62,7 +62,8 @@
 		strikes = [],
 		expiry,
 		idea,
-		quote
+		quote,
+		gamma
 	}: {
 		ticker: string;
 		daily: Schemas['Bar'][];
@@ -72,6 +73,8 @@
 		idea?: Schemas['Levels'] | undefined;
 		/** The delayed quote, only while it is newer than the last close. */
 		quote?: Schemas['DelayedQuote'] | undefined;
+		/** Walls and flip of the open options, drawn while no idea is chosen. */
+		gamma?: Schemas['GammaLevels'] | undefined;
 	} = $props();
 
 	type Overlay = 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200' | 'bollinger';
@@ -418,6 +421,24 @@
 				title: ''
 			});
 			drawn.push({ y: 0, text: t('chart.trigger'), value: decision.trigger, color: c });
+		}
+		if (gamma && !idea && !isIntraday(interval)) {
+			const wall = (price: number | undefined, text: string, name: string, style: LineStyle) => {
+				if (price === undefined) return;
+				const c = color(name);
+				candles.createPriceLine({
+					price,
+					color: c,
+					lineWidth: 1,
+					lineStyle: style,
+					axisLabelVisible: narrow,
+					title: ''
+				});
+				drawn.push({ y: 0, text, value: price, color: c });
+			};
+			wall(gamma.call_wall, t('chart.call_wall'), '--fall', LineStyle.LargeDashed);
+			wall(gamma.put_wall, t('chart.put_wall'), '--rise', LineStyle.LargeDashed);
+			wall(gamma.flip, t('chart.flip'), '--muted', LineStyle.SparseDotted);
 		}
 		if (idea) {
 			const add = (price: number | undefined, text: string, name: string, style: LineStyle) => {
@@ -788,6 +809,9 @@
 			<span style:--c="var(--accent)">{t('chart.key.figure', { name: figureName(figure.kind) })}</span>
 		{/if}
 		{#if idea}<span style:--c="var(--accent)">{t('chart.key.idea')}</span>{/if}
+		{#if gamma && !idea && !isIntraday(interval)}
+			<span style:--c="var(--fall)" style:--s="dashed">{t('chart.key.gamma')}</span>
+		{/if}
 		{#if isIntraday(interval)}
 			{#if bars?.some((b) => b.provisional)}<span class="plain">{t('today.key')}</span>{/if}
 			<span class="plain">{t('chart.daily_basis')}</span>

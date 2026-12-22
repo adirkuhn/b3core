@@ -72,6 +72,13 @@ func (f *fakeMarket) Option(_ context.Context, _ string, expiry time.Time) (mark
 	return sampleOption(), f.err
 }
 
+type fakeGamma struct{ *fakeMarket }
+
+func (f fakeGamma) Execute(context.Context, string) (appmarket.GammaReading, error) {
+	return appmarket.GammaReading{Ticker: "ABCD3", Date: friday, Spot: 11,
+		Gamma: &market.Gamma{CallWall: 12, PutWall: 10, Flip: new(10.6), MaxPain: 11, MaxPainExpiry: january, Net: -300, Containment: false}}, f.err
+}
+
 type fakeAnalyse struct{ *fakeMarket }
 
 var zone = chart.Zone{Low: 9, High: 9.1, Strength: 2, Touches: []time.Time{friday, january}}
@@ -141,7 +148,7 @@ func TestMarketResponsesMatchTheContract(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	for _, path := range []string{"/assets", "/assets?sort=turnover", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/bars?interval=month", "/assets/ABCD3/bars?interval=5m", "/assets/ABCD3/analysis", "/assets/ABCD3/options",
+	for _, path := range []string{"/assets", "/assets?sort=turnover", "/assets/ABCD3", "/assets/ABCD3/bars", "/assets/ABCD3/bars?interval=month", "/assets/ABCD3/bars?interval=5m", "/assets/ABCD3/analysis", "/assets/ABCD3/gamma", "/assets/ABCD3/options",
 		"/options/ABCDA110?expiry=2027-01-15", "/calendar/2026-12-18"} {
 		for name, tt := range map[string]struct {
 			err    error

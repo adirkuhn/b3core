@@ -191,6 +191,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/gamma": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Call wall, put wall, gamma flip and max pain from the open options of the last session
+         * @description Walls count open contracts of every expiry, each on its own side of the spot. The flip and the net use the
+         *     exposure of each option, open interest × gamma × spot² × 1%, positive for calls and negative for puts, following
+         *     the usual convention that dealers sold the puts and bought the calls. Options without open interest or implied
+         *     volatility are left out.
+         */
+        get: operations["readGamma"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assets/{ticker}/options": {
         parameters: {
             query?: never;
@@ -1479,6 +1502,50 @@ export interface components {
         /**
          * @description For information only. It is not investment advice
          * @example {
+         *       "underlying": "BOVA11",
+         *       "date": "2026-12-18",
+         *       "spot": 161.4,
+         *       "levels": {
+         *         "call_wall": 166,
+         *         "put_wall": 159,
+         *         "flip": 162.1,
+         *         "max_pain": 160,
+         *         "max_pain_expiry": "2027-01-15",
+         *         "net": -1250000,
+         *         "containment": false
+         *       }
+         *     }
+         */
+        GammaReading: {
+            underlying: components["schemas"]["Ticker"];
+            /**
+             * Format: date
+             * @description The session of the open interest
+             */
+            date: string;
+            spot: number;
+            /** @description Absent without open interest */
+            levels?: components["schemas"]["GammaLevels"];
+        };
+        GammaLevels: {
+            /** @description Strike at or above the spot with the most open calls */
+            call_wall: number;
+            /** @description Strike at or below the spot with the most open puts */
+            put_wall: number;
+            /** @description Price where the net exposure changes sign. Absent when it keeps one sign within 20% of the spot */
+            flip?: number;
+            /** @description Strike at which the holders of the nearest expiry receive least */
+            max_pain: number;
+            /** Format: date */
+            max_pain_expiry: string;
+            /** @description Net exposure at the spot */
+            net: number;
+            /** @description True when net is positive */
+            containment: boolean;
+        };
+        /**
+         * @description For information only. It is not investment advice
+         * @example {
          *       "underlying": "PETR4",
          *       "units": 100,
          *       "legs": [
@@ -2391,6 +2458,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Analysis"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    readGamma: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The levels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GammaReading"];
                 };
             };
             400: components["responses"]["Problem"];

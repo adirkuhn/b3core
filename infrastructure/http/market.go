@@ -586,6 +586,41 @@ func (d API) analyseAsset(c *gin.Context) {
 	c.JSON(http.StatusOK, viewAnalysis(found))
 }
 
+type gammaLevelsView struct {
+	CallWall      float64  `json:"call_wall"`
+	PutWall       float64  `json:"put_wall"`
+	Flip          *float64 `json:"flip,omitempty"`
+	MaxPain       float64  `json:"max_pain"`
+	MaxPainExpiry string   `json:"max_pain_expiry"`
+	Net           float64  `json:"net"`
+	Containment   bool     `json:"containment"`
+}
+
+type gammaView struct {
+	Underlying string           `json:"underlying"`
+	Date       string           `json:"date"`
+	Spot       float64          `json:"spot"`
+	Levels     *gammaLevelsView `json:"levels,omitempty"`
+}
+
+func (d API) readGamma(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	r, err := d.ReadGamma.Execute(c.Request.Context(), ticker)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := gammaView{Underlying: r.Ticker, Date: formatDate(r.Date), Spot: r.Spot}
+	if g := r.Gamma; g != nil {
+		view.Levels = &gammaLevelsView{CallWall: g.CallWall, PutWall: g.PutWall, Flip: g.Flip, MaxPain: g.MaxPain,
+			MaxPainExpiry: formatDate(g.MaxPainExpiry), Net: g.Net, Containment: g.Containment}
+	}
+	c.JSON(http.StatusOK, view)
+}
+
 func (d API) getOptionChain(c *gin.Context) {
 	ticker, ok := pathTicker(c)
 	if !ok {

@@ -494,6 +494,36 @@ const en = {
 	'idea.expires': 'expires {day}',
 	'structure.rate_trade': 'Rate trade',
 	'structure.call_backspread': 'Boi (call backspread)',
+	'gamma.title': 'Open options',
+	'gamma.what':
+		'Where the open options of this asset may hold or push its price. Dealers who sold options hedge with shares: around the walls they tend to sell rallies and buy falls. Counted from the open contracts of the last session, of every expiry.',
+	'gamma.containment': 'Positive gamma: dealers tend to sell rallies and buy falls, which holds the price.',
+	'gamma.acceleration': 'Negative gamma: dealers tend to trade with the move, which pushes it further.',
+	'gamma.place.between': 'The price is between the put wall and the call wall.',
+	'gamma.place.above_call': 'The price is above the call wall: the ceiling has been broken.',
+	'gamma.place.below_put': 'The price is below the put wall: the floor has been broken.',
+	'gamma.level': 'Level',
+	'gamma.price': 'Price',
+	'gamma.distance': 'From the price',
+	'gamma.call_wall': 'Call wall',
+	'gamma.call_wall.help':
+		'The strike at or above the price with the most open calls. A ceiling the price often respects on a first test.',
+	'gamma.put_wall': 'Put wall',
+	'gamma.put_wall.help':
+		'The strike at or below the price with the most open puts. A floor the price often respects on a first test.',
+	'gamma.flip': 'Gamma flip',
+	'gamma.flip.help':
+		'Above this price the gamma of dealers is positive and holds moves; below it, negative and pushes them.',
+	'gamma.max_pain': 'Max pain',
+	'gamma.max_pain.help':
+		'The strike at which the holders of the nearest expiry would receive least. Prices are sometimes drawn to it near the expiry.',
+	'gamma.basis':
+		'Open contracts of {day}. Max pain of the expiry of {expiry}. Net exposure: {net} reais per 1% move.',
+	'gamma.none': 'No open contracts with a known volatility in the last session, so there are no levels.',
+	'chart.call_wall': 'Call wall',
+	'chart.put_wall': 'Put wall',
+	'chart.flip': 'Gamma flip',
+	'chart.key.gamma': 'Walls of open options and gamma flip',
 	'history.title': 'Price of this strategy in the past',
 	'history.explain':
 		'Like a symbol of its own: what one unit cost each session, from the closes of its legs. Negative when it paid. A leg that did not trade keeps its last close.',
@@ -1141,6 +1171,37 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.expires': 'vence em {day}',
 	'structure.rate_trade': 'Operação de taxa',
 	'structure.call_backspread': 'Boi (call backspread)',
+	'gamma.title': 'Opções em aberto',
+	'gamma.what':
+		'Onde as opções em aberto deste ativo podem segurar ou empurrar o preço. Quem vendeu opções se protege com ações: perto das paredes tende a vender nas altas e comprar nas quedas. Contado pelos contratos em aberto do último pregão, de todos os vencimentos.',
+	'gamma.containment':
+		'Gama positivo: os formadores tendem a vender nas altas e comprar nas quedas, o que segura o preço.',
+	'gamma.acceleration': 'Gama negativo: os formadores tendem a operar a favor do movimento, o que o acelera.',
+	'gamma.place.between': 'O preço está entre a put wall e a call wall.',
+	'gamma.place.above_call': 'O preço está acima da call wall: o teto foi rompido.',
+	'gamma.place.below_put': 'O preço está abaixo da put wall: o piso foi rompido.',
+	'gamma.level': 'Nível',
+	'gamma.price': 'Preço',
+	'gamma.distance': 'Do preço',
+	'gamma.call_wall': 'Call wall',
+	'gamma.call_wall.help':
+		'O strike no preço ou acima com mais calls em aberto. Um teto que o preço costuma respeitar no primeiro teste.',
+	'gamma.put_wall': 'Put wall',
+	'gamma.put_wall.help':
+		'O strike no preço ou abaixo com mais puts em aberto. Um piso que o preço costuma respeitar no primeiro teste.',
+	'gamma.flip': 'Gamma flip',
+	'gamma.flip.help':
+		'Acima deste preço o gama dos formadores é positivo e segura os movimentos; abaixo, negativo e os empurra.',
+	'gamma.max_pain': 'Max pain',
+	'gamma.max_pain.help':
+		'O strike em que os titulares do vencimento mais próximo receberiam menos. Perto do vencimento o preço às vezes é atraído para ele.',
+	'gamma.basis':
+		'Contratos em aberto de {day}. Max pain do vencimento de {expiry}. Exposição líquida: {net} reais por movimento de 1%.',
+	'gamma.none': 'Sem contratos em aberto com volatilidade conhecida no último pregão, então não há níveis.',
+	'chart.call_wall': 'Call wall',
+	'chart.put_wall': 'Put wall',
+	'chart.flip': 'Gamma flip',
+	'chart.key.gamma': 'Paredes de opções e gamma flip',
 	'history.title': 'Preço desta estratégia no passado',
 	'history.explain':
 		'Como um ativo próprio: quanto uma unidade custou em cada pregão, pelos fechamentos das pernas. Negativo quando pagou. Uma perna sem negócio fica com o último fechamento.',

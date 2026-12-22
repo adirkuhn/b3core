@@ -103,7 +103,7 @@ func Suggest(s Situation) []Idea {
 	if !ok1 && !ok2 {
 		return nil
 	}
-	trigger := setupOf(s)
+	trigger := located(s, setupOf(s))
 	var ideas []Idea
 	for _, structure := range structuresFor(s, usual.sessions, trigger) {
 		m, ok := usual, ok1
@@ -166,6 +166,32 @@ func leveraged(structure Structure) bool {
 func setupOf(s Situation) *chart.Setup {
 	if n := len(s.Chart.Setups); n > 0 && s.Chart.Setups[n-1].Date.Equal(s.Date) {
 		return &s.Chart.Setups[n-1]
+	}
+	return nil
+}
+
+// located keeps a setup only where it means something: within an ATR of a
+// level it can turn at. Below the price that is the support or the put
+// wall, above it the resistance or the call wall.
+func located(s Situation, setup *chart.Setup) *chart.Setup {
+	if setup == nil || s.Chart.Indicators.ATR == nil {
+		return nil
+	}
+	levels := []float64{s.Chart.Support}
+	if setup.Direction == chart.Bearish {
+		levels = []float64{s.Chart.Resistance}
+	}
+	if g, ok := market.GammaOf(s.Spot, s.Date, s.Selic, s.Options); ok {
+		if setup.Direction == chart.Bearish {
+			levels = append(levels, g.CallWall)
+		} else {
+			levels = append(levels, g.PutWall)
+		}
+	}
+	for _, level := range levels {
+		if math.Abs(s.Spot-level) <= *s.Chart.Indicators.ATR {
+			return setup
+		}
 	}
 	return nil
 }

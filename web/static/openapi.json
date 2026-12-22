@@ -241,6 +241,50 @@
 				}
 			}
 		},
+		"/api/v1/assets/{ticker}/gamma": {
+			"get": {
+				"tags": [
+					"market"
+				],
+				"operationId": "readGamma",
+				"summary": "Call wall, put wall, gamma flip and max pain from the open options of the last session",
+				"description": "Walls count open contracts of every expiry, each on its own side of the spot. The flip and the net use the\nexposure of each option, open interest × gamma × spot² × 1%, positive for calls and negative for puts, following\nthe usual convention that dealers sold the puts and bought the calls. Options without open interest or implied\nvolatility are left out.\n",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/Ticker"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The levels",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GammaReading"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/assets/{ticker}/options": {
 			"get": {
 				"tags": [
@@ -2427,6 +2471,101 @@
 								}
 							}
 						}
+					}
+				}
+			},
+			"GammaReading": {
+				"type": "object",
+				"description": "For information only. It is not investment advice",
+				"additionalProperties": false,
+				"required": [
+					"underlying",
+					"date",
+					"spot"
+				],
+				"properties": {
+					"underlying": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"date": {
+						"type": "string",
+						"format": "date",
+						"description": "The session of the open interest"
+					},
+					"spot": {
+						"type": "number",
+						"minimum": 0
+					},
+					"levels": {
+						"$ref": "#/components/schemas/GammaLevels",
+						"description": "Absent without open interest",
+						"volatility or rate": null
+					}
+				},
+				"examples": [
+					{
+						"underlying": "BOVA11",
+						"date": "2026-12-18",
+						"spot": 161.4,
+						"levels": {
+							"call_wall": 166,
+							"put_wall": 159,
+							"flip": 162.1,
+							"max_pain": 160,
+							"max_pain_expiry": "2027-01-15",
+							"net": -1250000,
+							"containment": false
+						}
+					}
+				]
+			},
+			"GammaLevels": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"call_wall",
+					"put_wall",
+					"max_pain",
+					"max_pain_expiry",
+					"net",
+					"containment"
+				],
+				"properties": {
+					"call_wall": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Strike at or above the spot with the most open calls",
+						"a ceiling the price tends to respect": null
+					},
+					"put_wall": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Strike at or below the spot with the most open puts",
+						"a floor": null
+					},
+					"flip": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Price where the net exposure changes sign. Absent when it keeps one sign within 20% of the spot"
+					},
+					"max_pain": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Strike at which the holders of the nearest expiry receive least"
+					},
+					"max_pain_expiry": {
+						"type": "string",
+						"format": "date"
+					},
+					"net": {
+						"type": "number",
+						"description": "Net exposure at the spot",
+						"in reais traded by dealers for a move of 1%": null
+					},
+					"containment": {
+						"type": "boolean",
+						"description": "True when net is positive",
+						"which tends to hold the price; false when moves tend to accelerate": null
 					}
 				}
 			},

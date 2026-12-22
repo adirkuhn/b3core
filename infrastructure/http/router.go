@@ -69,6 +69,10 @@ type (
 		Chain(ctx context.Context, ticker string, expiry time.Time) (appmarket.Chain, error)
 		Option(ctx context.Context, ticker string, expiry time.Time) (market.OptionQuote, error)
 	}
+	// ReadGamma reads the walls, flip and max pain of the open options.
+	ReadGamma interface {
+		Execute(ctx context.Context, ticker string) (appmarket.GammaReading, error)
+	}
 	// AnalyseAsset runs the quantitative engine.
 	AnalyseAsset interface {
 		Execute(ctx context.Context, ticker string, to time.Time) (appmarket.Analysis, error)
@@ -198,6 +202,7 @@ type API struct {
 
 	Market       Market
 	AnalyseAsset AnalyseAsset
+	ReadGamma    ReadGamma
 
 	SuggestStrategies SuggestStrategies
 	EvaluateStrategy  EvaluateStrategy
@@ -264,6 +269,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.GET("/assets/:ticker/bars", d.listBars)
 	prices.GET("/assets/:ticker/analysis", d.analyseAsset)
 	prices.GET("/assets/:ticker/options", d.getOptionChain)
+	prices.GET("/assets/:ticker/gamma", d.readGamma)
 	prices.GET("/options/:ticker", d.getOption)
 	prices.POST("/assets/:ticker/suggestions", d.suggestStrategies)
 	prices.POST("/assets/:ticker/strategies/evaluate", d.evaluateStrategy)

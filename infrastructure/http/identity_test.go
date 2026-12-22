@@ -82,7 +82,7 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 	router, err := httpapi.NewAPIRouter(httpapi.API{Base: b, LogIn: fakeLogIn{f}, LogOut: fakeLogOut{f}, Authenticate: fakeAuthenticate{f},
 		AuthenticateKey: fakeKey{f}, Limiter: ratelimit.NewRequests(time.Now), APIKeys: fakeAPIKeys{f}, Members: fakeMembers{f}, ChangePassword: fakeChangePassword{f},
 		Google: f, LogInWithGoogle: fakeGoogleLogIn{f}, LinkGoogle: fakeGoogleLink{f},
-		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market},
+		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market}, ReadGamma: fakeGamma{&f.market},
 		SuggestStrategies: fakeSuggest{&f.desk}, EvaluateStrategy: fakeEvaluate{&f.desk}, StrategyHistory: fakeHistory{&f.desk}, SaveStrategy: fakeSave{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
 		OpenTrade: fakeOpenTrade{&f.desk}, CloseTrade: fakeCloseTrade{&f.desk}, Trades: fakeTrades{&f.desk}})
 	if err != nil {

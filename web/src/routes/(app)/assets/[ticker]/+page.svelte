@@ -14,6 +14,7 @@
 	import { headline, strikeInterest, summary } from '#lib/market/workspace.ts';
 	import Builder from './Builder.svelte';
 	import Details from './Details.svelte';
+	import Gamma from './Gamma.svelte';
 	import Horizons from './Horizons.svelte';
 	import OptionChain from './OptionChain.svelte';
 	import Ranges from './Ranges.svelte';
@@ -160,11 +161,13 @@
 		expiry={data.chain.expiry}
 		{idea}
 		quote={fresh}
+		gamma={outdated ? undefined : data.gamma.levels}
 	/>
 
 	{#if !outdated}
 		<Horizons analysis={data.analysis} />
 		{#if chart}<Ranges analysis={data.analysis} ranges={chart.ranges} />{/if}
+		<Gamma reading={data.gamma} {close} />
 	{/if}
 
 	<div class="tabs" role="tablist" aria-label={asset.ticker}>

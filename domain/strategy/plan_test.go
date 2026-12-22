@@ -113,10 +113,10 @@ func TestBollingerReentrySuggestsADebitSpread(t *testing.T) {
 	for direction, structure := range map[chart.Direction]strategy.Structure{
 		chart.Bullish: strategy.BullCallSpread, chart.Bearish: strategy.BearPutSpread,
 	} {
-		s := situation(chart.Range, 0.1)
+		s := atLevel(situation(chart.Range, 0.1), direction)
 		s.Chart.Setups = []chart.Setup{{Name: chart.BollingerReentry, Direction: direction, Date: friday}}
 		idea := find(t, strategy.Suggest(s), structure)
-		rich := situation(chart.Range, 0.9)
+		rich := atLevel(situation(chart.Range, 0.9), direction)
 		rich.Chart.Setups = s.Chart.Setups
 		if got := structures(strategy.Suggest(rich)); slices.Contains(got, structure) {
 			t.Errorf("options are not bought while rich: %v", got)
@@ -127,6 +127,48 @@ func TestBollingerReentrySuggestsADebitSpread(t *testing.T) {
 		s.Chart.Setups[0].Date = calendar.PreviousSession(friday)
 		if got := structures(strategy.Suggest(s)); slices.Contains(got, structure) {
 			t.Errorf("a setup of an earlier session: %v", got)
+		}
+	}
+}
+
+// atLevel puts the price within an ATR of the support for a bullish setup,
+// or of the resistance for a bearish one.
+func atLevel(s strategy.Situation, d chart.Direction) strategy.Situation {
+	if d == chart.Bearish {
+		s.Chart.Resistance = s.Spot + 0.5
+	} else {
+		s.Chart.Support = s.Spot - 0.5
+	}
+	return s
+}
+
+// TestSetupsCountOnlyAtALevel: context, location, target, trigger. A setup
+// in the middle of the range is noise; at a support, a resistance or a wall
+// of open options it is a trigger.
+func TestSetupsCountOnlyAtALevel(t *testing.T) {
+	for direction, structure := range map[chart.Direction]strategy.Structure{
+		chart.Bullish: strategy.BullCallSpread, chart.Bearish: strategy.BearPutSpread,
+	} {
+		s := situation(chart.Range, 0.1) // support 39 and resistance 43 are more than an ATR of 0.8 away
+		s.Chart.Setups = []chart.Setup{{Name: chart.BollingerReentry, Direction: direction, Date: friday}}
+		if got := structures(strategy.Suggest(s)); slices.Contains(got, structure) {
+			t.Errorf("%s away from any level: %v", direction, got)
+		}
+		// A wall of open options next to the price is a level too.
+		wall, kind := 40.0, pricing.Put
+		if direction == chart.Bearish {
+			kind = pricing.Call
+		}
+		for i, o := range s.Options {
+			if o.Kind == kind && o.Strike == wall {
+				s.Options[i].OpenInterest = new(int64(50_000))
+			} else {
+				s.Options[i].OpenInterest = new(int64(10))
+			}
+		}
+		idea := find(t, strategy.Suggest(s), structure)
+		if idea.Plan.Trigger != chart.BollingerReentry {
+			t.Errorf("%s at a wall: trigger %q", structure, idea.Plan.Trigger)
 		}
 	}
 }

@@ -95,6 +95,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 
 		Market:       market.NewBrowse(transactor, postgres.MarketRepository{}),
 		AnalyseAsset: analyse,
+		ReadGamma:    market.NewReadGamma(transactor, postgres.MarketRepository{}, postgres.MarketRepository{}),
 
 		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, values, recorder, now),
 		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, now),

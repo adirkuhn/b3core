@@ -83,6 +83,19 @@ Differences from the videos, so that no suggestion can lose without limit:
 
 The structures with two expiries (diagonal, horizontal and diagonal reverse boosters, temporal slide) need a pricing of the long leg at the first expiry and come in a later batch.
 
+## Gamma levels and the location of a setup
+
+`market.GammaOf` reads the open options of the last session, of every expiry, leaving out those without open interest or implied volatility:
+
+- **Call wall:** the strike at or above the price with the most open calls (any strike when none is above). **Put wall:** at or below, with the most open puts. Walls count contracts, not gamma: near the money calls and puts both pile up, and the gamma of options about to expire swamps every other strike there.
+- **Net exposure:** open interest × gamma × price² × 1% per option, positive for calls and negative for puts (the usual convention: dealers bought the calls and sold the puts). Positive at the price means containment, negative means acceleration.
+- **Gamma flip:** the price nearest to the spot, within 20%, where the net exposure changes sign, linear between steps of 0.25%.
+- **Max pain:** for the nearest expiry with open contracts, the strike at which holders would receive least.
+
+`GET /api/v1/assets/{ticker}/gamma` serves them; the asset page shows them in a panel and draws the walls and the flip on the daily chart while no idea is chosen.
+
+Context, location, target, trigger: a Bollinger re-entry now calls for a debit spread only within one ATR of a level it can turn at. For a bullish setup that is the support or the put wall; for a bearish one, the resistance or the call wall. Elsewhere it is noise in the middle of a range.
+
 ## Price history of a strategy
 
 The builder draws the strategy like a custom symbol: the net price of one unit in each past session, from the stored closes of its legs (`POST /api/v1/assets/{ticker}/strategies/history`). It starts at the first session in which every option leg had traded, a leg that did not trade keeps its last close, and a share leg takes the close of the asset. Nothing is saved. A unit is the legs divided by their greatest common quantity, as when a strategy is saved.
