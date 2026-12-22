@@ -3,6 +3,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -15,10 +16,8 @@ import (
 
 const (
 	systemURI = urn.Prefix + "system"
-	// runTimeout limits a run. staleAfter is longer, so that a run is taken
-	// over only when its process has died.
-	runTimeout = 10 * time.Minute
-	staleAfter = 15 * time.Minute
+	// releaseTimeout limits giving a run back while the process stops.
+	releaseTimeout = 5 * time.Second
 )
 
 // Work does a job for a date and returns the number of records.
@@ -46,7 +45,7 @@ func (uc *RunNext) Execute(ctx context.Context) (jobs.Run, bool, error) {
 	var found bool
 	now := uc.clock.Now()
 	err := uc.transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
-		run, found, err = uc.runs.Claim(ctx, now, now.Add(-staleAfter))
+		run, found, err = uc.runs.Claim(ctx, now, now.Add(-jobs.StaleAfter))
 		return err
 	})
 	if err != nil || !found {
@@ -55,8 +54,15 @@ func (uc *RunNext) Execute(ctx context.Context) (jobs.Run, bool, error) {
 	origin := events.Origin{ActorURI: run.RequestedBy, CorrelationID: run.ID}
 	records, failure := uc.do(ctx, run, origin)
 	if ctx.Err() != nil {
-		// The process stops. Another one takes the run over.
-		return run, false, ctx.Err()
+		// The process stops. The run goes back to the queue, so that the next
+		// process continues at once. Should that fail, it is taken over once stale.
+		run.Release(uc.clock.Now())
+		stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+		defer cancel()
+		release := uc.transactor.WithTenant(stopping, settings.SystemTenant, func(ctx context.Context) error {
+			return uc.runs.Save(ctx, run)
+		})
+		return run, false, errors.Join(ctx.Err(), release)
 	}
 	if failure == nil {
 		run.Succeed(records, uc.clock.Now())
@@ -84,7 +90,7 @@ func (uc *RunNext) do(ctx context.Context, run jobs.Run, origin events.Origin) (
 	if !ok {
 		return 0, jobs.ErrUnknownJob
 	}
-	ctx, cancel := context.WithTimeout(ctx, runTimeout)
+	ctx, cancel := context.WithTimeout(ctx, jobs.Timeout(run.Job))
 	defer cancel()
 	defer func() {
 		if p := recover(); p != nil {

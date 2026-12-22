@@ -46,6 +46,7 @@ const (
 	QuotesInterval = "jobs.delayed_quotes_minutes"
 	QuotesTickers  = "jobs.delayed_quotes_tickers"
 	HistoryYears   = "market.history_years"
+	OptionYears    = "market.option_history_years"
 )
 
 // Definition declares a setting. All values are text.
@@ -75,7 +76,9 @@ var definitions = []Definition{
 		valid: func(v string) bool { return v == "0" || isWhole(5, 120)(v) }},
 	{Key: QuotesTickers, Description: "Assets with delayed quotes, separated by commas, at most 50", valid: isTickers},
 	{Key: RatesTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30", valid: isTime},
-	{Key: HistoryYears, Description: "Years of history to keep complete: each session, missing sessions are imported after the daily ones", Default: "2",
+	{Key: HistoryYears, Description: "Years of history to keep complete, at most back to 1998: each session, missing sessions are imported after the daily ones", Default: "2",
+		valid: isWhole(0, jobs.MaxHistoryYears)},
+	{Key: OptionYears, Description: "Years of history that keep option prices and the option files of B3; older sessions keep equities, funds and indices only", Default: "2",
 		valid: isWhole(0, jobs.MaxHistoryYears)},
 }
 

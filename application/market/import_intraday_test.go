@@ -52,7 +52,7 @@ func TestImportHistoryPlansOnlyTheTradesThatAreOnline(t *testing.T) {
 		all = append(all, d)
 	}
 	w := &world{sessions: all, fileSessions: map[market.ReferenceFile][]time.Time{market.PremiumFile: all, market.PriceReport: all}}
-	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(), app.ImportInput{Date: all[0], Origin: origin})
+	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, stored{}, w.store()).Execute(t.Context(), app.ImportInput{Date: all[0], Origin: origin})
 	if err != nil || len(w.planned) != market.IntradaySessions || n != market.IntradaySessions-1 {
 		t.Fatalf("%d planned, %d counted, %v", len(w.planned), n, err)
 	}

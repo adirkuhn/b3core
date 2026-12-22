@@ -8,7 +8,8 @@ const en = {
 	'error.ALREADY_RESOLVED':
 		'Somebody has already retried or archived this. Reload the page to see its state.',
 	'error.ALREADY_QUEUED': 'This job is already queued or running for that day.',
-	'error.INVALID_JOB_DATE': 'The job cannot run for this day. Choose a past session, at most five years ago.',
+	'error.INVALID_JOB_DATE':
+		'The job cannot run for this day. Choose a past session from 1998 on, or the first day of a past year for the yearly prices.',
 	'error.ALREADY_DECIDED':
 		'You have already executed or ignored this idea. Reload the page to see its state.',
 	'error.ALREADY_CLOSED': 'This trade is already closed. Reload the page to see its result.',
@@ -42,7 +43,7 @@ const pt: Record<keyof typeof en, string> = {
 		'Alguém já tentou de novo ou arquivou isto. Recarregue a página para ver o estado.',
 	'error.ALREADY_QUEUED': 'Esta tarefa já está na fila ou rodando para esse dia.',
 	'error.INVALID_JOB_DATE':
-		'A tarefa não pode rodar para este dia. Escolha um pregão passado, de no máximo cinco anos atrás.',
+		'A tarefa não pode rodar para este dia. Escolha um pregão passado a partir de 1998, ou o primeiro dia de um ano passado para os preços anuais.',
 	'error.ALREADY_DECIDED': 'Você já executou ou ignorou esta ideia. Recarregue a página para ver o estado.',
 	'error.ALREADY_CLOSED': 'Esta operação já está encerrada. Recarregue a página para ver o resultado.',
 	'error.WRONG_PASSWORD': 'A senha atual está errada.',

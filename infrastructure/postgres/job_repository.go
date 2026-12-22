@@ -61,12 +61,28 @@ func (JobRepository) Save(ctx context.Context, run jobs.Run) error {
 	if err != nil {
 		return err
 	}
-	err = tx.Exec(`UPDATE job_runs SET status = ?, run_after = ?, finished_at = ?, records = ?, error = NULLIF(left(?, 2000), '')
-		WHERE id = ?`, run.Status, run.RunAfter, run.FinishedAt, run.Records, run.Error, run.ID).Error
+	err = tx.Exec(`UPDATE job_runs SET status = ?, attempts = ?, run_after = ?, started_at = ?, finished_at = ?, records = ?,
+		error = NULLIF(left(?, 2000), '') WHERE id = ?`,
+		run.Status, run.Attempts, run.RunAfter, run.StartedAt, run.FinishedAt, run.Records, run.Error, run.ID).Error
 	if err != nil {
 		return fmt.Errorf("save job run: %w", err)
 	}
 	return nil
+}
+
+// Done implements jobs.Repository.
+func (JobRepository) Done(ctx context.Context, job jobs.Name, from time.Time) ([]time.Time, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var dates []time.Time
+	err = tx.Raw(`SELECT DISTINCT reference_date FROM job_runs WHERE job = ? AND status = 'succeeded' AND reference_date >= ?
+		ORDER BY reference_date`, job, from).Scan(&dates).Error
+	if err != nil {
+		return nil, fmt.Errorf("done job runs: %w", err)
+	}
+	return dates, nil
 }
 
 // Latest implements jobs.Repository.

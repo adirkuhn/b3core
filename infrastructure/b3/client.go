@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"time"
 
@@ -19,6 +20,10 @@ import (
 const (
 	maxDownload = 50 << 20
 	maxFile     = 200 << 20
+	// An annual file packs about 90 MB in 2025 and unpacks to about seven
+	// times that. It is read as a stream.
+	maxYearDownload = 400 << 20
+	maxYearFile     = 4 << 30
 )
 
 // Hosts are the origins that serve the data.
@@ -38,13 +43,15 @@ var Public = Hosts{Files: "https://bvmf.bmfbovespa.com.br", Quotes: "https://cot
 type Client struct {
 	hosts  Hosts
 	files  fetch.Client
+	years  fetch.Client
 	trades fetch.Client
 	api    fetch.Client
 }
 
 // NewClient returns a client for the given hosts.
 func NewClient(hosts Hosts) Client {
-	return Client{hosts: hosts, files: fetch.New(2*time.Minute, maxDownload), trades: fetch.New(10*time.Minute, maxTradeDownload),
+	return Client{hosts: hosts, files: fetch.New(2*time.Minute, maxDownload),
+		years: fetch.New(15*time.Minute, maxYearDownload), trades: fetch.New(10*time.Minute, maxTradeDownload),
 		api: fetch.New(10*time.Second, 1<<20)}
 }
 
@@ -66,6 +73,26 @@ func (c Client) Daily(ctx context.Context, date time.Time) (market.Day, error) {
 		return market.Day{}, fmt.Errorf("%w: it is of %s", errDamaged, day.Date.Format(time.DateOnly))
 	}
 	return day, err
+}
+
+// Year passes each session of the annual file of a year to each, in order,
+// or returns ErrNotPublished.
+func (c Client) Year(ctx context.Context, year int, each func(market.Day) error) error {
+	archive, err := c.years.Get(ctx, fmt.Sprintf("%s/InstDados/SerHist/COTAHIST_A%d.ZIP", c.hosts.Files, year))
+	if errors.Is(err, fetch.ErrNotFound) {
+		return market.ErrNotPublished
+	}
+	if err != nil {
+		return err
+	}
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return fmt.Errorf("open archive: %w", err)
+	}
+	if len(reader.File) != 1 {
+		return fmt.Errorf("archive has %d files, want 1", len(reader.File))
+	}
+	return readVersion(reader.File[0], maxYearFile, func(r io.Reader) error { return ParseYear(r, year, each) })
 }
 
 // unzip returns the only file of an archive. It never uses the file name.

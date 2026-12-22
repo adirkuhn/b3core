@@ -62,9 +62,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 	plan := jobs.NewPlanRuns(transactor, settings, runs, now)
 	next := jobs.NewRunNext(transactor, runs, recorder, now, map[domain.Name]jobs.Work{
 		domain.Rates:         work(rates),
-		domain.DailyPrices:   work(market.NewImportDailyPrices(exchange, store)),
+		domain.DailyPrices:   work(market.NewImportDailyPrices(exchange, settings, store)),
+		domain.YearlyPrices:  work(market.NewImportYearlyPrices(exchange, settings, store)),
 		domain.DelayedQuotes: work(market.NewUpdateQuotes(exchange, settings, store, quotePause)),
-		domain.History:       work(market.NewImportHistory(rates, runs, store)),
+		domain.History:       work(market.NewImportHistory(rates, runs, settings, store)),
 		domain.B3Premiums:    work(market.NewImportOptionReferences(marketdata.PremiumFile, exchange, store)),
 		domain.B3PriceReport: work(market.NewImportOptionReferences(marketdata.PriceReport, exchange, store)),
 		domain.Intraday:      work(market.NewImportIntraday(exchange, store)),

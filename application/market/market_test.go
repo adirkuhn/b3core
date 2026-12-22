@@ -62,6 +62,10 @@ type world struct {
 	todayErr   error
 	todayAsked []string
 	savedToday []market.IntradayDay
+
+	years     map[int][]market.Day
+	savedDays []market.Day
+	succeeded []time.Time
 }
 
 func (w *world) WithTenant(ctx context.Context, id uuid.UUID, fn func(context.Context) error) error {
@@ -111,7 +115,35 @@ func (w *world) SaveProvisional(_ context.Context, days []market.IntradayDay) er
 	w.savedToday = days
 	return nil
 }
-func (w *world) SaveDay(_ context.Context, day market.Day) error { w.savedDay = &day; return nil }
+func (w *world) SaveDay(_ context.Context, day market.Day) error {
+	if !w.inTx {
+		return errors.New("saved outside a transaction")
+	}
+	w.savedDay = &day
+	w.savedDays = append(w.savedDays, day)
+	return nil
+}
+func (w *world) Year(_ context.Context, year int, each func(market.Day) error) error {
+	if err := w.noTx(); err != nil {
+		return err
+	}
+	days, ok := w.years[year]
+	if !ok {
+		return market.ErrNotPublished
+	}
+	for _, day := range days {
+		if err := each(day); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (w *world) Done(_ context.Context, job jobs.Name, _ time.Time) ([]time.Time, error) {
+	if job != jobs.YearlyPrices {
+		return nil, errors.New("asked for " + string(job))
+	}
+	return w.succeeded, nil
+}
 func (w *world) SaveRates(_ context.Context, rates []market.Rate) error {
 	w.savedRates += len(rates)
 	return nil
@@ -172,13 +204,13 @@ func TestImportDailyPrices(t *testing.T) {
 	w := &world{day: market.Day{Date: friday,
 		Assets:  []market.AssetBar{{Asset: market.Asset{Ticker: "ABCD3", ISIN: "X"}, Bar: chart.Bar{Close: 40}}},
 		Options: []market.OptionQuote{{Ticker: "ABCDA400", UnderlyingISIN: "X", Expiry: january, Kind: pricing.Call, Strike: 40, Close: model.Price(0.3)}}}}
-	uc := app.NewImportDailyPrices(w, w.store())
+	uc := app.NewImportDailyPrices(w, stored{}, w.store())
 	n, err := uc.Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
 	if err != nil || n != 2 || w.savedDay == nil || w.savedDay.Options[0].Valuation == nil || !slices.Equal(w.events, []string{"market.daily_prices.imported"}) {
 		t.Errorf("n = %d, %v, world = %+v", n, err, w)
 	}
-	for _, broken := range []*world{{noRate: true}, {sourceErr: market.ErrNotPublished}} {
-		if _, err := app.NewImportDailyPrices(broken, broken.store()).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); err == nil || broken.savedDay != nil || broken.events != nil {
+	for _, broken := range []*world{{noRate: true, day: session(friday)}, {sourceErr: market.ErrNotPublished}} {
+		if _, err := app.NewImportDailyPrices(broken, stored{}, broken.store()).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); err == nil || broken.savedDay != nil || broken.events != nil {
 			t.Errorf("error = %v, world = %+v", err, broken)
 		}
 	}
@@ -227,7 +259,7 @@ func TestUpdateQuotesSurvivesWithoutThePricesOfToday(t *testing.T) {
 func TestImportHistoryPlansMissingSessions(t *testing.T) {
 	wednesday := calendar.Date(2026, 12, 16)
 	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}, sessions: []time.Time{calendar.Date(2026, 12, 17)}, fileSessions: complete()}
-	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(), app.ImportInput{Date: wednesday, Origin: origin})
+	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, stored{}, w.store()).Execute(t.Context(), app.ImportInput{Date: wednesday, Origin: origin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +284,7 @@ func TestImportHistoryLoadsRatesFromTheFirstMissingSession(t *testing.T) {
 	monday, wednesday := calendar.Date(2026, 12, 14), calendar.Date(2026, 12, 16)
 	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}},
 		sessions: []time.Time{monday, calendar.Date(2026, 12, 15), calendar.Date(2026, 12, 17)}, fileSessions: complete()}
-	if _, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(),
+	if _, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, stored{}, w.store()).Execute(t.Context(),
 		app.ImportInput{Date: monday, Origin: origin}); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +304,7 @@ func TestImportHistoryWithNothingMissingDownloadsNothing(t *testing.T) {
 	}
 	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}, sessions: all,
 		fileSessions: map[market.ReferenceFile][]time.Time{market.PremiumFile: all, market.PriceReport: all, market.TradeFile: all}}
-	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(),
+	n, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, stored{}, w.store()).Execute(t.Context(),
 		app.ImportInput{Date: all[0], Origin: origin})
 	if err != nil || n != 0 || len(w.periods) != 0 || len(w.planned) != 0 || len(w.events) != 0 {
 		t.Errorf("n = %d, err = %v, rates of %v, planned %v, events %v", n, err, w.periods, w.planned, w.events)
@@ -309,7 +341,7 @@ func TestImportHistoryPlansMissingFiles(t *testing.T) {
 	all := []time.Time{monday, calendar.Date(2026, 12, 15), calendar.Date(2026, 12, 16), calendar.Date(2026, 12, 17), friday, calendar.Date(2026, 12, 21)}
 	w := &world{rates: []market.Rate{{Date: friday, Selic: 0.1365}}, sessions: all,
 		fileSessions: map[market.ReferenceFile][]time.Time{market.PremiumFile: all[1:], market.PriceReport: all, market.TradeFile: all}}
-	if _, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, w.store()).Execute(t.Context(),
+	if _, err := app.NewImportHistory(app.NewImportRates(w, w.store()), w, stored{}, w.store()).Execute(t.Context(),
 		app.ImportInput{Date: monday, Origin: origin}); err != nil {
 		t.Fatal(err)
 	}

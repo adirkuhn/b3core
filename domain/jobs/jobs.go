@@ -29,6 +29,7 @@ type Name string
 const (
 	Rates         Name = "rates"
 	DailyPrices   Name = "daily_prices"
+	YearlyPrices  Name = "yearly_prices"
 	DelayedQuotes Name = "delayed_quotes"
 	History       Name = "history"
 	Scenarios     Name = "scenarios"
@@ -48,8 +49,9 @@ func Definitions() []Definition {
 	return []Definition{
 		{Rates, "Selic and CDI of the last 30 days from the Central Bank"},
 		{DailyPrices, "Prices of all equities and options of one session from B3"},
+		{YearlyPrices, "Prices of the missing sessions of one year from the annual file of B3, for the history before the daily files"},
 		{DelayedQuotes, "Delayed prices of the current session from B3"},
-		{History, "Rates and daily prices from a date until today, where they are missing"},
+		{History, "Rates, prices and files of B3 from a date until today, where they are missing"},
 		{Scenarios, "What the engine would have suggested after past sessions, and how it ended"},
 		{B3Premiums, "Reference premium and volatility of equity options from B3 (PE)"},
 		{B3PriceReport, "Open interest and best offers of options from the price report of B3 (PR)"},
@@ -85,6 +87,18 @@ const MaxAttempts = 5
 const MaxErrorLength = 2000
 
 const retryStep = 15 * time.Minute
+
+// StaleAfter is how long a run is left alone before another process takes it
+// over, because its own has died. It is longer than any timeout.
+const StaleAfter = 75 * time.Minute
+
+// Timeout limits one attempt of a job.
+func Timeout(job Name) time.Duration {
+	if job == YearlyPrices {
+		return time.Hour // a year with its options
+	}
+	return 10 * time.Minute
+}
 
 // Run is one execution of a job for a date.
 type Run struct {
@@ -132,8 +146,30 @@ func (r *Run) Fail(cause string, at time.Time) {
 	r.Status, r.FinishedAt = Failed, &at
 }
 
-// MaxHistoryYears limits how much one request can download.
-const MaxHistoryYears = 5
+// FirstSession is the first session that the history imports. Before 1998
+// B3 named assets in a form that no ticker of today continues.
+var FirstSession = calendar.Date(1998, time.January, 2)
+
+// MaxHistoryYears bounds the settings of the history, which never starts
+// before FirstSession.
+const MaxHistoryYears = 100
+
+// HistoryStart returns the first day of a history of some years.
+func HistoryStart(today time.Time, years int) time.Time {
+	if start := today.AddDate(-years, 0, 0); start.After(FirstSession) {
+		return start
+	}
+	return FirstSession
+}
+
+// Release gives a run back when its process stops, so that the next one
+// continues at once. The attempt does not count.
+func (r *Run) Release(at time.Time) {
+	r.Status, r.RunAfter, r.StartedAt = Waiting, at, nil
+	if r.Attempts > 0 {
+		r.Attempts--
+	}
+}
 
 // CheckDate returns ErrInvalidDate when the job cannot run for the date.
 func CheckDate(job Name, date, today time.Time) error {
@@ -144,7 +180,10 @@ func CheckDate(job Name, date, today time.Time) error {
 	case DelayedQuotes:
 		valid = date.Equal(today)
 	case History:
-		valid = date.Before(today) && !date.Before(today.AddDate(-MaxHistoryYears, 0, 0))
+		valid = date.Before(today) && !date.Before(FirstSession)
+	case YearlyPrices:
+		// A year is read once it is over, and stands for its first day.
+		valid = date.Month() == time.January && date.Day() == 1 && date.Year() >= FirstSession.Year() && date.Year() < today.Year()
 	case Rates, Scenarios:
 	default:
 		return ErrUnknownJob
@@ -166,6 +205,8 @@ type Repository interface {
 	// Latest returns the last runs of a job, newest first. The cursor is the ID
 	// of the last run already seen, or nil.
 	Latest(ctx context.Context, job Name, before uuid.NullUUID, limit int) ([]Run, error)
+	// Done returns the dates from a date on for which a job has succeeded.
+	Done(ctx context.Context, job Name, from time.Time) ([]time.Time, error)
 }
 
 // Exists reports whether a job is defined.

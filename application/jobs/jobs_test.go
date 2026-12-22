@@ -107,8 +107,30 @@ func TestInterruptedRunIsNotAFailure(t *testing.T) {
 		cancel()
 		return 0, ctx.Err()
 	}}
-	if _, _, err := app.NewRunNext(w, w, w, w, work).Execute(ctx); !errors.Is(err, context.Canceled) || len(w.saved) != 0 {
+	// The run is given back, so that the next process continues at once.
+	if _, _, err := app.NewRunNext(w, w, w, w, work).Execute(ctx); !errors.Is(err, context.Canceled) || len(w.saved) != 1 ||
+		w.saved[0].Status != jobs.Waiting || w.saved[0].Attempts != 0 || w.saved[0].Error != "" {
 		t.Errorf("error = %v, saved = %+v", err, w.saved)
+	}
+}
+
+func TestEachJobHasItsTimeout(t *testing.T) {
+	left := map[jobs.Name]time.Duration{}
+	work := func(job jobs.Name) app.Work {
+		return func(ctx context.Context, _ time.Time, _ events.Origin) (int, error) {
+			deadline, _ := ctx.Deadline()
+			left[job] = time.Until(deadline).Round(time.Minute)
+			return 1, nil
+		}
+	}
+	for _, job := range []jobs.Name{jobs.DailyPrices, jobs.YearlyPrices} {
+		w := &world{queue: []jobs.Run{jobs.NewRun(job, monday, jobs.ByHistory, "urn:b3lab:system", time.Now())}}
+		if _, _, err := app.NewRunNext(w, w, w, w, map[jobs.Name]app.Work{job: work(job)}).Execute(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if left[job] != jobs.Timeout(job) {
+			t.Errorf("%s ran with %v", job, left[job])
+		}
 	}
 }
 

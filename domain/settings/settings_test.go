@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/settings"
@@ -37,7 +38,8 @@ func TestValidate(t *testing.T) {
 		settings.TrendADX:       {"25": true, "0.5": true, "101": false, "NaN": false, "x": false},
 		settings.PricesTime:     {"21:00": true, "9:30": false, "24:00": false, "": false},
 		settings.QuotesInterval: {"0": true, "15": true, "4": false, "15.5": false, "121": false},
-		settings.HistoryYears:   {"0": true, "2": true, "5": true, "6": false, "-1": false, "1.5": false, "": false},
+		settings.HistoryYears:   {"0": true, "2": true, "30": true, "100": true, "101": false, "-1": false, "1.5": false, "": false},
+		settings.OptionYears:    {"0": true, "5": true, "100": true, "101": false, "-1": false, "": false},
 		settings.QuotesTickers:  {"PETR4,VALE3": true, "petr4": false, "PETR4,": false, "../x": false},
 		settings.PublicURL: {"https://b3.example.com": true, "https://b3.example.com:8443": true, "http://b3.example.com": false,
 			"https://b3.example.com/": false, "https://b3.example.com/x": false, "https://u:p@b3.example.com": false,
@@ -67,6 +69,13 @@ func TestDefaultsAreValidAndUsed(t *testing.T) {
 	}
 	if got := none.Schedule(); got != (jobs.Schedule{RatesAt: 570 * time.Minute, PricesAt: 21 * time.Hour, HistoryYears: 2}) || none.QuotedTickers() != nil {
 		t.Errorf("schedule = %+v, tickers = %v", got, none.QuotedTickers())
+	}
+	today := calendar.Date(2026, 12, 22)
+	if got := none.OptionsSince(today); !got.Equal(calendar.Date(2024, 12, 22)) {
+		t.Errorf("options since %v", got)
+	}
+	if got := (settings.Values{settings.OptionYears: "0"}).OptionsSince(today); !got.Equal(today) {
+		t.Errorf("no old options: since %v", got)
 	}
 	some := settings.Values{settings.QuotesInterval: "15", settings.QuotesTickers: "PETR4,VALE3", settings.TrendADX: "20.5"}
 	if some.Schedule().QuotesEvery != 15*time.Minute || len(some.QuotedTickers()) != 2 || some.Thresholds().TrendADX != 20.5 {

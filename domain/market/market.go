@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/urn"
@@ -151,6 +152,18 @@ const (
 	// TradeFile has every trade of a session, for the intraday candles.
 	TradeFile ReferenceFile = "TRADES"
 )
+
+// FirstSession returns the first session that B3 still has a file of, or
+// zero when the file has no fixed start. B3 answers an empty archive before.
+func (f ReferenceFile) FirstSession() time.Time {
+	switch f {
+	case PremiumFile:
+		return calendar.Date(2016, time.November, 4)
+	case PriceReport:
+		return calendar.Date(2018, time.January, 2)
+	}
+	return time.Time{}
+}
 
 // OptionReference is what one file of B3 reports about an option in a
 // session. Each file fills only some fields, and the others stay empty.

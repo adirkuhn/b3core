@@ -94,7 +94,7 @@ Rules for session files:
 
 ### COTAHIST
 
-`COTAHIST_D<ddmmyyyy>.ZIP` per session and `COTAHIST_A<yyyy>.ZIP` per year. Open, high, low, average and close, best bid and ask, trades, quantity, volume, strike and expiry. Prices are not adjusted for dividends or splits. The trailer counts the records; files until 18 December 2025, and those sampled from January to April 2026, count the header and the trailer too. The header can name the day after the session, so the day comes from the records. Options that closed under 0.0001 real per share are left out, and when an asset is listed twice, the second time with its ex-rights mark, the last row counts. Imported by the job `daily_prices`. See [phase 3](../design/phase-3.md).
+`COTAHIST_D<ddmmyyyy>.ZIP` per session and `COTAHIST_A<yyyy>.ZIP` per year. Open, high, low, average and close, best bid and ask, trades, quantity, volume, strike and expiry. Prices are not adjusted for dividends or splits. The trailer counts the records; files until 18 December 2025, and those sampled from January to April 2026, count the header and the trailer too. The header can name the day after the session, so the day comes from the records. Options that closed under 0.0001 real per share are left out, and when an asset is listed twice, the second time with its ex-rights mark, the last row counts. Imported by the job `daily_prices`, and by `yearly_prices` from the annual files for the years before the previous one. The daily files are online from 2015; the annual ones from 1986, sorted by day. Until early 1998 assets have codes like `PET 2`, which the annual import leaves out, as it does the few index options of 1999 without a strike. See [phase 3](../design/phase-3.md).
 
 ### PR
 

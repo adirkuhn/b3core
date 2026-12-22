@@ -35,6 +35,9 @@ func TestDue(t *testing.T) {
 			{Job: jobs.History, Date: calendar.Date(2024, 12, 18), At: at(18, 21, 30)}}},
 		"history off": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt},
 			[]jobs.Slot{rates, report, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday}},
+		"all history": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt, HistoryYears: 40},
+			[]jobs.Slot{rates, report, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday,
+				{Job: jobs.History, Date: jobs.FirstSession, At: at(18, 21, 30)}}},
 		"saturday": {at(19, 23, 0), schedule, nil},
 		"holiday":  {at(25, 23, 0), schedule, nil},
 	} {
@@ -80,7 +83,14 @@ func TestCheckDate(t *testing.T) {
 		{jobs.DelayedQuotes, calendar.Date(2026, 12, 17), jobs.ErrInvalidDate},
 		{jobs.History, calendar.Date(2025, 12, 1), nil},
 		{jobs.History, today, jobs.ErrInvalidDate},
-		{jobs.History, calendar.Date(2021, 12, 17), jobs.ErrInvalidDate},
+		{jobs.History, calendar.Date(2021, 12, 17), nil},
+		{jobs.History, jobs.FirstSession, nil},
+		{jobs.History, jobs.FirstSession.AddDate(0, 0, -1), jobs.ErrInvalidDate},
+		{jobs.YearlyPrices, calendar.Date(2025, 1, 1), nil},
+		{jobs.YearlyPrices, calendar.Date(1998, 1, 1), nil},
+		{jobs.YearlyPrices, calendar.Date(1997, 1, 1), jobs.ErrInvalidDate},
+		{jobs.YearlyPrices, calendar.Date(2026, 1, 1), jobs.ErrInvalidDate}, // the year is not over
+		{jobs.YearlyPrices, calendar.Date(2025, 3, 1), jobs.ErrInvalidDate},
 		{jobs.B3Premiums, today, nil},
 		{jobs.B3PriceReport, calendar.Date(2026, 12, 13), jobs.ErrInvalidDate},
 		{jobs.B3PriceReport, calendar.Date(2026, 12, 21), jobs.ErrInvalidDate},
@@ -99,5 +109,39 @@ func TestErrorsAreCut(t *testing.T) {
 	run.Fail(strings.Repeat("ç", jobs.MaxErrorLength+1), time.Now())
 	if run.Error != strings.Repeat("ç", jobs.MaxErrorLength) {
 		t.Errorf("error has %d bytes", len(run.Error))
+	}
+}
+
+func TestHistoryStart(t *testing.T) {
+	today := calendar.Date(2026, 12, 22)
+	if got := jobs.HistoryStart(today, 5); !got.Equal(calendar.Date(2021, 12, 22)) {
+		t.Errorf("5 years: %v", got)
+	}
+	if got := jobs.HistoryStart(today, jobs.MaxHistoryYears); !got.Equal(jobs.FirstSession) {
+		t.Errorf("all: %v", got)
+	}
+}
+
+// A year of prices with options takes longer than the other jobs.
+func TestTimeout(t *testing.T) {
+	if jobs.Timeout(jobs.DailyPrices) != 10*time.Minute || jobs.Timeout(jobs.YearlyPrices) != time.Hour {
+		t.Errorf("timeouts %v and %v", jobs.Timeout(jobs.DailyPrices), jobs.Timeout(jobs.YearlyPrices))
+	}
+	for _, d := range jobs.Definitions() {
+		if jobs.Timeout(d.Name) >= jobs.StaleAfter {
+			t.Errorf("%s may run longer than a run is left alone", d.Name)
+		}
+	}
+}
+
+// A process that stops gives its run back, so that the next one continues at
+// once and the attempt does not count.
+func TestRelease(t *testing.T) {
+	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	run := jobs.NewRun(jobs.YearlyPrices, calendar.Date(2020, 1, 1), jobs.ByHistory, "urn:b3lab:system", at)
+	run.Status, run.Attempts, run.StartedAt = jobs.Running, 2, &at
+	run.Release(at.Add(time.Minute))
+	if run.Status != jobs.Waiting || run.Attempts != 1 || run.StartedAt != nil || !run.RunAfter.Equal(at.Add(time.Minute)) {
+		t.Errorf("released %+v", run)
 	}
 }

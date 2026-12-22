@@ -122,7 +122,10 @@ Built before the rest of this phase, because a longer history multiplies every b
 - The Greeks are not stored. `market.NewValuation` computes them when read, from the volatility, the close of the underlying asset and the last Selic rate of the day.
 - The view `option_quotes` gives the old shape, so the API did not change.
 - Measured on 96 sessions: 338 MB became 211 MB, about 160 bytes per option and session. Reading the options of a day takes about 20 ms, whatever the length of the history, because only options alive on that day are read.
-- The setting `market.history_years`, 2 by default and 0 to 5, keeps the history complete. Every session the schedule starts the history job from that many years ago. It plans only missing sessions, after all other runs, and downloads nothing when none is missing.
+- The setting `market.history_years`, 2 by default and 0 to 100, keeps the history complete. Every session the schedule starts the history job from that many years ago, but never before 2 January 1998: until then B3 named assets in a form, such as `PET 2`, that no ticker of today continues. It plans only missing sessions, after all other runs, and downloads nothing when none is missing.
+- Sessions of the current and the previous year come from the daily files. Each older year is one run of `yearly_prices`, which streams the annual COTAHIST file and saves its missing sessions one by one, so that a stopped run continues where it was. A year whose run succeeded is not planned again, because the calendar does not know every old holiday. That run may take an hour; the others ten minutes.
+- The setting `market.option_history_years`, 2 by default, keeps option prices and plans PE and PR only for that many years. Older sessions keep equities, funds, BDRs and indices. PE starts on 4 November 2016 and PR on 2 January 2018. Options of a session without a known rate are kept without a value.
+- A process that stops gives its run back at once instead of waiting until it is stale.
 
 Expected size of two years with this phase: about 12,700 traded options and 28,100 untraded ones with open interest per session. Untraded rows have no trade prices, so about 100 bytes instead of 160: 2 to 2.5 GB in all.
 

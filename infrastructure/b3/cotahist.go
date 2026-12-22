@@ -47,38 +47,74 @@ var (
 // of several days. The day is that of the records, because the header can name
 // the day after, when B3 wrote the file.
 func Parse(r io.Reader) (market.Day, error) {
+	var day market.Day
+	err := parseDays(r, false, func(d market.Day) error {
+		if !day.Date.IsZero() {
+			return fmt.Errorf("%w: records of several days", errDamaged)
+		}
+		day = d
+		return nil
+	})
+	if err != nil {
+		return market.Day{}, err
+	}
+	return day, nil
+}
+
+// ParseYear reads the annual COTAHIST file of a year and passes each session
+// to each, in order, so that a year never has to fit in memory. It stops at
+// the first error, and rejects records of another year or out of order.
+// Records in the form of the years before 1998 are left out: an asset then
+// had a code like "PET 2", which no ticker of today continues.
+func ParseYear(r io.Reader, year int, each func(market.Day) error) error {
+	return parseDays(r, true, func(day market.Day) error {
+		if day.Date.Year() != year {
+			return fmt.Errorf("%w: records of %s in the file of %d", errDamaged, day.Date.Format(time.DateOnly), year)
+		}
+		return each(day)
+	})
+}
+
+// parseDays reads a COTAHIST file whose records are ordered by day and passes
+// each day to each once its records end. The trailer must count the records.
+// An old file leaves out the records that cannot be read as today's.
+func parseDays(r io.Reader, old bool, each func(market.Day) error) error {
 	lines := bufio.NewScanner(r)
 	if !lines.Scan() || !strings.HasPrefix(lines.Text(), "00COTAHIST") {
-		return market.Day{}, fmt.Errorf("%w: no header", errDamaged)
+		return fmt.Errorf("%w: no header", errDamaged)
 	}
 	var day market.Day
 	for n := 0; lines.Scan(); n++ {
 		line := decode(lines.Bytes())
 		if len(line) != recordLength {
-			return market.Day{}, fmt.Errorf("%w: record %d has %d columns", errDamaged, n+1, len(line))
+			return fmt.Errorf("%w: record %d has %d columns", errDamaged, n+1, len(line))
 		}
-		record := record{columns: line}
+		record := record{columns: line, old: old}
 		if record.text(1, 2) == "99" {
 			// Older files count the header and the trailer too.
 			total := record.number(32, 42)
 			if n == 0 || total != int64(n) && total != int64(n)+2 || record.err != nil {
-				return market.Day{}, fmt.Errorf("%w: trailer does not match %d records", errDamaged, n)
+				return fmt.Errorf("%w: trailer does not match %d records", errDamaged, n)
 			}
-			return day, nil
+			return each(day)
 		}
-		date := record.date(3, 10)
-		if n == 0 {
-			day.Date = date
-		}
-		if !date.Equal(day.Date) && record.err == nil {
-			record.err = errors.New("record of another day")
+		if date := record.date(3, 10); record.err == nil && !date.Equal(day.Date) {
+			if n > 0 {
+				if !date.After(day.Date) {
+					return fmt.Errorf("%w: record %d: records out of order", errDamaged, n+1)
+				}
+				if err := each(day); err != nil {
+					return err
+				}
+			}
+			day = market.Day{Date: date}
 		}
 		record.addTo(&day)
 		if record.err != nil {
-			return market.Day{}, fmt.Errorf("%w: record %d: %w", errDamaged, n+1, record.err)
+			return fmt.Errorf("%w: record %d: %w", errDamaged, n+1, record.err)
 		}
 	}
-	return market.Day{}, errors.Join(fmt.Errorf("%w: no trailer", errDamaged), lines.Err())
+	return errors.Join(fmt.Errorf("%w: no trailer", errDamaged), lines.Err())
 }
 
 // decode returns the characters of a line, which take one column each. Most
@@ -99,6 +135,8 @@ func decode(line []byte) []rune {
 type record struct {
 	columns []rune
 	err     error
+	// old leaves out the records that a file of today would not have.
+	old bool
 }
 
 func (r *record) text(from, to int) string {
@@ -130,7 +168,9 @@ func (r *record) addTo(day *market.Day) {
 	}
 	ticker, isin := r.text(13, 24), r.text(231, 242)
 	if !validTicker.MatchString(ticker) {
-		r.err = errors.New("invalid ticker")
+		if !r.old {
+			r.err = errors.New("invalid ticker")
+		}
 		return
 	}
 	// Prices of an index are in points, whatever the factor says.
@@ -178,7 +218,9 @@ func (r *record) addTo(day *market.Day) {
 		strike = float64(r.number(218, 230)) / 1e6
 	}
 	if strike == 0 {
-		r.err = errors.New("option without a strike")
+		if !r.old {
+			r.err = errors.New("option without a strike")
+		}
 		return
 	}
 	option := market.OptionQuote{

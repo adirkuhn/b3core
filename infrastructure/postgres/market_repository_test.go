@@ -358,8 +358,24 @@ func TestJobQueue(t *testing.T) {
 		if len(rest) != 1 || rest[0].ID != old.ID {
 			t.Errorf("second page = %+v", rest)
 		}
-		return errors.Join(err, restErr)
+		done, doneErr := r.Done(ctx, jobs.DailyPrices, thursday)
+		if len(done) != 1 || !done[0].Equal(friday) {
+			t.Errorf("Done() = %v", done)
+		}
+		later, laterErr := r.Done(ctx, jobs.DailyPrices, friday.AddDate(0, 0, 1))
+		if len(later) != 0 {
+			t.Errorf("Done() after = %v", later)
+		}
+		return errors.Join(err, restErr, doneErr, laterErr)
 	})
+
+	// A process that stops gives its run back, and the next claims it at once.
+	rates.Attempts = 1
+	rates.Release(now)
+	write(func(ctx context.Context) error { return r.Save(ctx, rates) })
+	if got, found := claim(now); !found || got.ID != rates.ID || got.Attempts != 1 {
+		t.Errorf("released run = %+v, %v", got, found)
+	}
 }
 
 // The ingest process reads files from the internet, so it must not reach

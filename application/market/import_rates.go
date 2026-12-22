@@ -25,7 +25,29 @@ func (uc *ImportRates) Execute(ctx context.Context, input ImportInput) (int, err
 	return uc.importPeriod(ctx, input.Date.AddDate(0, 0, -rateDays), input.Date, input.Origin)
 }
 
+// maxPeriod is the longest period that the Central Bank answers at once.
+const maxPeriod = 10
+
+// importPeriod imports a period of any length, in pieces that the Central
+// Bank answers.
 func (uc *ImportRates) importPeriod(ctx context.Context, from, to time.Time, origin events.Origin) (int, error) {
+	total := 0
+	for start := from; !start.After(to); {
+		end := start.AddDate(maxPeriod, 0, -1)
+		if end.After(to) {
+			end = to
+		}
+		n, err := uc.importPiece(ctx, start, end, origin)
+		total += n
+		if err != nil {
+			return total, err
+		}
+		start = end.AddDate(0, 0, 1)
+	}
+	return total, nil
+}
+
+func (uc *ImportRates) importPiece(ctx context.Context, from, to time.Time, origin events.Origin) (int, error) {
 	rates, err := uc.source.Rates(ctx, from, to)
 	if err != nil || len(rates) == 0 {
 		return 0, err

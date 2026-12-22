@@ -61,7 +61,7 @@ func (s Schedule) Due(now time.Time) []Slot {
 	if s.HistoryYears > 0 {
 		// The sessions it plans wait until all other runs are done.
 		if slot := midnight.Add(s.PricesAt + afterPrices); !slot.After(now) {
-			due = append(due, Slot{History, today.AddDate(-s.HistoryYears, 0, 0), slot})
+			due = append(due, Slot{History, HistoryStart(today, s.HistoryYears), slot})
 		}
 	}
 	if elapsed := now.Sub(midnight); s.QuotesEvery > 0 && elapsed >= firstQuote && elapsed <= lastQuote {

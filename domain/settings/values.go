@@ -47,6 +47,12 @@ func (v Values) Schedule() jobs.Schedule {
 		QuotesEvery: time.Duration(v.number(QuotesInterval)) * time.Minute, HistoryYears: int(v.number(HistoryYears))}
 }
 
+// OptionsSince returns the first session of the history whose options are
+// kept. The sessions of today always keep them.
+func (v Values) OptionsSince(today time.Time) time.Time {
+	return today.AddDate(-int(v.number(OptionYears)), 0, 0)
+}
+
 // QuotedTickers returns the assets with delayed quotes.
 func (v Values) QuotedTickers() []string {
 	if v.Get(QuotesTickers) == "" {
