@@ -1,5 +1,6 @@
 # The web application, served by Caddy, which also routes the API paths.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+# The files it builds are the same for every platform.
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 # No package may run scripts while it is installed.

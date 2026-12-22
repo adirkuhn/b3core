@@ -9,7 +9,7 @@ git tag v1.2.3 && git push origin v1.2.3
 `.github/workflows/deploy.yml` then:
 
 1. runs the checks of CI; when one fails, nothing is published;
-2. builds `ghcr.io/adirkuhn/b3core` (every Go program and goose) and `ghcr.io/adirkuhn/b3core-web` (the web application in Caddy), both tagged with the version;
+2. builds `ghcr.io/adirkuhn/b3core` (every Go program and goose) and `ghcr.io/adirkuhn/b3core-web` (the web application in Caddy), both tagged with the version, for arm64 and amd64;
 3. waits for the `production` environment, which can ask for an approval;
 4. connects to the server over SSH. The key may only run `deploy.sh`, and the version is its only input.
 
