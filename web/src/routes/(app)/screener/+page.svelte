@@ -22,13 +22,16 @@
 		presetOf,
 		presets,
 		shown,
+		sortedBy,
 		sorts,
 		toQuery,
+		without,
 		type Choice,
 		type Filters,
 		type Limit,
 		type Mode,
-		type Preset
+		type Preset,
+		type Sort
 	} from '#lib/screener/screener.ts';
 	import type { PageProps } from './$types';
 
@@ -56,14 +59,25 @@
 		new Set(criteria.filter((c) => fromQuery(page.url.searchParams).modes[c] === 'ignored'))
 	);
 	const modes: Mode[] = ['required', 'scored', 'ignored'];
-	// Phones start with the panel closed, so that the results come first.
-	let open = $state(!globalThis.matchMedia?.('(max-width: 40rem)').matches);
+	// The criteria wait in a drawer, so that the results come first.
+	let drawer = $state<HTMLDialogElement>();
+	const openDrawer = () => drawer?.showModal?.();
+	const closeDrawer = () => drawer?.close?.();
+	// The changed limits and modes, without sector and traded value, which the bar shows.
+	const inDrawer = $derived(active.filter((c) => c.kind !== 'sector' && c.kind !== 'liquidity').length);
 
 	function screen(event: SubmitEvent) {
 		event.preventDefault();
+		closeDrawer();
 		const query = toQuery(filters, th).toString();
 		return goto(query ? `?${query}` : page.url.pathname, { reset: false });
 	}
+	const link = (query: URLSearchParams) => (query.size ? `?${query}` : page.url.pathname);
+
+	// Lower is better for these orders; the API sorts each the better first.
+	const ascending = new Set<Sort>(['rank', 'price_earnings', 'net_debt_to_ebitda']);
+	const sort = $derived(fromQuery(page.url.searchParams).sort || 'rank');
+	const ariaSort = (s: Sort) => (sort === s ? (ascending.has(s) ? 'ascending' : 'descending') : undefined);
 
 	const value = (l: Limit, n: number) =>
 		fractions.has(limitCriterion(l)) ? formatPercent(n) : formatDecimal(n);
@@ -95,176 +109,202 @@
 
 <svelte:head><title>{t('screener.title')} | b3core</title></svelte:head>
 
-<h1>{t('screener.title')}</h1>
-<p class="intro">{t('screener.intro')}</p>
+<header class="head">
+	<h1>{t('screener.title')}</h1>
+	<p class="intro">{t('screener.intro')}</p>
+</header>
 
-<nav class="presets" aria-label={t('screener.presets')}>
-	<span class="hint">{t('screener.presets')}</span>
-	{#each Object.keys(presets) as Preset[] as p (p)}
-		<a
-			href="?{presets[p]}"
-			aria-current={preset === p ? 'true' : undefined}
-			title={t(`screener.preset_${p}_help`)}
-		>
-			{t(`screener.preset_${p}`)}
-		</a>
-	{/each}
-</nav>
+<form class="bar" onsubmit={screen} aria-label={t('screener.filters')}>
+	<nav class="presets" aria-label={t('screener.presets')}>
+		{#each Object.keys(presets) as Preset[] as p (p)}
+			<a
+				href="?{presets[p]}"
+				aria-current={preset === p ? 'true' : undefined}
+				title={t(`screener.preset_${p}_help`)}
+			>
+				{t(`screener.preset_${p}`)}
+			</a>
+		{/each}
+	</nav>
+	<label class="compact">
+		<span>{t('screener.sector')}</span>
+		<select bind:value={filters.sector} onchange={(e) => e.currentTarget.form?.requestSubmit()}>
+			<option value="">{t('screener.all_sectors')}</option>
+			{#each data.page.sectors as s (s)}<option value={s}>{s}</option>{/each}
+			{#if filters.sector && !data.page.sectors.includes(filters.sector)}
+				<option value={filters.sector}>{filters.sector}</option>
+			{/if}
+		</select>
+	</label>
+	<div class="compact">
+		<label for="min-liquidity">{t('screener.min_liquidity')}</label>
+		<span class="field">
+			<input id="min-liquidity" inputmode="decimal" bind:value={filters.minLiquidity} />
+			<span class="unit">{t('screener.unit_million')}</span>
+		</span>
+	</div>
+	<button type="button" class="open" onclick={openDrawer} aria-haspopup="dialog">
+		{inDrawer ? t('screener.filters_n', { n: inDrawer }) : t('screener.criteria')}
+	</button>
+	<button type="submit" class="apply">{t('screener.apply')}</button>
 
-<details class="panel" bind:open>
-	<summary>
-		<strong>{t('screener.criteria')}</strong>
-		{#if active.length}
-			<ul class="chips" aria-label={t('screener.active')}>
-				{#each active as c, i (i)}<li class={c.kind === 'limit' && c.mode === 'required' ? 'required' : ''}>
-						{describe(c)}
-					</li>{/each}
-			</ul>
-		{:else}
-			<span class="hint">{t('screener.no_changes')}</span>
-		{/if}
-	</summary>
-	<form onsubmit={screen} aria-label={t('screener.filters')}>
-		<div class="row">
-			<label>
-				{t('screener.sector')}
-				<select bind:value={filters.sector}>
-					<option value="">{t('screener.all_sectors')}</option>
-					{#each data.page.sectors as s (s)}<option value={s}>{s}</option>{/each}
-					{#if filters.sector && !data.page.sectors.includes(filters.sector)}
-						<option value={filters.sector}>{filters.sector}</option>
-					{/if}
-				</select>
-			</label>
-			<div class="labelled">
-				<label for="min-liquidity">{t('screener.min_liquidity')}</label>
-				<span class="field">
-					<input id="min-liquidity" inputmode="decimal" bind:value={filters.minLiquidity} />
-					<span class="unit">{t('screener.unit_million')}</span>
-					{#if isDefault('minLiquidity')}<span class="default">{t('screener.default')}</span>{/if}
-				</span>
-			</div>
+	<dialog bind:this={drawer} aria-labelledby="drawer-title" class="drawer">
+		<div class="drawer-head">
+			<h2 id="drawer-title">{t('screener.criteria')}</h2>
+			<button type="button" class="ghost" onclick={closeDrawer}>{t('screener.close_filters')}</button>
 		</div>
-
-		<table class="criteria">
-			<thead>
-				<tr>
-					<th scope="col">{t('screener.criterion')}</th>
-					<th scope="col">{t('screener.limit')}</th>
-					<th scope="col">{t('screener.mode')}</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each criteria as c (c)}
-					<tr class={filters.modes[c]}>
-						<th scope="row">{t(`screener.criterion_${c}`)}</th>
-						<td>
-							<span class="limits">
-								{#each limitsOf[c] as l (l)}
-									<label class="field">
-										<span class="prefix">{t(`screener.limit_${l}`)}</span>
-										<input
-											inputmode="decimal"
-											bind:value={filters[l]}
-											disabled={filters.modes[c] === 'ignored'}
-											aria-label={`${t(`screener.criterion_${c}`)} ${t(`screener.limit_${l}`)}`}
-										/>
-										<span class="unit">{fractions.has(c) ? '%' : '×'}</span>
-									</label>
-								{/each}
-								{#if limitsOf[c].every(isDefault)}<span class="default">{t('screener.default')}</span>{/if}
-							</span>
-						</td>
-						<td>
-							<fieldset class="modes">
-								<legend class="reader">
-									{t('screener.mode_of', { criterion: t(`screener.criterion_${c}`) })}
-								</legend>
-								{#each modes as m (m)}
-									<label>
-										<input type="radio" name="mode-{c}" value={m} bind:group={filters.modes[c]} />
-										<span>{t(`screener.mode_${m}`)}</span>
-									</label>
-								{/each}
-							</fieldset>
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-
+		<p class="hint">{t('screener.thresholds', { sessions: th.liquidity_sessions })}</p>
+		<ul class="criteria">
+			{#each criteria as c (c)}
+				<li class={filters.modes[c]}>
+					<div class="criterion-name">
+						<strong>{t(`screener.criterion_${c}`)}</strong>
+						{#if limitsOf[c].every(isDefault)}<span class="default">{t('screener.default')}</span>{/if}
+					</div>
+					<span class="limits">
+						{#each limitsOf[c] as l (l)}
+							<label class="field">
+								<span class="prefix">{t(`screener.limit_${l}`)}</span>
+								<input
+									inputmode="decimal"
+									bind:value={filters[l]}
+									disabled={filters.modes[c] === 'ignored'}
+									aria-label={`${t(`screener.criterion_${c}`)} ${t(`screener.limit_${l}`)}`}
+								/>
+								<span class="unit">{fractions.has(c) ? '%' : '×'}</span>
+							</label>
+						{/each}
+					</span>
+					<fieldset class="modes">
+						<legend class="reader">
+							{t('screener.mode_of', { criterion: t(`screener.criterion_${c}`) })}
+						</legend>
+						{#each modes as m (m)}
+							<label>
+								<input type="radio" name="mode-{c}" value={m} bind:group={filters.modes[c]} />
+								<span>{t(`screener.mode_${m}`)}</span>
+							</label>
+						{/each}
+					</fieldset>
+				</li>
+			{/each}
+		</ul>
 		<div class="row">
-			<label>
-				{t('screener.min_score')}
+			<label class="compact">
+				<span>{t('screener.min_score')}</span>
 				<select bind:value={filters.minScore}>
 					<option value="">{t('screener.min_score_any')}</option>
 					<option value="fair">{t('screener.min_score_fair')}</option>
 					<option value="good">{t('screener.min_score_good')}</option>
 				</select>
 			</label>
-			<label>
-				{t('screener.sort')}
+			<label class="compact">
+				<span>{t('screener.sort')}</span>
 				<select bind:value={filters.sort}>
 					{#each sorts as s (s)}<option value={s === 'rank' ? '' : s}>
 							{t(`screener.sort_${s}`)}
 						</option>{/each}
 				</select>
 			</label>
-			<div class="actions">
-				<button type="submit">{t('screener.apply')}</button>
-				{#if page.url.search}<a href={page.url.pathname}>{t('screener.reset')}</a>{/if}
-			</div>
 		</div>
-		<p class="hint">{t('screener.thresholds', { sessions: th.liquidity_sessions })}</p>
-	</form>
-</details>
+		<div class="drawer-foot">
+			<button type="submit">{t('screener.apply')}</button>
+			{#if page.url.search}<a href={page.url.pathname} onclick={closeDrawer}>{t('screener.reset')}</a>{/if}
+		</div>
+	</dialog>
+</form>
+
+{#if active.length}
+	<ul class="chips" aria-label={t('screener.active')}>
+		{#each active as c, i (i)}
+			<li class={c.kind === 'limit' && c.mode === 'required' ? 'required' : ''}>
+				<span>{describe(c)}</span>
+				<a
+					href={link(without(page.url.searchParams, c, th))}
+					aria-label={t('screener.remove', { choice: describe(c) })}
+					data-sveltekit-reset="false"
+				>
+					×
+				</a>
+			</li>
+		{/each}
+		<li class="clear"><a href={page.url.pathname}>{t('screener.reset')}</a></li>
+	</ul>
+{/if}
 
 {#if data.page.items.length}
-	<p class="hint">
+	<p class="hint count">
 		{t('screener.count', { n: data.page.total })}
 		{#if data.page.unknown_left_out}{t('screener.unknown_left_out', { n: data.page.unknown_left_out })}{/if}
 	</p>
-	<table class="results">
-		<thead>
-			<tr>
-				<th class="number">{t('screener.position')}</th>
-				<th>{t('screener.share')}</th>
-				<th class="number">{t('screener.close')}</th>
-				<th>{t('screener.score')}</th>
-				{#each criteria as c (c)}
-					<th class={['number', ignored.has(c) && 'ignored']}>
-						{t(`screener.criterion_${c}`)}
-						{#if ignored.has(c)}<small>{t('screener.ignored')}</small>{/if}
-					</th>
-				{/each}
-				<th class="number">{t('screener.rank')}</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each data.page.items as row (row.ticker)}
+	<div class="scroll">
+		<table class="results">
+			<thead>
 				<tr>
-					<td class="number position">{row.position}</td>
-					<th scope="row">
-						<a href="/screener/{row.ticker}">{row.ticker}</a>
-						<small>{row.company.name}</small>
-						<small>{row.company.sector}</small>
+					<th scope="col" class="share-col">{t('screener.share')}</th>
+					<th scope="col" class="number">{t('screener.close')}</th>
+					<th scope="col" class="number" aria-sort={ariaSort('liquidity')}>
+						<a href={link(sortedBy(page.url.searchParams, 'liquidity'))} data-sveltekit-reset="false">
+							{t('screener.traded_column')}
+						</a>
 					</th>
-					<td class="number" data-label={t('screener.close')}>
-						{formatPrice(row.close)}
-						<small>{t('screener.delayed', { day: formatDay(row.close_day) })}</small>
-						<small>{t('screener.traded', { amount: formatCompactMoney(row.liquidity) })}</small>
-					</td>
-					<td data-label={t('screener.score')}><ScoreBadge evaluation={row.evaluation} /></td>
+					<th scope="col" aria-sort={ariaSort('score')}>
+						<a href={link(sortedBy(page.url.searchParams, 'score'))} data-sveltekit-reset="false">
+							{t('screener.score')}
+						</a>
+					</th>
 					{#each criteria as c (c)}
-						<td class={['number', ignored.has(c) && 'ignored']} data-label={t(`screener.criterion_${c}`)}>
-							<CriterionValue criterion={c} result={row.evaluation.criteria[c]} />
-						</td>
+						<th scope="col" class={['number', ignored.has(c) && 'ignored']} aria-sort={ariaSort(c)}>
+							<a href={link(sortedBy(page.url.searchParams, c))} data-sveltekit-reset="false">
+								{t(`screener.criterion_${c}`)}
+							</a>
+							{#if ignored.has(c)}<small>{t('screener.ignored')}</small>{/if}
+						</th>
 					{/each}
-					<td class="number" data-label={t('screener.rank')}>{t('screener.rank_sum', { rank: row.rank })}</td>
+					<th scope="col" class="number" aria-sort={ariaSort('rank')}>
+						<a href={link(sortedBy(page.url.searchParams, 'rank'))} data-sveltekit-reset="false">
+							{t('screener.rank')}
+						</a>
+					</th>
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				{#each data.page.items as row (row.ticker)}
+					<tr>
+						<th scope="row" class="share-col">
+							<a href="/screener/{row.ticker}">{row.ticker}</a>
+							<small title={row.company.sector}>{row.company.name}</small>
+							<small class="card-only">{row.company.sector}</small>
+						</th>
+						<td class="number" data-label={t('screener.close')}>
+							{formatPrice(row.close)}
+							<small>{t('screener.delayed_short', { day: formatDay(row.close_day) })}</small>
+						</td>
+						<td class="number" data-label={t('screener.traded_column')}>
+							{formatCompactMoney(row.liquidity)}
+						</td>
+						<td data-label={t('screener.score')}><ScoreBadge evaluation={row.evaluation} /></td>
+						{#each criteria as c (c)}
+							<td
+								class={[
+									'number',
+									'criterion',
+									row.evaluation.criteria[c].status,
+									ignored.has(c) && 'ignored'
+								]}
+								data-label={t(`screener.criterion_${c}`)}
+							>
+								<CriterionValue criterion={c} result={row.evaluation.criteria[c]} />
+							</td>
+						{/each}
+						<td class="number" data-label={t('screener.rank')}>
+							{t('screener.rank_sum', { rank: row.rank })}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 	<Pager next={data.page.next_cursor} />
 {:else if data.page.sectors.length || page.url.search}
 	<p>{t('screener.empty')}</p>
@@ -277,8 +317,15 @@
 <p class="intro hint">{t('screener.not_advice')}</p>
 
 <style>
+	.head {
+		margin-bottom: 1rem;
+	}
+	h1 {
+		margin-bottom: 0.25rem;
+	}
 	.intro {
 		max-width: 70ch;
+		margin: 0;
 	}
 	.hint,
 	small {
@@ -296,64 +343,47 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 	}
-	.presets {
+	/* The bar: presets, sector, traded value and the drawer, on one line when it fits. */
+	.bar {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem 1rem;
-		align-items: baseline;
-		margin: 1rem 0;
+		gap: 0.75rem 1rem;
+		align-items: end;
+		padding: 0.75rem 0;
+		border-top: 1px solid var(--line);
+		border-bottom: 1px solid var(--line);
 	}
-	.presets a[aria-current] {
-		font-weight: 600;
-		text-decoration-thickness: 2px;
-	}
-	.panel {
+	.presets {
+		display: inline-flex;
 		border: 1px solid var(--line);
 		border-radius: 6px;
-		margin-bottom: 1.5rem;
+		overflow: hidden;
+		align-self: end;
 	}
-	.panel > summary {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem 1rem;
-		align-items: baseline;
-		padding: 0.75rem 1rem;
-		cursor: pointer;
-	}
-	.chips {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		font-size: 0.85rem;
-	}
-	.chips li {
-		padding: 0.1rem 0.5rem;
-		border: 1px solid var(--line);
-		border-radius: 999px;
-	}
-	.chips li.required {
-		border-color: var(--ink);
-		font-weight: 600;
-	}
-	form {
-		display: grid;
-		gap: 1rem;
-		padding: 0 1rem 1rem;
-	}
-	.row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.75rem 1.5rem;
-		align-items: end;
-	}
-	label,
-	.labelled {
-		display: grid;
-		gap: 0.25rem;
+	.presets a {
+		padding: 0.45rem 0.8rem;
+		text-decoration: none;
+		color: var(--ink);
+		border-left: 1px solid var(--line);
 		font-size: 0.9rem;
+	}
+	.presets a:first-child {
+		border-left: 0;
+	}
+	.presets a[aria-current] {
+		background: var(--ink);
+		color: var(--surface);
+	}
+	.compact {
+		display: grid;
+		gap: 0.2rem;
+		font-size: 0.8rem;
+		color: var(--muted);
+	}
+	.compact select,
+	.compact input {
+		color: var(--ink);
+		font-size: 0.95rem;
 	}
 	.field {
 		display: inline-flex;
@@ -361,7 +391,7 @@
 		align-items: center;
 	}
 	.field input {
-		width: 5.5rem;
+		width: 5rem;
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 	}
@@ -369,6 +399,108 @@
 	.unit {
 		color: var(--muted);
 		font-size: 0.85rem;
+	}
+	.open {
+		margin-left: auto;
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin: 0.75rem 0 0;
+		padding: 0;
+		list-style: none;
+		font-size: 0.85rem;
+	}
+	.chips li {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.1rem 0.25rem 0.1rem 0.6rem;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+	}
+	.chips li.required {
+		border-color: var(--ink);
+		font-weight: 600;
+	}
+	.chips li a {
+		display: inline-grid;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 999px;
+		text-decoration: none;
+		color: var(--muted);
+	}
+	.chips li a:hover {
+		color: var(--ink);
+		background: var(--line);
+	}
+	.chips li.clear {
+		border: 0;
+		padding-left: 0.25rem;
+	}
+	.chips li.clear a {
+		width: auto;
+		height: auto;
+		text-decoration: underline;
+	}
+	/* The drawer of the criteria: a side panel, the whole screen on a phone. */
+	.drawer {
+		margin: 0 0 0 auto;
+		height: 100dvh;
+		max-height: none;
+		width: min(36rem, 100vw);
+		max-width: 100vw;
+		padding: 1.25rem;
+		border: 0;
+		border-left: 1px solid var(--line);
+		background: var(--surface);
+		color: var(--ink);
+		overflow-y: auto;
+	}
+	.drawer::backdrop {
+		background: rgb(0 0 0 / 0.35);
+	}
+	.drawer-head,
+	.drawer-foot {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 1rem;
+	}
+	.drawer-head h2 {
+		margin: 0;
+	}
+	.drawer-foot {
+		position: sticky;
+		bottom: -1.25rem;
+		justify-content: flex-start;
+		padding: 0.75rem 0;
+		background: var(--surface);
+		border-top: 1px solid var(--line);
+	}
+	.ghost {
+		background: none;
+		color: var(--ink);
+		border: 1px solid var(--line);
+	}
+	.criteria {
+		list-style: none;
+		margin: 1rem 0;
+		padding: 0;
+	}
+	.criteria li {
+		display: grid;
+		gap: 0.5rem;
+		padding: 0.75rem 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.criterion-name {
+		display: flex;
+		gap: 0.5rem;
+		align-items: baseline;
 	}
 	.limits {
 		display: flex;
@@ -382,9 +514,11 @@
 		padding: 0 0.4rem;
 		border: 1px dashed var(--line);
 		border-radius: 999px;
+		font-weight: normal;
 	}
 	.modes {
 		display: inline-flex;
+		justify-self: start;
 		border: 1px solid var(--line);
 		border-radius: 6px;
 		padding: 0;
@@ -418,75 +552,119 @@
 		outline: 2px solid var(--accent);
 		outline-offset: -2px;
 	}
-	.criteria tr.ignored th,
-	.criteria tr.ignored .limits,
+	.criteria li.ignored strong,
+	.criteria li.ignored .limits,
 	.results .ignored {
 		opacity: 0.45;
 	}
-	.actions {
+	.row {
 		display: flex;
-		gap: 1rem;
-		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.75rem 1.5rem;
 	}
-	form .hint {
-		margin: 0;
+	.count {
+		margin: 1rem 0 0.5rem;
+	}
+	/* The results: sticky head and first column, scrolled sideways when narrow. */
+	.scroll {
+		/* Positioned, so that the hidden words of the cells are clipped with them. */
+		position: relative;
+		overflow-x: auto;
+		min-width: 0;
+		max-width: 100%;
+		border: 1px solid var(--line);
+		border-radius: 6px;
 	}
 	table {
 		width: 100%;
-		border-collapse: collapse;
+		border-collapse: separate;
+		border-spacing: 0;
 	}
 	th,
 	td {
-		padding: 0.45rem 0.6rem;
+		padding: 0.5rem 0.65rem;
 		text-align: left;
 		font-weight: normal;
-		vertical-align: top;
-		border-bottom: 1px solid var(--line);
-	}
-	.criteria td,
-	.criteria th {
 		vertical-align: middle;
+		border-bottom: 1px solid var(--line);
+		white-space: nowrap;
+		background: var(--surface);
+	}
+	tbody tr:last-child > * {
+		border-bottom: 0;
 	}
 	thead th {
+		position: sticky;
+		top: 0;
+		z-index: 2;
 		color: var(--muted);
-		font-size: 0.85rem;
+		font-size: 0.8rem;
+		vertical-align: bottom;
+		white-space: normal;
+		min-width: 5.5rem;
+	}
+	thead th a {
+		color: inherit;
+		text-decoration: none;
+	}
+	thead th a:hover {
+		color: var(--ink);
+		text-decoration: underline;
+	}
+	thead th[aria-sort] a {
+		color: var(--ink);
+		font-weight: 600;
+	}
+	thead th[aria-sort='descending'] a::after {
+		content: ' ↓';
+	}
+	thead th[aria-sort='ascending'] a::after {
+		content: ' ↑';
+	}
+	.share-col {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		border-right: 1px solid var(--line);
+		max-width: 14rem;
+	}
+	thead .share-col {
+		z-index: 3;
 	}
 	th[scope='row'] a {
 		font-weight: 600;
+	}
+	th[scope='row'] small {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.card-only {
+		display: none;
 	}
 	.number {
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 	}
-	.position {
-		color: var(--muted);
+	/* A soft tint tells pass and fail at a glance; the mark and words tell it too. */
+	td.criterion.pass {
+		background: color-mix(in srgb, var(--rise) 9%, var(--surface));
 	}
-	/* The criteria stack on a phone: name, then limits, then how it counts. */
+	td.criterion.fail {
+		background: color-mix(in srgb, var(--fall) 9%, var(--surface));
+	}
+	/* A phone shows each share as a card. */
 	@media (max-width: 40rem) {
-		.criteria thead {
-			position: absolute;
-			width: 1px;
-			height: 1px;
-			overflow: hidden;
-			clip-path: inset(50%);
+		.open {
+			margin-left: 0;
 		}
-		.criteria tr {
-			display: grid;
-			gap: 0.4rem;
-			padding: 0.6rem 0;
-			border-bottom: 1px solid var(--line);
+		.drawer {
+			width: 100vw;
+			border-left: 0;
 		}
-		.criteria th,
-		.criteria td {
+		.scroll {
 			border: 0;
-			padding: 0;
+			overflow: visible;
 		}
-		.criteria th {
-			font-weight: 600;
-		}
-	}
-	/* Twelve columns do not fit a phone: each share becomes a card. */
-	@media (max-width: 64rem) {
 		.results thead {
 			position: absolute;
 			width: 1px;
@@ -507,12 +685,20 @@
 			border: 0;
 			padding: 0;
 			text-align: left;
+			position: static;
+			white-space: normal;
 		}
-		.results .position {
-			display: none;
+		td.criterion.pass,
+		td.criterion.fail {
+			padding: 0.15rem 0.35rem;
+			border-radius: 4px;
 		}
 		.results th[scope='row'] {
 			grid-column: 1 / -1;
+			max-width: none;
+		}
+		.card-only {
+			display: block;
 		}
 		.results td[data-label]::before {
 			content: attr(data-label);

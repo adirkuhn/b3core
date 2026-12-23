@@ -258,3 +258,43 @@ export function choices(query: Pick<URLSearchParams, 'get'>, settings: Threshold
 	if (f.sort && f.sort !== 'rank') out.push({ kind: 'sort', sort: f.sort });
 	return out;
 }
+
+/** without returns the address of the screen without one of its choices, on its first page. */
+export function without(
+	query: Pick<URLSearchParams, 'get'>,
+	choice: Choice,
+	settings: Thresholds
+): URLSearchParams {
+	const f = fromQuery(query);
+	switch (choice.kind) {
+		case 'sector':
+			f.sector = '';
+			break;
+		case 'liquidity':
+			f.minLiquidity = '';
+			break;
+		case 'ignored':
+			f.modes[choice.criterion] = 'scored';
+			break;
+		case 'limit':
+			f.modes[choice.criterion] = 'scored';
+			for (const l of limitsOf[choice.criterion]) f[l] = '';
+			break;
+		case 'min_score':
+			f.minScore = '';
+			break;
+		case 'sort':
+			f.sort = 'rank';
+			break;
+	}
+	return toQuery(f, settings);
+}
+
+/** sortedBy returns the address of the screen in another order, on its first page. */
+export function sortedBy(query: Iterable<[string, string]>, sort: Sort): URLSearchParams {
+	const out = new URLSearchParams([...query]);
+	out.delete('cursor');
+	out.delete('sort');
+	if (sort !== 'rank') out.set('sort', sort);
+	return out;
+}

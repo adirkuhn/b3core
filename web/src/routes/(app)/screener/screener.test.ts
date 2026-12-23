@@ -90,7 +90,7 @@ it('sends the filters in the units of the API, without the defaults', async () =
 	// The settings are written in the form and marked as the default.
 	const liquidity = screen.getByLabelText('Traded per session, at least') as HTMLInputElement;
 	expect(liquidity.value).toBe('2.5');
-	expect(screen.getAllByText('default').length).toBe(7);
+	expect(screen.getAllByText('default').length).toBe(6); // the bar shows the traded value without the tag
 	await fireEvent.input(screen.getByLabelText('Dividend yield above'), { target: { value: '8' } });
 	await fireEvent.change(screen.getByLabelText('Sector'), { target: { value: 'Bancos' } });
 	await fireEvent.click(screen.getAllByLabelText('Required')[2] as HTMLElement); // the return on equity
@@ -102,7 +102,7 @@ it('sends the filters in the units of the API, without the defaults', async () =
 		'?sector=Bancos&min_dividend_yield=0.08&require=return_on_equity&ignore=profit_growth&min_score=good&sort=price_earnings',
 		{ reset: false }
 	);
-	expect(screen.getAllByText('default').length).toBe(6);
+	expect(screen.getAllByText('default').length).toBe(5); // the dividend yield is no longer the default
 });
 
 it('sums up the choices of the address and marks the preset and the ignored criteria', () => {
@@ -222,4 +222,16 @@ it('shows the numbers behind the evaluation of a company', () => {
 	expect(screen.getByText(/Individual statements/)).toBeTruthy();
 	expect(screen.getByText(/could not be checked/)).toBeTruthy();
 	expect(screen.getByText(/split or grouping since/)).toBeTruthy();
+});
+
+it('removes a choice from its chip and orders by a column header', () => {
+	state.page.url = new URL('http://localhost/screener?sector=Bancos&sort=net_margin&cursor=20');
+	show([row]);
+	const remove = screen.getByRole('link', { name: 'Remove Sector: Bancos' });
+	expect(remove.getAttribute('href')).toBe('?sort=net_margin');
+	const margin = screen.getByRole('columnheader', { name: /Net margin/ });
+	expect(margin.getAttribute('aria-sort')).toBe('descending');
+	const pe = screen.getByRole('link', { name: 'P/E' });
+	expect(pe.getAttribute('href')).toBe('?sector=Bancos&sort=price_earnings');
+	expect(screen.getByRole('button', { name: 'Criteria (1)' })).toBeTruthy();
 });
