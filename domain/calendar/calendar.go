@@ -97,6 +97,14 @@ func SessionsBefore(d time.Time, n int) time.Time {
 	return d
 }
 
+// SessionsAfter returns the session n sessions after d.
+func SessionsAfter(d time.Time, n int) time.Time {
+	for range n {
+		d = NextSession(d)
+	}
+	return d
+}
+
 // SessionsBetween counts the trading days after from, up to and including to.
 // Pricing asks it for every option it values, so within the listed years it
 // counts weekdays and takes away the holidays on weekdays.

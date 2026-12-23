@@ -15,6 +15,7 @@ import (
 
 	appjournal "github.com/adirkuhn/b3core/application/journal"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
@@ -38,6 +39,7 @@ type fakeDesk struct {
 	adjust     appjournal.AdjustTradeInput
 	closeLeg   appjournal.CloseLegInput
 	reopen     appjournal.ReopenLegInput
+	backtest   appstrategy.BacktestInput
 	filter     strategy.Filter
 	tradeState *bool
 }
@@ -165,6 +167,21 @@ func (f fakeCloseTrade) Execute(_ context.Context, in appjournal.CloseTradeInput
 	return sampleTrade(true), f.err
 }
 
+type fakeBacktest struct{ *fakeDesk }
+
+func (f fakeBacktest) Execute(_ context.Context, in appstrategy.BacktestInput) (appstrategy.Backtested, error) {
+	f.backtest = in
+	idea := sampleSuggestion().Idea
+	series := []strategy.SymbolPoint{{Date: friday, Value: 3.5, Spot: 40}, {Date: january, Value: 4.1, Spot: 44}}
+	run := strategy.Run{Exit: strategy.Leaving{Settlement: strategy.Settlement{Date: january, Value: 4.1, Profit: 0.6}, Reason: strategy.ExitTarget},
+		Capital: new(3.5), Series: series}
+	held := run
+	held.Hold, held.Exit.Reason = &strategy.Settlement{Date: january, Value: 4, Profit: 0.5}, strategy.ExitExpiry
+	held.Capital = nil
+	return appstrategy.Backtested{Ticker: in.Ticker, Date: friday, Spot: 40, Until: &january,
+		Ideas: []appstrategy.Tested{{Idea: idea, Run: run}, {Idea: idea, Run: held}}}, f.err
+}
+
 type fakeAdjust struct{ *fakeDesk }
 
 func (f fakeAdjust) Execute(_ context.Context, in appjournal.AdjustTradeInput) (journal.Trade, error) {
@@ -272,6 +289,11 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"POST", "/trades/" + entityID + "/close", exit, journal.ErrClosed, 409, "ALREADY_CLOSED"},
 		{"POST", "/trades/" + entityID + "/close", `{"price":1,"day":"2026-12-18","reason":"x"}`, nil, 400, "VALIDATION_FAILED"},
 		{"GET", "/trades", "", errors.New("secret cause"), 500, "INTERNAL_ERROR"},
+		{"GET", "/assets/ABCD4/backtest?date=2026-12-18", "", nil, 200, ""},
+		{"GET", "/assets/ABCD4/backtest?date=2026-12-18", "", strategy.ErrNoLaterSessions, 400, "NO_LATER_SESSIONS"},
+		{"GET", "/assets/ABCD4/backtest?date=2026-12-18", "", market.ErrAssetNotFound, 404, "NOT_FOUND"},
+		{"GET", "/assets/ABCD4/backtest", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/assets/ABCD4/backtest?date=x", "", nil, 400, "INVALID_PARAMETER"},
 		{"POST", "/suggestions/" + entityID + "/trade", legEntry, nil, 201, ""},
 		{"POST", "/suggestions/" + entityID + "/trade", legEntry, journal.ErrInvalidLegs, 400, "INVALID_LEGS"},
 		{"POST", "/suggestions/" + entityID + "/trade", `{"quantity":1,"day":"2026-12-18","legs":[{"ticker":"ABCDM300","side":"sell","quantity":1,"price":-1}]}`, nil, 400, "VALIDATION_FAILED"},
@@ -375,6 +397,11 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	do("POST", "/trades/"+entityID+"/close", exit)
 	if c := f.desk.close; c.User != user || c.TradeID.String() != entityID || c.Exit != (journal.Exit{Price: -0.2, Day: friday, Reason: journal.Target}) {
 		t.Errorf("close = %+v", c)
+	}
+	if body := do("GET", "/assets/ABCD4/backtest?date=2026-12-17", ""); f.desk.backtest.User != user || f.desk.backtest.Ticker != "ABCD4" ||
+		!f.desk.backtest.Date.Equal(calendar.Date(2026, 12, 17)) || !strings.Contains(body, `"reason":"target"`) ||
+		!strings.Contains(body, `"profit_share":`) || !strings.Contains(body, `"until":"2027-01-15"`) || strings.Count(body, `"hold":`) != 1 {
+		t.Errorf("backtest %+v: %s", f.desk.backtest, body)
 	}
 	body := do("GET", "/suggestions?limit=1&status=open&cursor="+entityID, "")
 	if f.desk.user != user || f.desk.filter.Limit != 2 || f.desk.filter.Status != strategy.Open || f.desk.filter.Before.UUID.String() != entityID ||

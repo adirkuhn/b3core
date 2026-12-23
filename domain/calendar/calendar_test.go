@@ -131,3 +131,14 @@ func BenchmarkSessionsBetween(b *testing.B) {
 		calendar.SessionsBetween(from, to)
 	}
 }
+
+func TestSessionsAfterAndBefore(t *testing.T) {
+	friday := calendar.Date(2026, 12, 18)
+	// The 24th and 25th, and the 31st, have no trading.
+	if got := calendar.SessionsAfter(friday, 3); !got.Equal(calendar.Date(2026, 12, 23)) {
+		t.Errorf("three sessions after = %s", got.Format("2006-01-02"))
+	}
+	if got := calendar.SessionsBefore(calendar.SessionsAfter(friday, 10), 10); !got.Equal(friday) {
+		t.Errorf("there and back = %s", got.Format("2006-01-02"))
+	}
+}

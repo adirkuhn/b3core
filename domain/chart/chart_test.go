@@ -160,6 +160,9 @@ func TestSinceCorporateAction(t *testing.T) {
 			}
 		}
 		series[60].Open = tt.open
+		if i, found := chart.FirstCorporateAction(series); found != (tt.want != 100) || found && i != 60 {
+			t.Errorf("%s: first at %d, %v", name, i, found)
+		}
 		if got := chart.SinceCorporateAction(series); len(got) != tt.want {
 			t.Errorf("%s: %d bars left, want %d", name, len(got), tt.want)
 		}

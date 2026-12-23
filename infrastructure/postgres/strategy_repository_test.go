@@ -379,3 +379,27 @@ func TestSplitMakesScenarioUnknown(t *testing.T) {
 		t.Errorf("%d of %d settled scenarios have a profit across the split", known, settled)
 	}
 }
+
+func TestBacktestFollowsTheIdeasOfAPastSession(t *testing.T) {
+	dates := fillMarket(t, 120)
+	app := postgres.NewTransactor(openAs(t, pgtest.AppRole))
+	plain := postgres.NewSettingsRepository(nil)
+	var prices postgres.MarketRepository
+	clock := fixedClock{dates[len(dates)-1].Add(20 * time.Hour)}
+	backtest := appstrategy.NewBacktest(app, appmarket.NewAnalyseAsset(app, prices, plain), prices, plain, clock)
+	user := seedUser(t).identity()
+
+	got, err := backtest.Execute(t.Context(), appstrategy.BacktestInput{User: user, Ticker: "ABCD4", Date: dates[70]})
+	if err != nil || !got.Date.Equal(dates[70]) || len(got.Ideas) == 0 || got.Until != nil {
+		t.Fatalf("backtest = %+v, %v", got, err)
+	}
+	for _, tested := range got.Ideas {
+		run := tested.Run
+		if len(run.Series) == 0 || !run.Series[0].Date.Equal(dates[70]) || run.Exit.Date.Before(dates[71]) || run.Exit.Reason == "" {
+			t.Errorf("%s: run = %+v", tested.Idea.Structure, run.Exit)
+		}
+	}
+	if _, err := backtest.Execute(t.Context(), appstrategy.BacktestInput{User: user, Ticker: "ABCD4", Date: dates[len(dates)-1]}); !errors.Is(err, strategy.ErrNoLaterSessions) {
+		t.Errorf("the last session: %v", err)
+	}
+}

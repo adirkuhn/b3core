@@ -126,3 +126,19 @@ The builder draws the strategy like a custom symbol: the net price of one unit i
 - `Structure` gains `rate_trade`. `Suggestion` gains optional `plan` and `returns`. `StrategyEvaluation` gains `returns`. `ChartAnalysis` gains `setups`.
 - `suggestions` gains nullable `plan` and `returns` JSON columns. The table already forces row-level security, and suggestions made before have neither.
 - No new events. The admin settings are global, like the chart thresholds.
+
+## Backtest of a past session
+
+`GET /api/v1/assets/{ticker}/backtest?date=` runs the engine, with today's rules, on the last session up to the date and follows each idea on the stored closes of the sessions after it. Nothing is stored and no event is recorded.
+
+- The entry is the idea's own price on that session. Each later session uses the closes of its legs: a leg that did not trade keeps its last close.
+- The idea leaves at the first of these, checked in order on each session:
+  1. The stop.
+  2. A target that has no stop beyond it on the same side and lies beyond the entry. A range's targets are bounds, and a rate trade's strike is a price to stay above.
+  3. The take profit.
+  4. The last session of the plan.
+  5. The expiry, where the idea is worth its payoff. A later leg is valued with Black-Scholes, as the engine values it.
+- Holding to the expiry is shown apart. Results are per unit and as a share of the capital: the price paid or, when more, what can be lost.
+- Prices are not adjusted, so the sessions stop before a split or similar event, and `until` names its day.
+- Not modelled: fees, slippage, taxes, and intraday touches of the levels.
+- A backtest over a range of dates would need a job and is not built.

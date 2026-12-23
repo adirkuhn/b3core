@@ -74,6 +74,14 @@ type returnsView struct {
 	CDIShare  float64  `json:"cdi_share"`
 }
 
+func viewPlan(p *strategy.Plan) *planView {
+	if p == nil {
+		return nil
+	}
+	return &planView{ExitBy: formatDate(p.ExitBy), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,
+		Trigger: string(p.Trigger), Protection: p.Protection, Danger: p.Danger, ProfitAtTarget: p.ProfitAtTarget}
+}
+
 func viewReturns(r *strategy.Returns) *returnsView {
 	if r == nil {
 		return nil
@@ -124,10 +132,7 @@ func viewSuggestion(s strategy.Suggestion) suggestionView {
 	for _, c := range s.Legs.Curve() {
 		view.Payoff = append(view.Payoff, payoffPointView{Price: c.Price, Profit: c.Profit})
 	}
-	if p := s.Plan; p != nil {
-		view.Plan = &planView{ExitBy: formatDate(p.ExitBy), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,
-			Trigger: string(p.Trigger), Protection: p.Protection, Danger: p.Danger, ProfitAtTarget: p.ProfitAtTarget}
-	}
+	view.Plan = viewPlan(s.Plan)
 	view.Returns = viewReturns(s.Returns)
 	if h := s.History; h != nil {
 		view.ProbHistorical = &historyView{Rate: h.Rate(), Wins: h.Wins, Cases: h.Cases, Scope: string(h.Scope)}

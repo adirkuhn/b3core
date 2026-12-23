@@ -306,6 +306,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the engine would have suggested after a past session, and how each idea would have ended. Saves nothing
+         * @description The engine runs with today's rules on the last session up to the date. Each idea is followed on the stored closes
+         *     of the sessions after it and left at the first of its stop, a target without a stop beyond it, its take profit, the
+         *     last session of its plan and its expiry, where it is worth its payoff. Holding it to the expiry is shown apart.
+         *     Results are per unit, without fees, slippage or taxes. Prices are not adjusted, so the sessions end before a
+         *     split or similar event. For information only: it is not investment advice.
+         */
+        get: operations["backtestStrategies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suggestions": {
         parameters: {
             query?: never;
@@ -1577,6 +1601,140 @@ export interface components {
          * @description For information only. It is not investment advice
          * @example {
          *       "underlying": "PETR4",
+         *       "date": "2026-09-15",
+         *       "spot": 40,
+         *       "ideas": [
+         *         {
+         *           "structure": "bull_call_spread",
+         *           "expiry": "2026-10-16",
+         *           "legs": [
+         *             {
+         *               "side": "buy",
+         *               "instrument": "call",
+         *               "ticker": "PETRJ40",
+         *               "strike": 40,
+         *               "price": 1.5,
+         *               "quantity": 1
+         *             },
+         *             {
+         *               "side": "sell",
+         *               "instrument": "call",
+         *               "ticker": "PETRJ44",
+         *               "strike": 44,
+         *               "price": 0.5,
+         *               "quantity": 1
+         *             }
+         *           ],
+         *           "cost": 1,
+         *           "max_profit": 3,
+         *           "max_loss": 1,
+         *           "levels": {
+         *             "entry": 40,
+         *             "stop_lower": 38,
+         *             "target_upper": 44
+         *           },
+         *           "capital": 1,
+         *           "exit": {
+         *             "date": "2026-10-02",
+         *             "value": 2.1,
+         *             "profit": 1.1,
+         *             "profit_share": 1.1,
+         *             "reason": "take_profit"
+         *           },
+         *           "hold": {
+         *             "date": "2026-10-16",
+         *             "value": 3,
+         *             "profit": 2,
+         *             "profit_share": 2
+         *           },
+         *           "series": [
+         *             {
+         *               "date": "2026-09-15",
+         *               "value": 1,
+         *               "spot": 40
+         *             },
+         *             {
+         *               "date": "2026-10-02",
+         *               "value": 2.1,
+         *               "spot": 43.2
+         *             }
+         *           ]
+         *         }
+         *       ]
+         *     }
+         */
+        Backtest: {
+            underlying: components["schemas"]["Ticker"];
+            /**
+             * Format: date
+             * @description The session analysed
+             */
+            date: string;
+            spot: number;
+            /**
+             * Format: date
+             * @description Day of a split or similar event: the sessions stop before it
+             */
+            until?: string;
+            ideas: components["schemas"]["BacktestIdea"][];
+        };
+        BacktestIdea: {
+            structure: components["schemas"]["Structure"];
+            /** Format: date */
+            expiry: string;
+            legs: components["schemas"]["Leg"][];
+            /** @description Net price per unit, positive when paid and negative when received */
+            cost: number;
+            /** @description Absent without a limit */
+            max_profit?: number;
+            /** @description Absent without a limit */
+            max_loss?: number;
+            levels: components["schemas"]["Levels"];
+            plan?: components["schemas"]["Plan"];
+            /** @description What one unit ties up: the price paid or, when more, what can be lost. Absent when the loss has no limit */
+            capital?: number;
+            exit: components["schemas"]["BacktestExit"];
+            hold?: components["schemas"]["BacktestSettlement"];
+            /** @description Net price per unit from the entry to the exit, oldest first */
+            series: components["schemas"]["SymbolPoint"][];
+        };
+        /** @description Held to the expiry. Absent when the stored sessions end before */
+        BacktestSettlement: {
+            /** Format: date */
+            date: string;
+            /** @description Net price per unit on that session */
+            value: number;
+            /** @description Per unit */
+            profit: number;
+            /** @description Profit as a share of the capital */
+            profit_share?: number;
+        };
+        BacktestExit: {
+            /** Format: date */
+            date: string;
+            /** @description Net price per unit on that session */
+            value: number;
+            /** @description Per unit */
+            profit: number;
+            /** @description Profit as a share of the capital */
+            profit_share?: number;
+            /**
+             * @description Open when the stored sessions end before any exit
+             * @enum {string}
+             */
+            reason: "stop" | "target" | "take_profit" | "exit_by" | "expiry" | "open";
+        };
+        SymbolPoint: {
+            /** Format: date */
+            date: string;
+            /** @description Net price per unit */
+            value: number;
+            spot: number;
+        };
+        /**
+         * @description For information only. It is not investment advice
+         * @example {
+         *       "underlying": "PETR4",
          *       "units": 100,
          *       "legs": [
          *         {
@@ -2802,6 +2960,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StrategyHistory"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    backtestStrategies: {
+        parameters: {
+            query: {
+                /** @description A past day with sessions after it */
+                date: string;
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ideas of that session and their results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backtest"];
                 };
             };
             400: components["responses"]["Problem"];

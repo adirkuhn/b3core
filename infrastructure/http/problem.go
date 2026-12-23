@@ -83,6 +83,7 @@ var expected = []struct {
 	{strategy.ErrNotOpen, http.StatusConflict, "ALREADY_DECIDED", nil},
 	{strategy.ErrInvalidLegs, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"legs", "INVALID_LEGS"}}},
 	{strategy.ErrNoChart, http.StatusConflict, "TOO_LITTLE_HISTORY", nil},
+	{strategy.ErrNoLaterSessions, http.StatusBadRequest, "NO_LATER_SESSIONS", []fieldError{{"date", "NO_LATER_SESSIONS"}}},
 	{strategy.ErrTooManyStrategies, http.StatusConflict, "TOO_MANY_STRATEGIES", nil},
 	{strategy.ErrMixedExpiries, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"legs", "MIXED_EXPIRIES"}}},
 	{journal.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},

@@ -413,6 +413,36 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}/backtest:
+    get:
+      tags: [strategy]
+      operationId: backtestStrategies
+      summary: What the engine would have suggested after a past session, and how each idea would have ended. Saves nothing
+      description: |
+        The engine runs with today's rules on the last session up to the date. Each idea is followed on the stored closes
+        of the sessions after it and left at the first of its stop, a target without a stop beyond it, its take profit, the
+        last session of its plan and its expiry, where it is worth its payoff. Holding it to the expiry is shown apart.
+        Results are per unit, without fees, slippage or taxes. Prices are not adjusted, so the sessions end before a
+        split or similar event. For information only: it is not investment advice.
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+        - name: date
+          in: query
+          required: true
+          description: A past day with sessions after it
+          schema: { type: string, format: date, examples: ["2026-09-15"] }
+      responses:
+        "200":
+          description: The ideas of that session and their results
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Backtest" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/suggestions:
     get:
       tags: [strategy]
@@ -1897,6 +1927,85 @@ components:
         max_pain_expiry: { type: string, format: date }
         net: { type: number, description: Net exposure at the spot, in reais traded by dealers for a move of 1% }
         containment: { type: boolean, description: True when net is positive, which tends to hold the price; false when moves tend to accelerate }
+    Backtest:
+      type: object
+      description: For information only. It is not investment advice
+      additionalProperties: false
+      required: [underlying, date, spot, ideas]
+      properties:
+        underlying: { $ref: "#/components/schemas/Ticker" }
+        date: { type: string, format: date, description: The session analysed, the last one up to the date asked for }
+        spot: { type: number, minimum: 0 }
+        until: { type: string, format: date, description: "Day of a split or similar event: the sessions stop before it" }
+        ideas: { type: array, maxItems: 60, items: { $ref: "#/components/schemas/BacktestIdea" } }
+      examples:
+        - underlying: PETR4
+          date: "2026-09-15"
+          spot: 40
+          ideas:
+            - structure: bull_call_spread
+              expiry: "2026-10-16"
+              legs: [{ side: buy, instrument: call, ticker: PETRJ40, strike: 40, price: 1.5, quantity: 1 }, { side: sell, instrument: call, ticker: PETRJ44, strike: 44, price: 0.5, quantity: 1 }]
+              cost: 1
+              max_profit: 3
+              max_loss: 1
+              levels: { entry: 40, stop_lower: 38, target_upper: 44 }
+              capital: 1
+              exit: { date: "2026-10-02", value: 2.1, profit: 1.1, profit_share: 1.1, reason: take_profit }
+              hold: { date: "2026-10-16", value: 3, profit: 2, profit_share: 2 }
+              series: [{ date: "2026-09-15", value: 1, spot: 40 }, { date: "2026-10-02", value: 2.1, spot: 43.2 }]
+    BacktestIdea:
+      type: object
+      additionalProperties: false
+      required: [structure, expiry, legs, cost, levels, exit, series]
+      properties:
+        structure: { $ref: "#/components/schemas/Structure" }
+        expiry: { type: string, format: date }
+        legs: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/Leg" } }
+        cost: { type: number, description: "Net price per unit, positive when paid and negative when received" }
+        max_profit: { type: number, description: Absent without a limit }
+        max_loss: { type: number, description: Absent without a limit }
+        levels: { $ref: "#/components/schemas/Levels" }
+        plan: { $ref: "#/components/schemas/Plan" }
+        capital: { type: number, minimum: 0, description: "What one unit ties up: the price paid or, when more, what can be lost. Absent when the loss has no limit" }
+        exit: { $ref: "#/components/schemas/BacktestExit" }
+        hold: { $ref: "#/components/schemas/BacktestSettlement" }
+        series:
+          type: array
+          maxItems: 400
+          description: Net price per unit from the entry to the exit, oldest first
+          items: { $ref: "#/components/schemas/SymbolPoint" }
+    BacktestSettlement:
+      type: object
+      additionalProperties: false
+      description: Held to the expiry. Absent when the stored sessions end before
+      required: [date, value, profit]
+      properties:
+        date: { type: string, format: date }
+        value: { type: number, description: Net price per unit on that session }
+        profit: { type: number, description: Per unit, without fees and taxes }
+        profit_share: { type: number, description: Profit as a share of the capital }
+    BacktestExit:
+      type: object
+      additionalProperties: false
+      required: [date, value, profit, reason]
+      properties:
+        date: { type: string, format: date }
+        value: { type: number, description: Net price per unit on that session }
+        profit: { type: number, description: Per unit, without fees and taxes }
+        profit_share: { type: number, description: Profit as a share of the capital }
+        reason:
+          type: string
+          enum: [stop, target, take_profit, exit_by, expiry, open]
+          description: Open when the stored sessions end before any exit
+    SymbolPoint:
+      type: object
+      additionalProperties: false
+      required: [date, value, spot]
+      properties:
+        date: { type: string, format: date }
+        value: { type: number, description: Net price per unit }
+        spot: { type: number, minimum: 0 }
     StrategyHistory:
       type: object
       description: For information only. It is not investment advice

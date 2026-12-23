@@ -185,13 +185,27 @@ func rsiReached(bars []Bar, met func(float64) bool) bool {
 	return false
 }
 
+// FirstCorporateAction returns the index of the first bar after a split or
+// similar event, and false without one.
+func FirstCorporateAction(bars []Bar) (int, bool) {
+	for i := 1; i < len(bars); i++ {
+		if isCorporateAction(bars[i-1], bars[i]) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func isCorporateAction(before, after Bar) bool {
+	return after.Distribution != before.Distribution && math.Abs(after.Open/before.Close-1) > exGap
+}
+
 // SinceCorporateAction drops the bars before the last split or similar event.
 // Prices are not adjusted, so such an event would look like a crash. A real
 // crash does not change the distribution number.
 func SinceCorporateAction(bars []Bar) []Bar {
 	for i := len(bars) - 1; i > 0; i-- {
-		gap := bars[i].Open/bars[i-1].Close - 1
-		if bars[i].Distribution != bars[i-1].Distribution && math.Abs(gap) > exGap {
+		if isCorporateAction(bars[i-1], bars[i]) {
 			return bars[i:]
 		}
 	}
