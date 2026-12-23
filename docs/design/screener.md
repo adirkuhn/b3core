@@ -66,6 +66,5 @@ The thresholds and the liquidity gate are settings of the `screener` group. Each
 
 - Units such as SANB11 and TAEE11: the price and liquidity come from the ON and PN.
 - ON and PN with different rights are priced as the same shares.
-- History adjusted for splits: the analysis still starts after the last one.
 
 - Ceiling prices (Bazin, Graham, Lynch, DCF) with a margin of safety.

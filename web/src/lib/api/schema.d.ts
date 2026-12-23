@@ -162,8 +162,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List bars of minutes, days, weeks or months, oldest first. Prices are not adjusted for corporate actions
-         * @description The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session. Bars of minutes exist only for the sessions whose trades were imported, at most the newest 2600 are returned, and times without trades have no bar. Assets with delayed quotes also have provisional bars of the latest session until the official ones are imported. From 60m on they count from the opening at 10:00, and the closing call belongs to the last bar of the session.
+         * List bars of minutes, days, weeks or months, oldest first. Daily bars are adjusted for splits and groupings
+         * @description Unless adjusted is false, the prices of the sessions before each split or grouping are divided by its ratio, read from a new distribution with an opening gap of a usual ratio. Dividends are not adjusted, and neither are bars of minutes. The limit counts sessions before they are joined, so 252 sessions give about 52 weeks. A week starts on Monday, and a joined bar carries the date of its first session. Bars of minutes exist only for the sessions whose trades were imported, at most the newest 2600 are returned, and times without trades have no bar. Assets with delayed quotes also have provisional bars of the latest session until the official ones are imported. From 60m on they count from the opening at 10:00, and the closing call belongs to the last bar of the session.
          */
         get: operations["listBars"];
         put?: never;
@@ -3228,6 +3228,8 @@ export interface operations {
                 to?: components["parameters"]["ToDate"];
                 limit?: components["parameters"]["BarLimit"];
                 interval?: "day" | "week" | "month" | "5m" | "15m" | "30m" | "60m" | "120m" | "240m";
+                /** @description Whether sessions before a split or grouping are divided by its ratio */
+                adjusted?: boolean;
             };
             header?: never;
             path: {

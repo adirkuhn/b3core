@@ -34,6 +34,7 @@ type fakeMarket struct {
 	to       time.Time
 	limit    int
 	interval chart.Interval
+	adjusted bool
 	expiry   time.Time
 }
 
@@ -58,8 +59,8 @@ func (f *fakeMarket) Assets(_ context.Context, filter market.AssetFilter) ([]mar
 func (f *fakeMarket) Asset(context.Context, string) (appmarket.AssetDetail, error) {
 	return appmarket.AssetDetail{AssetBar: sampleAsset(), Quote: &market.DelayedQuote{Price: 11, FetchedAt: time.Now()}}, f.err
 }
-func (f *fakeMarket) Bars(_ context.Context, _ string, to time.Time, limit int, interval chart.Interval) ([]market.AssetBar, error) {
-	f.to, f.limit, f.interval = to, limit, interval
+func (f *fakeMarket) Bars(_ context.Context, _ string, to time.Time, limit int, interval chart.Interval, adjusted bool) ([]market.AssetBar, error) {
+	f.to, f.limit, f.interval, f.adjusted = to, limit, interval, adjusted
 	return []market.AssetBar{sampleAsset()}, f.err
 }
 func (f *fakeMarket) Chain(_ context.Context, _ string, expiry time.Time) (appmarket.Chain, error) {
@@ -216,11 +217,11 @@ func TestMarketParameters(t *testing.T) {
 		t.Errorf("assets without change and closes: %s", body)
 	}
 	get("/assets/ABCD3/bars?to=2026-12-18&limit=3")
-	if !f.market.to.Equal(friday) || f.market.limit != 3 || f.market.interval != chart.Daily {
+	if !f.market.to.Equal(friday) || f.market.limit != 3 || f.market.interval != chart.Daily || !f.market.adjusted {
 		t.Errorf("to = %v, limit = %d, interval = %q", f.market.to, f.market.limit, f.market.interval)
 	}
-	get("/assets/ABCD3/bars?interval=week")
-	if f.market.interval != chart.Weekly {
+	get("/assets/ABCD3/bars?interval=week&adjusted=false")
+	if f.market.interval != chart.Weekly || f.market.adjusted {
 		t.Errorf("interval = %q", f.market.interval)
 	}
 	body = get("/assets/ABCD3/bars?to=2026-12-18&interval=120m&limit=7")

@@ -62,3 +62,17 @@ func cutPage[T any](items []T, limit int, id func(T) uuid.UUID) (page []T, next 
 	}
 	return items[:limit], id(items[limit-1]).String()
 }
+
+// queryBool accepts true, false or nothing, which is the missing value.
+func queryBool(c *gin.Context, name string, missing bool) (bool, bool) {
+	switch c.Query(name) {
+	case "":
+		return missing, true
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	}
+	invalidParameter(c, name)
+	return false, false
+}

@@ -95,3 +95,27 @@ func TestAnalysisReadsTheVolatility(t *testing.T) {
 		}
 	}
 }
+
+// splitBars split 2 for 1 twenty sessions before the last.
+type splitBars struct{ barsUntil }
+
+func (b splitBars) Bars(ctx context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error) {
+	bars, _ := b.barsUntil.Bars(ctx, ticker, to, limit)
+	for i := range bars {
+		if i >= len(bars)-20 {
+			bars[i].Open, bars[i].High, bars[i].Low, bars[i].Close, bars[i].Distribution = 5, 5.5, 4.5, 5, 1
+		}
+	}
+	return bars, nil
+}
+
+// TestAnalysisReadsThroughASplit: the history before a split is divided by
+// its ratio instead of being dropped.
+func TestAnalysisReadsThroughASplit(t *testing.T) {
+	monday := calendar.Date(2026, 12, 21)
+	got, err := app.NewAnalyseAsset(&world{}, splitBars{barsUntil{last: monday, market: monday}}, stored{}).
+		Execute(t.Context(), "ABCD4", calendar.Date(2026, 12, 22))
+	if err != nil || got.Sessions != 80 || got.Chart == nil {
+		t.Errorf("sessions = %d, chart = %v, %v", got.Sessions, got.Chart != nil, err)
+	}
+}

@@ -87,14 +87,14 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 	return a, nil
 }
 
-// ReadHorizons reads the horizons of the bars since the last corporate action,
-// and how they agree.
+// ReadHorizons reads the horizons of the bars, adjusted for splits, and how
+// they agree.
 func ReadHorizons(bars []market.AssetBar) ([]chart.HorizonAnalysis, *chart.Agreement) {
 	prices := make([]chart.Bar, len(bars))
 	for i, b := range bars {
 		prices[i] = b.Bar
 	}
-	prices = chart.SinceCorporateAction(prices)
+	prices = chart.Adjusted(prices)
 	horizons := chart.Horizons(prices)
 	if len(horizons) == 0 {
 		return nil, nil
@@ -114,7 +114,7 @@ func Analyse(bars []market.AssetBar, thresholds chart.Thresholds) Analysis {
 			volatilities = append(volatilities, *b.Volatility)
 		}
 	}
-	prices = chart.SinceCorporateAction(prices)
+	prices = chart.Adjusted(prices)
 	a := Analysis{Ticker: last.Ticker, Date: last.Date, Close: last.Close, Sessions: len(prices),
 		Volatility: last.Volatility, Calendar: calendar.ContextOf(last.Date)}
 	if found, ok := chart.Analyse(prices, thresholds); ok {

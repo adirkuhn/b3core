@@ -5,6 +5,7 @@ package fundamentals
 import (
 	"cmp"
 	"errors"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"math"
 	"slices"
 	"strings"
@@ -169,36 +170,9 @@ type PriceGap struct {
 	After  float64 // the open of the session
 }
 
-// usualRatios are the new shares for each old one that companies use:
-// splits, bonuses in shares and their inverses, groupings.
-var usualRatios = func() []float64 {
-	out := []float64{1.2, 1.25, 1.5}
-	for _, n := range []float64{2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 16, 20, 25, 30, 40, 50, 60, 80, 100, 200, 250, 500, 1000} {
-		out = append(out, n)
-	}
-	for _, r := range slices.Clone(out) {
-		out = append(out, 1/r)
-	}
-	return out
-}()
-
-// splitTolerance allows a dividend or a move on the day of the event.
-const splitTolerance = 0.05
-
 // SplitRatio returns the new shares for each old one that a gap tells, and
 // false when the gap is no usual ratio.
-func SplitRatio(before, after float64) (float64, bool) {
-	if before <= 0 || after <= 0 {
-		return 0, false
-	}
-	x := before / after
-	for _, r := range usualRatios {
-		if math.Abs(math.Log(x/r)) < math.Log(1+splitTolerance) {
-			return r, true
-		}
-	}
-	return 0, false
-}
+func SplitRatio(before, after float64) (float64, bool) { return chart.SplitRatio(before, after) }
 
 // After applies the splits and groupings of each class since the count. A
 // gap of no usual ratio leaves the count unverified.

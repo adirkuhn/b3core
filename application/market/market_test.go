@@ -374,11 +374,12 @@ func TestAnalyse(t *testing.T) {
 		agreement == nil || agreement.Kind != chart.Aligned {
 		t.Errorf("horizons %+v, agreement %+v", horizons, agreement)
 	}
-	bars[110].Open, bars[119].Volatility = 5, nil // a split, and no options today
+	// A corporate action of no usual ratio ends the history, and no options today.
+	bars[110].Open, bars[119].Volatility = 150, nil
 	if got := app.Analyse(bars, chart.DefaultThresholds); got.Chart != nil || got.Sessions > 10 || got.VolatilityRank != nil {
-		t.Errorf("after a split: %+v", got)
+		t.Errorf("after an odd gap: %+v", got)
 	}
 	if horizons, agreement := app.ReadHorizons(bars); len(horizons) != 0 || agreement != nil {
-		t.Errorf("horizons after a split: %+v", horizons)
+		t.Errorf("horizons after an odd gap: %+v", horizons)
 	}
 }

@@ -1,6 +1,9 @@
 package chart
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // Regime is what the chart of an asset does at the moment.
 type Regime string
@@ -214,4 +217,67 @@ func SinceCorporateAction(bars []Bar) []Bar {
 		}
 	}
 	return bars
+}
+
+// usualRatios are the new shares for each old one that companies use:
+// splits, bonuses in shares and their inverses, groupings.
+var usualRatios = func() []float64 {
+	out := []float64{1.2, 1.25, 1.5}
+	for _, n := range []float64{2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 16, 20, 25, 30, 40, 50, 60, 80, 100, 200, 250, 500, 1000} {
+		out = append(out, n)
+	}
+	for _, r := range slices.Clone(out) {
+		out = append(out, 1/r)
+	}
+	return out
+}()
+
+// splitTolerance allows a dividend or a move on the day of the event.
+const splitTolerance = 0.05
+
+// SplitRatio returns the new shares for each old one that a gap between a
+// close and the next open tells, and false when it is no usual ratio.
+func SplitRatio(before, after float64) (float64, bool) {
+	if before <= 0 || after <= 0 {
+		return 0, false
+	}
+	x := before / after
+	for _, r := range usualRatios {
+		if math.Abs(math.Log(x/r)) < math.Log(1+splitTolerance) {
+			return r, true
+		}
+	}
+	return 0, false
+}
+
+// Adjust returns the bars with those before each split or grouping divided
+// by its ratio, so that the history reads on through it. Volumes are in
+// reais and do not change. A corporate action of no usual ratio, such as a
+// large special dividend, cannot be undone: the bars before it keep only the
+// later ratios, and from is the index of the bar after it. The bars given
+// are not changed.
+func Adjust(bars []Bar) (out []Bar, from int) {
+	out = slices.Clone(bars)
+	factor := 1.0
+	for i := len(out) - 1; i > 0; i-- {
+		if isCorporateAction(bars[i-1], bars[i]) {
+			if r, ok := SplitRatio(bars[i-1].Close, bars[i].Open); ok {
+				factor *= r
+			} else if from == 0 {
+				from = i
+			}
+		}
+		if factor != 1 {
+			b := &out[i-1]
+			b.Open, b.High, b.Low, b.Close = b.Open/factor, b.High/factor, b.Low/factor, b.Close/factor
+		}
+	}
+	return out, from
+}
+
+// Adjusted returns the adjusted bars that read on: those after the last
+// corporate action of no usual ratio.
+func Adjusted(bars []Bar) []Bar {
+	out, from := Adjust(bars)
+	return out[from:]
 }

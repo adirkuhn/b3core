@@ -67,7 +67,7 @@ type (
 	Market interface {
 		Assets(ctx context.Context, filter market.AssetFilter) ([]market.AssetBar, error)
 		Asset(ctx context.Context, ticker string) (appmarket.AssetDetail, error)
-		Bars(ctx context.Context, ticker string, to time.Time, limit int, interval chart.Interval) ([]market.AssetBar, error)
+		Bars(ctx context.Context, ticker string, to time.Time, limit int, interval chart.Interval, adjusted bool) ([]market.AssetBar, error)
 		Intraday(ctx context.Context, ticker string, to time.Time, sessions, minutes int) ([]market.IntradayBar, error)
 		Chain(ctx context.Context, ticker string, expiry time.Time) (appmarket.Chain, error)
 		Option(ctx context.Context, ticker string, expiry time.Time) (market.OptionQuote, error)

@@ -561,7 +561,11 @@ func (d API) listBars(c *gin.Context) {
 		invalidParameter(c, "interval")
 		return
 	}
-	found, err := d.Market.Bars(c.Request.Context(), ticker, to, limit, interval)
+	adjusted, ok := queryBool(c, "adjusted", true)
+	if !ok {
+		return
+	}
+	found, err := d.Market.Bars(c.Request.Context(), ticker, to, limit, interval, adjusted)
 	if err != nil {
 		d.fail(c, err)
 		return

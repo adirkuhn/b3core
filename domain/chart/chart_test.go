@@ -168,3 +168,64 @@ func TestSinceCorporateAction(t *testing.T) {
 		}
 	}
 }
+
+// Prices are not adjusted. A split or grouping of a usual ratio divides the
+// bars before it, so the history reads on; any other such gap still ends it.
+func TestAdjustedUndoesSplits(t *testing.T) {
+	for name, tt := range map[string]struct {
+		open       float64
+		bars       int
+		firstClose float64
+	}{
+		"split 2 for 1": {50, 100, 50},
+		"grouping 1:10": {1000, 100, 1000},
+		"odd gap":       {60, 40, 60},
+		"dividend":      {95, 100, 100},
+	} {
+		series := bars(100, func(i int) float64 {
+			if i < 60 {
+				return 100
+			}
+			return tt.open
+		})
+		for i := range series {
+			series[i].Distribution = 100
+			if i >= 60 {
+				series[i].Distribution = 101
+			}
+		}
+		series[60].Open = tt.open
+		got := chart.Adjusted(series)
+		if len(got) != tt.bars || got[0].Close != tt.firstClose || got[len(got)-1] != series[len(series)-1] {
+			t.Errorf("%s: %d bars, first close %v", name, len(got), got[0].Close)
+		}
+	}
+	// The series given is not changed.
+	series := bars(3, func(int) float64 { return 100 })
+	series[2].Open, series[2].Distribution = 50, 1
+	_ = chart.Adjusted(series)
+	if series[0].Close != 100 {
+		t.Error("the bars given were changed")
+	}
+}
+
+func TestAdjustKeepsTheBarsBeforeAnOddGap(t *testing.T) {
+	// A split of 2 for 1 at 80, after a gap of no usual ratio at 40.
+	series := bars(100, func(i int) float64 {
+		switch {
+		case i < 40:
+			return 100
+		case i < 80:
+			return 60
+		}
+		return 30
+	})
+	for i := range series {
+		series[i].Distribution = i / 40
+	}
+	series[40].Open, series[80].Open = 60, 30
+	got, from := chart.Adjust(series)
+	if from != 40 || len(got) != 100 || got[0].Close != 50 || got[50].Close != 30 || got[99].Close != 30 {
+		t.Errorf("from %d, closes %v %v %v", from, got[0].Close, got[50].Close, got[99].Close)
+	}
+}

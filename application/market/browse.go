@@ -63,14 +63,26 @@ func (uc *Browse) Asset(ctx context.Context, ticker string) (AssetDetail, error)
 }
 
 // Bars returns the last sessions up to a date, joined into the interval, or
-// ErrAssetNotFound. The limit counts sessions, before they are joined.
-func (uc *Browse) Bars(ctx context.Context, ticker string, to time.Time, limit int, interval chart.Interval) ([]market.AssetBar, error) {
+// ErrAssetNotFound. The limit counts sessions, before they are joined. With
+// adjusted, the sessions before each split or grouping are divided by its
+// ratio before they are joined.
+func (uc *Browse) Bars(ctx context.Context, ticker string, to time.Time, limit int, interval chart.Interval, adjusted bool) ([]market.AssetBar, error) {
 	bars, err := read(ctx, uc, func(ctx context.Context) ([]market.AssetBar, error) {
 		if _, err := uc.reader.Asset(ctx, ticker); err != nil {
 			return nil, err
 		}
 		return uc.reader.Bars(ctx, ticker, to, limit)
 	})
+	if adjusted && len(bars) > 0 {
+		prices := make([]chart.Bar, len(bars))
+		for i, b := range bars {
+			prices[i] = b.Bar
+		}
+		prices, _ = chart.Adjust(prices)
+		for i := range bars {
+			bars[i].Bar = prices[i]
+		}
+	}
 	return market.ResampleBars(bars, interval), err
 }
 
