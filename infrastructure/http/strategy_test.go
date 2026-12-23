@@ -41,6 +41,7 @@ type fakeDesk struct {
 	reopen     appjournal.ReopenLegInput
 	backtest   appstrategy.BacktestInput
 	filter     strategy.Filter
+	ideas      strategy.IdeaFilter
 	tradeState *bool
 }
 
@@ -123,6 +124,35 @@ type fakeIgnore struct{ *fakeDesk }
 func (f fakeIgnore) Execute(_ context.Context, user identity.Identity, _ uuid.UUID, _ events.Origin) error {
 	f.user = user
 	return f.err
+}
+
+type fakeIdeas struct{ *fakeDesk }
+
+func (f fakeIdeas) Execute(_ context.Context, filter strategy.IdeaFilter) ([]strategy.Scenario, int, error) {
+	f.ideas = filter
+	s := sampleSuggestion()
+	return []strategy.Scenario{{Key: s.Key, Date: s.Date, Expiry: s.Expiry, Legs: s.Legs, Idea: &s.Idea}}, 3, f.err
+}
+
+func TestMarketIdeasPage(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/ideas?structure=long_straddle&ticker=ABCD4&cursor=1&limit=1", "")))
+	if w.Code != 200 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	if f.desk.ideas != (strategy.IdeaFilter{Structure: strategy.LongStraddle, Underlying: "ABCD4", Offset: 1, Limit: 1}) {
+		t.Errorf("filter = %+v", f.desk.ideas)
+	}
+	body := w.Body.String()
+	for _, want := range []string{`"total":3`, `"next_cursor":"2"`, `"structure":"long_straddle"`, `"prob_theoretical":0.4`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s in %s", want, body)
+		}
+	}
+	if strings.Contains(body, `"id"`) || strings.Contains(body, `"status"`) || strings.Contains(body, `"prob_historical"`) {
+		t.Errorf("an idea of the market belongs to nobody: %s", body)
+	}
 }
 
 type fakeSuggestions struct{ *fakeDesk }
@@ -241,6 +271,11 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		code               string
 	}{
 		{"POST", "/assets/ABCD4/suggestions", "", nil, 200, ""},
+		{"GET", "/ideas?structure=iron_condor&limit=5", "", nil, 200, ""},
+		{"GET", "/ideas?structure=custom", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/ideas?structure=DROP", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/ideas?ticker=abc", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/ideas?cursor=-1", "", nil, 400, "INVALID_PARAMETER"},
 		{"POST", "/assets/ABCD4/suggestions", "", market.ErrAssetNotFound, 404, "NOT_FOUND"},
 		{"POST", "/assets/ABCD4/suggestions", "", market.ErrOutdatedPrices, 409, "OUTDATED_PRICES"},
 		{"POST", "/assets/ABCD4/strategies/evaluate", order, market.ErrOutdatedPrices, 409, "OUTDATED_PRICES"},

@@ -130,6 +130,27 @@ Context, location, target, trigger: a Bollinger re-entry now calls for a debit s
 
 The builder draws the strategy like a custom symbol: the net price of one unit in each past session, from the stored closes of its legs (`POST /api/v1/assets/{ticker}/strategies/history`). It starts at the first session in which every option leg had traded, a leg that did not trade keeps its last close, and a share leg takes the close of the asset. Nothing is saved. A unit is the legs divided by their greatest common quantity, as when a strategy is saved.
 
+## Fair volatility, more expiries and the ideas of the market
+
+Most shares sit in the middle volatility bracket, where the engine used to offer one or two structures. Now:
+
+- **Uptrend or bullish reversal, fair volatility:** bull call spread, bull put spread, covered call, collar, rate trade.
+- **Downtrend or bearish reversal, fair volatility:** bear put spread, bear call spread, collar.
+- **Range, fair volatility:** equity butterfly, time slide, covered call, rate trade. With cheap options and no Copom
+  meeting before the expiry: equity butterfly, time slide, rate trade.
+
+`strategy.Consider` returns the ideas and the structures left out, with the reason of the last expiry tried:
+`no_expiry`, `not_at_level`, `no_strikes`, `implausible` or `target_in_valley`. A structure without the strikes or
+prices it needs is tried on up to three expiries, from the closest to the typical one; a target in the valley stops
+there, because a later expiry does not make the move bigger. The delta tolerance is 0.15 (was 0.12). The 25% cap on
+a debit spread stays: it is a setting of the Admin Console.
+
+The scenarios job keeps the whole idea (levels, plan, returns and both probabilities) and runs the newest session
+first, so a backfill does not delay it. `GET /api/v1/ideas` lists the ideas of the latest session for every share
+with options, the most likely to profit in theory first and rate trades last, filtered by structure or ticker. They
+have no historical rate and belong to nobody: opening the asset creates the user's own suggestions. The event
+`strategy.scenarios.updated` counts the structures left out, as `structure:reason`, to tune the limits.
+
 ## Contract and storage
 
 - Batch 4: `Structure` gains the six two-expiry names; `Leg` gains `expiry` and `Suggestion` gains `payoff`. `Suggestion.legs` allows eight, since the Hexabox has seven.

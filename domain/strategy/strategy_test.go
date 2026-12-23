@@ -114,16 +114,19 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		// Options are bought only while cheap and sold only while rich.
 		// A target two usual days away is in the valley of a Boi, so there is none.
 		{chart.Uptrend, 0.1, []strategy.Structure{strategy.BullCallSpread, strategy.RateTrade}},
-		{chart.BullishReversal, 0.4, []strategy.Structure{strategy.Collar, strategy.RateTrade}},
+		// A fair volatility takes the spreads that buy and sell it about alike.
+		{chart.BullishReversal, 0.4, []strategy.Structure{strategy.BullCallSpread, strategy.BullPutSpread, strategy.CoveredCall,
+			strategy.Collar, strategy.RateTrade}},
 		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall, strategy.Sigo, strategy.Slide,
 			strategy.CoveredStrangle, strategy.BoosterVertical, strategy.BoosterReverse, strategy.RateTrade}},
 		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.BrokenWingPut, strategy.LeveragedFence, strategy.Collar}},
-		{chart.Downtrend, 0.4, []strategy.Structure{strategy.Collar}},
+		{chart.Downtrend, 0.4, []strategy.Structure{strategy.BearPutSpread, strategy.BearCallSpread, strategy.Collar}},
 		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar}},
 		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.EquityButterfly,
 			strategy.CoveredStraddle, strategy.Hexabox, strategy.RateTrade}},
-		{chart.Range, 0.4, []strategy.Structure{strategy.RateTrade}},
-		{chart.Range, 0.1, []strategy.Structure{strategy.RateTrade}}, // the Copom meets after the expiry
+		// The calendars need the price at a level, which it is not.
+		{chart.Range, 0.4, []strategy.Structure{strategy.EquityButterfly, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.Range, 0.1, []strategy.Structure{strategy.EquityButterfly, strategy.RateTrade}}, // the Copom meets after the expiry
 	} {
 		ideas := strategy.Suggest(situation(tt.regime, tt.rank))
 		if !slices.Equal(structures(ideas), tt.want) {
@@ -280,5 +283,55 @@ func TestStopsAreAtLeastAUsualSessionAway(t *testing.T) {
 		if !near(math.Abs(*stop-40), 0.8) || !near(math.Abs(*target-40), 1.6) {
 			t.Errorf("%s: stop %v, target %v", regime, *stop, *target)
 		}
+	}
+}
+
+// TestSuggestTriesTheNextExpiries: a structure that cannot be built on the
+// expiry closest to 21 sessions is built on the next closest.
+func TestSuggestTriesTheNextExpiries(t *testing.T) {
+	s := situation(chart.Uptrend, 0.9)
+	usual := calendar.Date(2027, 1, 22)
+	kept := s.Options[:0]
+	for _, o := range s.Options {
+		if !(o.Expiry.Equal(usual) && o.Kind == pricing.Put) {
+			kept = append(kept, o)
+		}
+	}
+	s.Options = kept
+	idea := find(t, strategy.Suggest(s), strategy.BullPutSpread)
+	if idea.Expiry.Equal(usual) {
+		t.Errorf("expiry = %s", idea.Expiry)
+	}
+	// The covered call still takes the usual expiry, which has its calls.
+	if idea := find(t, strategy.Suggest(s), strategy.CoveredCall); !idea.Expiry.Equal(usual) {
+		t.Errorf("covered call expiry = %s", idea.Expiry)
+	}
+}
+
+// TestConsiderTellsWhyAStructureWasLeftOut, so that the limits can be tuned.
+func TestConsiderTellsWhyAStructureWasLeftOut(t *testing.T) {
+	ideas, rejected := strategy.Consider(situation(chart.Range, 0.4))
+	if len(ideas) != 3 || !slices.Contains(rejected, strategy.Rejection{Structure: strategy.TimeSlide, Reason: strategy.NotAtLevel}) {
+		t.Errorf("ideas %v, rejected %+v", structures(ideas), rejected)
+	}
+	s := situation(chart.Uptrend, 0.4)
+	for i := range s.Options {
+		s.Options[i].Trades = 1
+	}
+	ideas, rejected = strategy.Consider(s)
+	if len(ideas) != 0 || len(rejected) != 1 || rejected[0].Reason != strategy.NoExpiry {
+		t.Errorf("without traded options: ideas %v, rejected %+v", structures(ideas), rejected)
+	}
+	s = situation(chart.Uptrend, 0.4)
+	kept := s.Options[:0]
+	for _, o := range s.Options {
+		if o.Kind == pricing.Call {
+			kept = append(kept, o)
+		}
+	}
+	s.Options = kept
+	_, rejected = strategy.Consider(s)
+	if !slices.Contains(rejected, strategy.Rejection{Structure: strategy.BullPutSpread, Reason: strategy.NoStrikes}) {
+		t.Errorf("without puts: %+v", rejected)
 	}
 }

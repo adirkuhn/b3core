@@ -47,6 +47,12 @@ func typeName(t reflect.Type) (string, error) {
 		return "string", nil
 	case reflect.Int:
 		return "integer", nil
+	case reflect.Map:
+		value, err := typeName(t.Elem())
+		if t.Key().Kind() != reflect.String || err != nil {
+			return "", fmt.Errorf("unsupported payload type %s", t)
+		}
+		return "object of " + value, nil
 	default:
 		return "", fmt.Errorf("unsupported payload type %s", t)
 	}

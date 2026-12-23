@@ -340,6 +340,7 @@ Past scenarios were created or settled.
 |---|---|---|
 | `created` | integer | Number of new scenarios |
 | `settled` | integer | Number of scenarios that expired |
+| `rejected` | object of integer | Structures that fit a situation but were left out, counted by structure and reason (no_expiry, not_at_level, no_strikes, implausible, target_in_valley) |
 
 ## `strategy.suggestion.created`
 

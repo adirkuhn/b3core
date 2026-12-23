@@ -367,6 +367,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what the engine suggests after the latest session for every asset with options
+         * @description The scenarios job runs the engine on every asset with a known volatility after each session. These ideas belong to nobody; opening the asset creates your own suggestions, with their historical rate. The most likely to profit at expiry under the log-normal model come first, except rate trades, which lend money rather than take a view and come last. It is no investment advice.
+         */
+        get: operations["listMarketIdeas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suggestions": {
         parameters: {
             query?: never;
@@ -2011,6 +2031,55 @@ export interface components {
              */
             scope: "same_situation" | "any_season" | "any_asset";
         };
+        /**
+         * @description A structure the engine suggests, that is, any but one built by hand
+         * @enum {string}
+         */
+        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao";
+        /** @description A suggestion of the engine for an asset after the latest session, which belongs to nobody. For information only */
+        MarketIdea: {
+            underlying: components["schemas"]["Ticker"];
+            /**
+             * Format: date
+             * @description The session whose prices were used
+             */
+            date: string;
+            structure: components["schemas"]["Structure"];
+            regime: components["schemas"]["Regime"];
+            /** @enum {string} */
+            iv_bracket: "low" | "middle" | "high" | "unknown";
+            /** @enum {string} */
+            season: "carnival" | "year_end" | "copom_week" | "expiry_week" | "ordinary";
+            /** Format: date */
+            expiry: string;
+            legs: components["schemas"]["Leg"][];
+            /** @description Only when a leg expires later, as in a suggestion */
+            payoff?: {
+                price: number;
+                profit: number;
+            }[];
+            /** @description Net price per unit, negative when received */
+            cost: number;
+            /** @description Per unit. Absent when it has no limit */
+            max_profit?: number;
+            /** @description Per unit */
+            max_loss?: number;
+            breakevens: number[];
+            levels: components["schemas"]["Levels"];
+            /** @description Share of the chart checks that support the regime */
+            prob_chart: number;
+            /** @description Chance of a profit at expiry under the log-normal model */
+            prob_theoretical: number;
+            plan?: components["schemas"]["Plan"];
+            returns?: components["schemas"]["Returns"];
+        };
+        MarketIdeaPage: {
+            items: components["schemas"]["MarketIdea"][];
+            /** @description Ideas that match the filter */
+            total: number;
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
         /** @description For information only. It is not investment advice */
         Suggestion: {
             /** Format: uuid */
@@ -3619,6 +3688,38 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMarketIdeas: {
+        parameters: {
+            query?: {
+                /** @description Only this structure */
+                structure?: components["schemas"]["EngineStructure"];
+                /** @description Only this underlying asset */
+                ticker?: components["schemas"]["Ticker"];
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the ideas */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketIdeaPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

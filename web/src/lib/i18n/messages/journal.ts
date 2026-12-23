@@ -66,7 +66,27 @@ const en = {
 	'ideas.after': 'after {day}',
 	'ideas.empty': 'No ideas here. Open an asset in the',
 	'ideas.market': 'market',
-	'ideas.empty_end': 'and ask for positions.'
+	'ideas.empty_end': 'and ask for positions.',
+	'ideas.see_market': 'Or see the ideas of the market today.',
+	'ideas.market_today': 'Market today',
+	'ideas.market_intro':
+		'What the engine suggests after the session of {day} for every share with traded options: {total} ideas, the most likely to profit at expiry in theory first; rate trades, which lend money rather than take a view, last.',
+	'ideas.market_own':
+		'They have no historical rate yet: open the asset to ask for your own, with the rate of past sessions, a plan and the journal. For information only, not investment advice.',
+	'ideas.market_empty':
+		'No idea of the engine fits this filter after the latest session. Choose another structure.',
+	'ideas.structure': 'Structure',
+	'ideas.any_structure': 'Any structure',
+	'ideas.filter': 'Filter',
+	'ideas.asset': 'Asset',
+	'ideas.regime': 'Regime',
+	'ideas.expiry': 'Expiry',
+	'ideas.cost': 'Cost per unit',
+	'ideas.max_profit': 'Max profit',
+	'ideas.max_loss': 'Max loss',
+	'ideas.prob_chart': 'Chart prob.',
+	'ideas.prob_theoretical': 'Theoretical prob.',
+	'ideas.unlimited': 'No limit'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -137,7 +157,27 @@ const pt: Record<keyof typeof en, string> = {
 	'ideas.after': 'após {day}',
 	'ideas.empty': 'Nenhuma ideia aqui. Abra um ativo no',
 	'ideas.market': 'mercado',
-	'ideas.empty_end': 'e peça posições.'
+	'ideas.empty_end': 'e peça posições.',
+	'ideas.see_market': 'Ou veja as ideias do mercado hoje.',
+	'ideas.market_today': 'Do mercado hoje',
+	'ideas.market_intro':
+		'O que o motor sugere após o pregão de {day} para cada ação com opções negociadas: {total} ideias, as mais prováveis de lucrar no vencimento, em teoria, primeiro; as operações de taxa, que emprestam dinheiro em vez de apostar numa direção, por último.',
+	'ideas.market_own':
+		'Ainda sem taxa histórica: abra o ativo para pedir as suas, com a taxa dos pregões passados, um plano e o diário. Só informação, não é recomendação de investimento.',
+	'ideas.market_empty':
+		'Nenhuma ideia do motor cabe neste filtro após o último pregão. Escolha outra estrutura.',
+	'ideas.structure': 'Estrutura',
+	'ideas.any_structure': 'Qualquer estrutura',
+	'ideas.filter': 'Filtrar',
+	'ideas.asset': 'Ativo',
+	'ideas.regime': 'Regime',
+	'ideas.expiry': 'Vencimento',
+	'ideas.cost': 'Custo por unidade',
+	'ideas.max_profit': 'Ganho máximo',
+	'ideas.max_loss': 'Perda máxima',
+	'ideas.prob_chart': 'Prob. do gráfico',
+	'ideas.prob_theoretical': 'Prob. teórica',
+	'ideas.unlimited': 'Sem limite'
 };
 
 export default { en, pt };

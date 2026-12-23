@@ -32,6 +32,8 @@ type TradeLegPayload struct {
 type ScenariosPayload struct {
 	Created int `json:"created" doc:"Number of new scenarios"`
 	Settled int `json:"settled" doc:"Number of scenarios that expired"`
+	// Rejected counts the structures left out, such as bull_put_spread:no_strikes.
+	Rejected map[string]int `json:"rejected,omitempty" doc:"Structures that fit a situation but were left out, counted by structure and reason (no_expiry, not_at_level, no_strikes, implausible, target_in_valley)"`
 }
 
 var (

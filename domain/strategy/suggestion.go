@@ -67,6 +67,17 @@ type Scenario struct {
 	Date   time.Time
 	Expiry time.Time
 	Legs   Position
+	// Idea is the whole suggestion, nil for scenarios made before it was kept.
+	Idea *Idea
+}
+
+// IdeaFilter chooses among the ideas of the latest session.
+type IdeaFilter struct {
+	// Structure and Underlying are empty for any.
+	Structure  Structure
+	Underlying string
+	Offset     int
+	Limit      int
 }
 
 // Outcome is the result of a scenario. Profit is nil when it cannot be told.
@@ -78,7 +89,7 @@ type Outcome struct {
 // Scenarios stores scenarios in the active transaction.
 type Scenarios interface {
 	// MissingSessions returns sessions without scenarios that have at least the
-	// given number of earlier sessions, oldest first.
+	// given number of earlier sessions: the newest session first, then the oldest.
 	MissingSessions(ctx context.Context, earlier, limit int) ([]time.Time, error)
 	// Optionable returns the assets with a known volatility on a day.
 	Optionable(ctx context.Context, date time.Time) ([]string, error)
@@ -87,6 +98,11 @@ type Scenarios interface {
 	// ordered by asset and expiry.
 	Expired(ctx context.Context, limit int) ([]Scenario, error)
 	Settle(ctx context.Context, outcomes []Outcome) error
+	// Latest returns the scenarios of the newest session that keep their idea,
+	// the most likely to profit in theory first but rate trades, which lend
+	// money rather than take a view, last, and how many the filter
+	// matches without its page.
+	Latest(ctx context.Context, f IdeaFilter) ([]Scenario, int, error)
 }
 
 // Status tells what the user did with a suggestion.

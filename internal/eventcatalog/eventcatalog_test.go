@@ -14,8 +14,9 @@ import (
 
 func TestRender(t *testing.T) {
 	type payload struct {
-		AssetID uuid.UUID `json:"asset_id" doc:"The asset"`
-		Count   int       `json:"count,omitempty" doc:"Rows imported"`
+		AssetID uuid.UUID      `json:"asset_id" doc:"The asset"`
+		Count   int            `json:"count,omitempty" doc:"Rows imported"`
+		Skipped map[string]int `json:"skipped" doc:"Rows left out"`
 	}
 	got, err := eventcatalog.Render([]events.Definition{{
 		Type: "market.asset.imported", SchemaVersion: 2, Description: "An asset was imported.", Payload: payload{},
@@ -31,6 +32,7 @@ func TestRender(t *testing.T) {
 		"Schema version: 2",
 		"| `asset_id` | uuid | The asset |",
 		"| `count` | integer | Rows imported |",
+		"| `skipped` | object of integer | Rows left out |",
 	} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("output lacks %q:\n%s", want, got)

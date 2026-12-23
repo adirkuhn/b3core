@@ -101,6 +101,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		AnalyseAsset: analyse,
 		ReadGamma:    market.NewReadGamma(transactor, postgres.MarketRepository{}, postgres.MarketRepository{}),
 
+		MarketIdeas:       strategy.NewBrowseIdeas(transactor, postgres.ScenarioRepository{}),
 		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, values, recorder, now),
 		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, now),
 		StrategyHistory:   strategy.NewSymbolHistory(transactor, analyse, postgres.MarketRepository{}, now),

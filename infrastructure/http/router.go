@@ -80,6 +80,10 @@ type (
 	AnalyseAsset interface {
 		Execute(ctx context.Context, ticker string, to time.Time) (appmarket.Analysis, error)
 	}
+	// MarketIdeas lists what the engine suggests after the latest session for every asset.
+	MarketIdeas interface {
+		Execute(ctx context.Context, f strategy.IdeaFilter) ([]strategy.Scenario, int, error)
+	}
 	// SuggestStrategies creates suggestions for a user.
 	SuggestStrategies interface {
 		Execute(ctx context.Context, input appstrategy.SuggestInput) ([]strategy.Suggestion, error)
@@ -243,6 +247,7 @@ type API struct {
 	ReadGamma    ReadGamma
 
 	SuggestStrategies SuggestStrategies
+	MarketIdeas       MarketIdeas
 	EvaluateStrategy  EvaluateStrategy
 	StrategyHistory   StrategyHistory
 	SaveStrategy      SaveStrategy
@@ -327,6 +332,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.GET("/screener", d.screenShares)
 	prices.POST("/assets/:ticker/strategies", d.saveStrategy)
 	prices.GET("/suggestions", d.listSuggestions)
+	prices.GET("/ideas", d.listMarketIdeas)
 	prices.GET("/suggestions/:id", d.getSuggestion)
 	private.POST("/suggestions/:id/ignore", d.ignoreSuggestion)
 	private.POST("/suggestions/:id/trade", d.openTrade)

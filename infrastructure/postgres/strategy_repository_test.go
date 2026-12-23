@@ -20,6 +20,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/infrastructure/postgres"
 	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
@@ -92,6 +93,16 @@ func TestFromScenariosToJournal(t *testing.T) {
 		app         = postgres.NewTransactor(openAs(t, pgtest.AppRole))
 		system      = events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
 	)
+	// The newest session comes first, so that a backfill does not delay its ideas.
+	if err := ingest.WithTenant(t.Context(), settings.SystemTenant, func(ctx context.Context) error {
+		got, err := scenarios.MissingSessions(ctx, 59, 2)
+		if len(got) != 2 || !got[0].Equal(today) || !got[1].Equal(dates[59]) {
+			t.Errorf("missing sessions = %v", got)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	update := appstrategy.NewUpdateScenarios(ingest, prices, scenarios, plain, recorder, clock)
 	n, err := update.Execute(t.Context(), appmarket.ImportInput{Date: today, Origin: system})
 	if err != nil || n < 61 {
@@ -107,6 +118,27 @@ func TestFromScenariosToJournal(t *testing.T) {
 	}
 	if created != 61 || settled < strategy.MinCases || won != settled {
 		t.Errorf("a bull spread in a steady uptrend wins: created %d, won %d of %d", created, won, settled)
+	}
+
+	// The ideas of the latest session are kept whole, for everyone.
+	browseIdeas := appstrategy.NewBrowseIdeas(postgres.NewTransactor(openAs(t, pgtest.AppRole)), scenarios)
+	ideas, total, err := browseIdeas.Execute(t.Context(), strategy.IdeaFilter{Limit: 50})
+	if err != nil || len(ideas) == 0 || total != len(ideas) {
+		t.Fatalf("ideas = %d of %d, %v", len(ideas), total, err)
+	}
+	for i, s := range ideas {
+		if !s.Date.Equal(today) || s.Idea == nil || s.Idea.ProbTheoretical <= 0 || len(s.Idea.Legs) == 0 ||
+			i > 0 && (ideas[i-1].Structure == strategy.RateTrade && s.Structure != strategy.RateTrade ||
+				ideas[i-1].Structure == s.Structure && s.Idea.ProbTheoretical > ideas[i-1].Idea.ProbTheoretical) {
+			t.Errorf("idea %d = %+v", i, s)
+		}
+	}
+	one, total, err := browseIdeas.Execute(t.Context(), strategy.IdeaFilter{Structure: ideas[0].Structure, Underlying: "ABCD4", Limit: 1})
+	if err != nil || len(one) != 1 || one[0].Structure != ideas[0].Structure || total < 1 {
+		t.Errorf("filtered = %+v, %d, %v", one, total, err)
+	}
+	if none, total, err := browseIdeas.Execute(t.Context(), strategy.IdeaFilter{Underlying: "NONE3", Limit: 1}); err != nil || len(none) != 0 || total != 0 {
+		t.Errorf("unknown asset = %+v, %d, %v", none, total, err)
 	}
 
 	ana, rui := seedUser(t), seedUser(t)

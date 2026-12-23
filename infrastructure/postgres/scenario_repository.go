@@ -15,7 +15,8 @@ type ScenarioRepository struct{}
 
 var _ strategy.Scenarios = ScenarioRepository{}
 
-// MissingSessions implements strategy.Scenarios.
+// MissingSessions implements strategy.Scenarios. The newest session comes
+// first, so that its ideas do not wait for a long backfill.
 func (ScenarioRepository) MissingSessions(ctx context.Context, earlier, limit int) ([]time.Time, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
@@ -24,7 +25,7 @@ func (ScenarioRepository) MissingSessions(ctx context.Context, earlier, limit in
 	var dates []time.Time
 	return dates, tx.Raw(`SELECT date FROM (SELECT DISTINCT date FROM daily_bars ORDER BY date OFFSET ?) d
 		WHERE NOT EXISTS (SELECT 1 FROM strategy_scenarios s WHERE s.date = d.date)
-		ORDER BY date LIMIT ?`, earlier, limit).Scan(&dates).Error
+		ORDER BY date = (SELECT max(date) FROM daily_bars) DESC, date LIMIT ?`, earlier, limit).Scan(&dates).Error
 }
 
 // Optionable implements strategy.Scenarios.
@@ -48,15 +49,33 @@ func (ScenarioRepository) Save(ctx context.Context, scenarios []strategy.Scenari
 		Season     string   `json:"season"`
 		Expiry     string   `json:"expiry"`
 		Legs       []legRow `json:"legs"`
+		// The idea, absent for scenarios without one.
+		Levels          *levelsRow  `json:"levels"`
+		Plan            *planRow    `json:"plan"`
+		Returns         *returnsRow `json:"returns"`
+		ProbChart       *float64    `json:"prob_chart"`
+		ProbTheoretical *float64    `json:"prob_theoretical"`
 	}
 	rows := make([]row, len(scenarios))
 	for i, s := range scenarios {
-		rows[i] = row{s.Underlying, s.Date.Format(time.DateOnly), string(s.Structure), string(s.Regime), string(s.Bracket),
-			string(s.Season), s.Expiry.Format(time.DateOnly), legRows(s.Legs)}
+		rows[i] = row{Underlying: s.Underlying, Date: s.Date.Format(time.DateOnly), Structure: string(s.Structure), Regime: string(s.Regime),
+			Bracket: string(s.Bracket), Season: string(s.Season), Expiry: s.Expiry.Format(time.DateOnly), Legs: legRows(s.Legs)}
+		if idea := s.Idea; idea != nil {
+			rows[i].Levels = new(levelsRow(idea.Levels))
+			if idea.Plan != nil {
+				rows[i].Plan = new(planRowOf(*idea.Plan))
+			}
+			if idea.Returns != nil {
+				rows[i].Returns = new(returnsRow(*idea.Returns))
+			}
+			rows[i].ProbChart, rows[i].ProbTheoretical = new(idea.ProbChart), new(idea.ProbTheoretical)
+		}
 	}
-	err := execJSON(ctx, `INSERT INTO strategy_scenarios (underlying, date, structure, regime, iv_bracket, season, expiry, legs)
+	err := execJSON(ctx, `INSERT INTO strategy_scenarios (underlying, date, structure, regime, iv_bracket, season, expiry, legs,
+			levels, plan, returns, prob_chart, prob_theoretical)
 		SELECT * FROM json_to_recordset(?::json) AS r(underlying text, date date, structure text, regime text, iv_bracket text,
-			season text, expiry date, legs jsonb)
+			season text, expiry date, legs jsonb, levels jsonb, plan jsonb, returns jsonb, prob_chart double precision,
+			prob_theoretical double precision)
 		ON CONFLICT DO NOTHING`, rows)
 	if err != nil {
 		return fmt.Errorf("save scenarios: %w", err)
@@ -113,4 +132,45 @@ func (ScenarioRepository) Settle(ctx context.Context, outcomes []strategy.Outcom
 		return fmt.Errorf("settle scenarios: %w", err)
 	}
 	return nil
+}
+
+// Latest implements strategy.Scenarios.
+func (ScenarioRepository) Latest(ctx context.Context, f strategy.IdeaFilter) ([]strategy.Scenario, int, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	const where = `FROM strategy_scenarios
+		WHERE prob_theoretical IS NOT NULL
+			AND date = (SELECT max(date) FROM strategy_scenarios WHERE prob_theoretical IS NOT NULL)
+			AND (? = '' OR structure = ?) AND (? = '' OR underlying = ?)`
+	args := []any{string(f.Structure), string(f.Structure), f.Underlying, f.Underlying}
+	var total int64
+	if err := tx.Raw("SELECT count(*) "+where, args...).Scan(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("count ideas: %w", err)
+	}
+	var rows []struct {
+		Underlying, Structure, Regime, IvBracket, Season string
+		Date, Expiry                                     time.Time
+		Legs, Levels, Plan, Returns                      []byte
+		ProbChart, ProbTheoretical                       float64
+	}
+	err = tx.Raw(`SELECT underlying, date, structure, regime, iv_bracket, season, expiry, legs, levels, plan, returns,
+			prob_chart, prob_theoretical `+where+`
+		ORDER BY structure = 'rate_trade', prob_theoretical DESC, underlying, structure OFFSET ? LIMIT ?`, append(args, f.Offset, f.Limit)...).Scan(&rows).Error
+	if err != nil {
+		return nil, 0, fmt.Errorf("list ideas: %w", err)
+	}
+	out := make([]strategy.Scenario, len(rows))
+	for i, r := range rows {
+		// The columns of a suggestion read the same way.
+		s, err := suggestionRow{Underlying: r.Underlying, Date: r.Date, Structure: r.Structure, Regime: r.Regime, IvBracket: r.IvBracket,
+			Season: r.Season, Expiry: r.Expiry, Legs: r.Legs, Levels: r.Levels, Plan: r.Plan, Returns: r.Returns,
+			ProbChart: r.ProbChart, ProbTheoretical: r.ProbTheoretical}.toDomain()
+		if err != nil {
+			return nil, 0, err
+		}
+		out[i] = strategy.Scenario{Key: s.Key, Date: s.Date, Expiry: s.Expiry, Legs: s.Legs, Idea: &s.Idea}
+	}
+	return out, int(total), nil
 }

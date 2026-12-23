@@ -66,11 +66,17 @@ func (uc *UpdateScenarios) Execute(ctx context.Context, input appmarket.ImportIn
 	}
 	var total events.ScenariosPayload
 	for _, session := range sessions {
-		n, err := uc.create(ctx, session, thresholds, rules)
+		n, rejected, err := uc.create(ctx, session, thresholds, rules)
 		if err != nil {
 			return 0, err
 		}
 		total.Created += n
+		for k, v := range rejected {
+			if total.Rejected == nil {
+				total.Rejected = map[string]int{}
+			}
+			total.Rejected[k] += v
+		}
 	}
 	for {
 		n, err := uc.settle(ctx)
@@ -97,8 +103,9 @@ func (uc *UpdateScenarios) inSystem(ctx context.Context, fn func(context.Context
 }
 
 // create uses only data up to the session.
-func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresholds chart.Thresholds, rules strategy.Rules) (int, error) {
+func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresholds chart.Thresholds, rules strategy.Rules) (int, map[string]int, error) {
 	var found []strategy.Scenario
+	var rejections map[string]int
 	err := uc.inSystem(ctx, func(ctx context.Context) error {
 		tickers, err := uc.scenarios.Optionable(ctx, session)
 		if err != nil {
@@ -111,17 +118,33 @@ func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresh
 			}
 			analysis := appmarket.Analyse(bars, thresholds)
 			analysis.Bracket = strategy.BracketOf(analysis.VolatilityRank, rules)
-			ideas, err := ideasFor(ctx, uc.market, analysis, rules)
+			ideas, rejected, err := consider(ctx, uc.market, analysis, rules)
 			if err != nil {
 				return err
 			}
 			for _, idea := range ideas {
-				found = append(found, strategy.Scenario{Key: keyOf(analysis, idea.Structure), Date: session, Expiry: idea.Expiry, Legs: idea.Legs})
+				found = append(found, strategy.Scenario{Key: keyOf(analysis, idea.Structure), Date: session, Expiry: idea.Expiry,
+					Legs: idea.Legs, Idea: &idea})
+			}
+			for _, r := range rejected {
+				if rejections == nil {
+					rejections = map[string]int{}
+				}
+				rejections[rejectionKey(r)]++
 			}
 		}
 		return uc.scenarios.Save(ctx, found)
 	})
-	return len(found), err
+	return len(found), rejections, err
+}
+
+// rejectionKey counts the structures left out by structure and reason, such
+// as bull_put_spread:no_strikes.
+func rejectionKey(r strategy.Rejection) string {
+	if r.Structure == "" {
+		return string(r.Reason)
+	}
+	return string(r.Structure) + ":" + string(r.Reason)
 }
 
 func (uc *UpdateScenarios) settle(ctx context.Context) (int, error) {

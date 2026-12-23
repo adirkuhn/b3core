@@ -20,7 +20,7 @@ const (
 	farthestDebit = 60
 	minTrades     = 5
 	// deltaTolerance is how far the delta of an option may be from the wanted one.
-	deltaTolerance = 0.12
+	deltaTolerance = 0.15
 )
 
 // Bracket tells whether options are cheap (Low), fair (Middle) or rich (High),
@@ -96,62 +96,128 @@ type Situation struct {
 	Rules   Rules
 }
 
+// Reason tells why a structure that fits the situation was left out.
+type Reason string
+
+// The reasons.
+const (
+	// NoExpiry means that no expiry has options traded enough to be priced.
+	NoExpiry Reason = "no_expiry"
+	// NotAtLevel means that a structure of two expiries needs the price at a level.
+	NotAtLevel Reason = "not_at_level"
+	// NoStrikes means that no expiry has the strikes, deltas or prices the structure needs.
+	NoStrikes Reason = "no_strikes"
+	// Implausible means that the prices gave no risk or no reward.
+	Implausible Reason = "implausible"
+	// TargetInValley means that a leveraged structure would lose at its target.
+	TargetInValley Reason = "target_in_valley"
+)
+
+// Rejection is a structure left out, and why. Structure is empty when the
+// whole situation was left out.
+type Rejection struct {
+	Structure Structure
+	Reason    Reason
+}
+
+// maxExpiries is how many expiries, from the closest to the typical one, a
+// structure is tried on.
+const maxExpiries = 3
+
 // Suggest returns the positions that fit, if any.
 func Suggest(s Situation) []Idea {
-	usual, ok1 := newMenu(s, nearestExpiry, typicalExpiry, farthestExpiry)
-	usual = usual.withLater(s)
-	debit, ok2 := newMenu(s, s.Rules.DebitMinSessions, s.Rules.DebitMinSessions, farthestDebit)
-	if !ok1 && !ok2 {
-		return nil
+	ideas, _ := Consider(s)
+	return ideas
+}
+
+// Consider returns the positions that fit, and the structures that fit the
+// situation but were left out, with the reason of the last expiry tried. A
+// structure without the strikes or prices it needs on one expiry is tried on
+// the next closest.
+func Consider(s Situation) ([]Idea, []Rejection) {
+	usual := newMenus(s, nearestExpiry, typicalExpiry, farthestExpiry)
+	for i := range usual {
+		usual[i] = usual[i].withLater(s)
+	}
+	debit := newMenus(s, s.Rules.DebitMinSessions, s.Rules.DebitMinSessions, farthestDebit)
+	if len(usual) == 0 && len(debit) == 0 {
+		return nil, []Rejection{{Reason: NoExpiry}}
+	}
+	sessions := 0
+	if len(usual) > 0 {
+		sessions = usual[0].sessions
 	}
 	walls := wallsOf(s)
 	trigger := located(s, walls, setupsOf(s))
 	var ideas []Idea
-	for _, structure := range structuresFor(s, usual.sessions, trigger) {
+	var rejected []Rejection
+	for _, structure := range structuresFor(s, sessions, trigger) {
 		if twoExpiries(structure) && !atLevel(s, walls, callSide(structure)) {
+			rejected = append(rejected, Rejection{structure, NotAtLevel})
 			continue
 		}
-		m, ok := usual, ok1
+		menus := usual
 		if longer(structure) {
-			m, ok = debit, ok2
+			menus = debit
 		}
-		if !ok {
-			continue
-		}
-		legs, ok := m.build(structure, s)
-		if !ok || !plausible(legs) {
-			continue
-		}
-		idea := Idea{
-			Structure: structure, Expiry: m.expiry, Legs: legs, Levels: levelsOf(structure, legs, s),
-			ProbChart: s.Chart.Score,
-			ProbTheoretical: legs.ProbabilityOfProfit(pricing.Distribution{Spot: s.Spot, Volatility: s.Volatility,
-				Years: float64(m.sessions) / pricing.SessionsPerYear, Rate: pricing.ContinuousRate(s.Selic)}),
-			Plan: new(planOf(structure, legs, m.expiry, s.Rules)),
-		}
-		if trigger != nil && structure == triggered(trigger.Direction) {
-			idea.Plan.Trigger = trigger.Name
-		}
-		if leveraged(structure) {
-			// It pays only past its valley: one whose target is in the valley
-			// would lose where it means to win.
-			target := idea.Levels.TargetUpper
-			if structure == LeveragedFence {
-				target = idea.Levels.TargetLower
+		reason := NoExpiry
+		for _, m := range menus {
+			idea, why, ok := ideaOf(s, m, structure, trigger)
+			if ok {
+				ideas = append(ideas, idea)
+				reason = ""
+				break
 			}
-			if target == nil || legs.ProfitAt(*target) <= 0 {
-				continue
-			}
-			if _, limited := legs.MaxProfit(); !limited {
-				idea.Plan.ProfitAtTarget = new(legs.ProfitAt(*target))
+			reason = why
+			// A target in the valley tells the move, not the expiry, is too small.
+			if why == TargetInValley {
+				break
 			}
 		}
-		if r, ok := ReturnsOf(legs, m.sessions, s.Selic); ok {
-			idea.Returns = &r
+		if reason != "" {
+			rejected = append(rejected, Rejection{structure, reason})
 		}
-		ideas = append(ideas, idea)
 	}
-	return ideas
+	return ideas, rejected
+}
+
+// ideaOf builds a structure on the expiry of a menu.
+func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Idea, Reason, bool) {
+	legs, ok := m.build(structure, s)
+	if !ok {
+		return Idea{}, NoStrikes, false
+	}
+	if !plausible(legs) {
+		return Idea{}, Implausible, false
+	}
+	idea := Idea{
+		Structure: structure, Expiry: m.expiry, Legs: legs, Levels: levelsOf(structure, legs, s),
+		ProbChart: s.Chart.Score,
+		ProbTheoretical: legs.ProbabilityOfProfit(pricing.Distribution{Spot: s.Spot, Volatility: s.Volatility,
+			Years: float64(m.sessions) / pricing.SessionsPerYear, Rate: pricing.ContinuousRate(s.Selic)}),
+		Plan: new(planOf(structure, legs, m.expiry, s.Rules)),
+	}
+	if trigger != nil && structure == triggered(trigger.Direction) {
+		idea.Plan.Trigger = trigger.Name
+	}
+	if leveraged(structure) {
+		// It pays only past its valley: one whose target is in the valley
+		// would lose where it means to win.
+		target := idea.Levels.TargetUpper
+		if structure == LeveragedFence {
+			target = idea.Levels.TargetLower
+		}
+		if target == nil || legs.ProfitAt(*target) <= 0 {
+			return Idea{}, TargetInValley, false
+		}
+		if _, limited := legs.MaxProfit(); !limited {
+			idea.Plan.ProfitAtTarget = new(legs.ProfitAt(*target))
+		}
+	}
+	if r, ok := ReturnsOf(legs, m.sessions, s.Selic); ok {
+		idea.Returns = &r
+	}
+	return idea, "", true
 }
 
 // longer tells the structures that buy options and need time: they take an
@@ -242,9 +308,11 @@ func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup) []St
 	return out
 }
 
-// regimeStructures buys options only while they are cheap and sells them only
-// while they are rich. Otherwise, and without a known volatility, it keeps to
-// the collar and the rate trade.
+// regimeStructures buys options alone only while they are cheap and sells
+// them alone only while they are rich. At a fair volatility it takes the
+// structures that buy and sell about as much volatility: vertical spreads,
+// the covered call, the butterfly and the calendar. Without a known
+// volatility it keeps to the collar and the rate trade.
 func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 	bracket := BracketOf(s.Rank, s.Rules)
 	switch s.Chart.Regime {
@@ -255,6 +323,8 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 		case High:
 			return []Structure{BullPutSpread, CoveredCall, Sigo, Slide, CoveredStrangle, BoosterVertical, BoosterReverse,
 				DiagonalBooster, ReverseDiagonalBooster, TimeSlide, SlideLeao, RateTrade}
+		case Middle:
+			return []Structure{BullCallSpread, BullPutSpread, CoveredCall, Collar, RateTrade}
 		default:
 			return []Structure{Collar, RateTrade}
 		}
@@ -264,6 +334,8 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 			return []Structure{BearPutSpread, BrokenWingPut, LeveragedFence, Collar}
 		case High:
 			return []Structure{BearCallSpread, Collar}
+		case Middle:
+			return []Structure{BearPutSpread, BearCallSpread, Collar}
 		default:
 			return []Structure{Collar}
 		}
@@ -274,6 +346,11 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 				HorizontalPutBooster, RateTrade}
 		case bracket == Low && s.Calendar.CopomKnown && s.Calendar.SessionsToCopom < sessionsToExpiry:
 			return []Structure{LongStraddle, RateTrade}
+		case bracket == Low:
+			// A calendar buys the later, cheap volatility; a butterfly costs little.
+			return []Structure{EquityButterfly, TimeSlide, RateTrade}
+		case bracket == Middle:
+			return []Structure{EquityButterfly, TimeSlide, CoveredCall, RateTrade}
 		default:
 			return []Structure{RateTrade}
 		}
@@ -302,6 +379,22 @@ type menu struct {
 	riskFree float64
 	// later is the menu of a later expiry, for structures with two.
 	later *menu
+}
+
+// newMenus returns the menus of up to maxExpiries expiries from nearest to
+// farthest sessions away, the closest to typical first.
+func newMenus(s Situation, nearest, typical, farthest int) []menu {
+	var out []menu
+	rest := s
+	for range maxExpiries {
+		m, ok := newMenu(rest, nearest, typical, farthest)
+		if !ok {
+			break
+		}
+		out = append(out, m)
+		rest.Options = slices.DeleteFunc(slices.Clone(rest.Options), func(o market.OptionQuote) bool { return o.Expiry.Equal(m.expiry) })
+	}
+	return out
 }
 
 // newMenu takes the expiry from nearest to farthest sessions away that is

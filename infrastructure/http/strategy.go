@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -138,6 +139,79 @@ func viewSuggestion(s strategy.Suggestion) suggestionView {
 		view.ProbHistorical = &historyView{Rate: h.Rate(), Wins: h.Wins, Cases: h.Cases, Scope: string(h.Scope)}
 	}
 	return view
+}
+
+// structurePattern is the form of a structure name; the contract lists them.
+var structurePattern = regexp.MustCompile(`^[a-z_]{1,40}$`)
+
+// marketIdeaView is a suggestion of the engine that belongs to nobody.
+type marketIdeaView struct {
+	Underlying      string            `json:"underlying"`
+	Date            string            `json:"date"`
+	Structure       string            `json:"structure"`
+	Regime          string            `json:"regime"`
+	Bracket         string            `json:"iv_bracket"`
+	Season          string            `json:"season"`
+	Expiry          string            `json:"expiry"`
+	Legs            []legView         `json:"legs"`
+	Payoff          []payoffPointView `json:"payoff,omitempty"`
+	Cost            float64           `json:"cost"`
+	MaxProfit       *float64          `json:"max_profit,omitempty"`
+	MaxLoss         *float64          `json:"max_loss,omitempty"`
+	Breakevens      []float64         `json:"breakevens"`
+	Levels          levelsView        `json:"levels"`
+	ProbChart       float64           `json:"prob_chart"`
+	ProbTheoretical float64           `json:"prob_theoretical"`
+	Plan            *planView         `json:"plan,omitempty"`
+	Returns         *returnsView      `json:"returns,omitempty"`
+}
+
+func viewMarketIdea(s strategy.Scenario) marketIdeaView {
+	v := viewSuggestion(strategy.Suggestion{Key: s.Key, Date: s.Date, Idea: *s.Idea})
+	return marketIdeaView{Underlying: v.Underlying, Date: v.Date, Structure: v.Structure, Regime: v.Regime, Bracket: v.Bracket,
+		Season: v.Season, Expiry: v.Expiry, Legs: v.Legs, Payoff: v.Payoff, Cost: v.Cost, MaxProfit: v.MaxProfit, MaxLoss: v.MaxLoss,
+		Breakevens: v.Breakevens, Levels: v.Levels, ProbChart: v.ProbChart, ProbTheoretical: v.ProbTheoretical, Plan: v.Plan, Returns: v.Returns}
+}
+
+type marketIdeaPage struct {
+	Items      []marketIdeaView `json:"items"`
+	Total      int              `json:"total"`
+	NextCursor string           `json:"next_cursor,omitempty"`
+}
+
+func (d API) listMarketIdeas(c *gin.Context) {
+	f := strategy.IdeaFilter{Structure: strategy.Structure(c.Query("structure")), Underlying: c.Query("ticker")}
+	if f.Structure != "" && (!structurePattern.MatchString(string(f.Structure)) || f.Structure == strategy.Custom) {
+		invalidParameter(c, "structure")
+		return
+	}
+	if f.Underlying != "" && !tickerPattern.MatchString(f.Underlying) {
+		invalidParameter(c, "ticker")
+		return
+	}
+	limit, ok := pageSize(c)
+	if !ok {
+		return
+	}
+	if cursor := c.Query("cursor"); cursor != "" {
+		n, err := strconv.Atoi(cursor)
+		if err != nil || n < 0 || n > 1_000_000 {
+			invalidParameter(c, "cursor")
+			return
+		}
+		f.Offset = n
+	}
+	f.Limit = limit
+	found, total, err := d.MarketIdeas.Execute(c.Request.Context(), f)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := marketIdeaPage{Items: mapped(found, viewMarketIdea), Total: total}
+	if f.Offset+len(found) < total {
+		view.NextCursor = strconv.Itoa(f.Offset + len(found))
+	}
+	c.JSON(http.StatusOK, view)
 }
 
 func (d API) suggestStrategies(c *gin.Context) {
