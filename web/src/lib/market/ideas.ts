@@ -32,7 +32,11 @@ const listed: Record<EngineStructure, true> = {
 	time_slide: true,
 	slide_leao: true,
 	put_backspread: true,
-	fence: true
+	fence: true,
+	thl: true,
+	thl_mesh: true,
+	thl_straddle: true,
+	thl_strangle: true
 };
 
 /** The structures the engine suggests, in the order of the contract. */

@@ -531,6 +531,10 @@ const en = {
 	'structure.rate_trade': 'Rate trade',
 	'structure.put_backspread': 'Leveraged bear spread (put backspread)',
 	'structure.fence': 'Fence',
+	'structure.thl': 'Line calendar (THL)',
+	'structure.thl_mesh': 'Mesh of line calendars',
+	'structure.thl_straddle': 'Financed line calendar at the money',
+	'structure.thl_strangle': 'Financed line calendar out of the money',
 	'structure.call_backspread': 'Boi (call backspread)',
 	'structure.diagonal_booster': 'Diagonal booster',
 	'structure.diagonal_booster.help':
@@ -626,6 +630,14 @@ const en = {
 		'Sells one put near the money and buys two below. It loses most at the bought strike and gains without limit, down to zero, on a strong fall. Only while options are cheap and the target is past the valley.',
 	'structure.fence.help':
 		'Holding the share, buys a put near the money and pays for it by selling a put below and a call above. It protects from the bought put down to the sold one, and gains up to the call.',
+	'structure.thl.help':
+		"Buys a call four to six months away and sells the call of the month at the same strike. At each expiry it sells the next month's call, while the price stays within two standard deviations.",
+	'structure.thl_mesh.help':
+		'Three line calendars: one at the money and one about a standard deviation of the month to each side. It earns over a wider range of prices than a single one.',
+	'structure.thl_straddle.help':
+		'Sells the put and the call of the month at the money to pay for part of the long call at the same strike. The put sold can be exercised on a fall.',
+	'structure.thl_strangle.help':
+		'Sells a put below and a call above the price, and buys the long call at the strike of the call sold. The put sold can be exercised on a fall.',
 	'structure.call_backspread.help':
 		'Sell one call near the money and buy two above. Gains without limit on a strong rise, keeps the credit on a fall, and loses most in the valley at the strike bought.',
 	'structure.custom.help': 'A strategy you built yourself.',
@@ -679,6 +691,8 @@ const en = {
 	'idea.protection': 'Protection',
 	'idea.protection.help': 'How far the share can fall until the expiry before the trade loses.',
 	'idea.danger': 'Valley',
+	'idea.roll':
+		"At each expiry, sell the next month's call at the same strike while the price stays between {low} and {high}.",
 	'idea.danger.help':
 		'The price at which the position loses most at the expiry: the strike of the two calls bought. Near it the sold call is paid out and the bought ones are worth little. Leave before the last ten sessions, when this costs the most.',
 	'idea.danger_at': 'Valley at {price}',
@@ -1278,6 +1292,10 @@ const pt: Record<keyof typeof en, string> = {
 	'structure.rate_trade': 'Operação de taxa',
 	'structure.put_backspread': 'Trava de baixa alavancada (put backspread)',
 	'structure.fence': 'Fence',
+	'structure.thl': 'THL (trava horizontal de linha)',
+	'structure.thl_mesh': 'Malha de THL',
+	'structure.thl_straddle': 'THL financiada no dinheiro',
+	'structure.thl_strangle': 'THL financiada fora do dinheiro',
 	'structure.call_backspread': 'Boi (call backspread)',
 	'structure.diagonal_booster': 'Booster diagonal',
 	'structure.diagonal_booster.help':
@@ -1374,6 +1392,14 @@ const pt: Record<keyof typeof en, string> = {
 		'Vende uma put perto do dinheiro e compra duas abaixo. Perde mais no strike comprado e ganha sem limite, até zero, numa queda forte. Só com opções baratas e alvo além do vale.',
 	'structure.fence.help':
 		'Com a ação na carteira, compra uma put perto do dinheiro e a paga vendendo uma put abaixo e uma call acima. Protege da put comprada até a vendida e ganha até a call.',
+	'structure.thl.help':
+		'Compra uma call de 4 a 6 meses e vende a call do mês no mesmo strike. A cada vencimento vende a call do mês seguinte, enquanto o preço fica na faixa de dois desvios padrão.',
+	'structure.thl_mesh.help':
+		'Três THLs: uma no dinheiro e uma a cerca de um desvio padrão do mês para cada lado. Ganha numa faixa de preços mais larga que uma THL só.',
+	'structure.thl_straddle.help':
+		'Vende a put e a call do mês no dinheiro para pagar parte da call longa, no mesmo strike. A put vendida pode ser exercida numa queda.',
+	'structure.thl_strangle.help':
+		'Vende uma put abaixo e uma call acima do preço, e compra a call longa no strike da call vendida. A put vendida pode ser exercida numa queda.',
 	'structure.call_backspread.help':
 		'Vende uma call perto do dinheiro e compra duas acima. Ganha sem limite numa alta forte, fica com o crédito na queda e perde mais no vale, no strike comprado.',
 	'structure.custom.help': 'Uma estratégia montada por você.',
@@ -1427,6 +1453,8 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.protection': 'Proteção',
 	'idea.protection.help': 'Quanto a ação pode cair até o vencimento antes de a operação dar prejuízo.',
 	'idea.danger': 'Vale',
+	'idea.roll':
+		'A cada vencimento, venda a call do mês seguinte no mesmo strike enquanto o preço ficar entre {low} e {high}.',
 	'idea.danger.help':
 		'O preço em que a posição mais perde no vencimento: o strike das duas calls compradas. Perto dele a call vendida é exercida e as compradas valem pouco. Saia antes dos últimos dez pregões, quando isso mais pesa.',
 	'idea.danger_at': 'Vale em {price}',

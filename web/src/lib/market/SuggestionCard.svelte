@@ -230,6 +230,14 @@
 					<Info label={t(`setup.${plan.trigger}`)}>{t(`setup.${plan.trigger}.help`)}</Info>
 				</p>
 			{/if}
+			{#if plan.roll && suggestion.levels.target_lower !== undefined && suggestion.levels.target_upper !== undefined}
+				<p class="trigger">
+					{t('idea.roll', {
+						low: formatPrice(suggestion.levels.target_lower),
+						high: formatPrice(suggestion.levels.target_upper)
+					})}
+				</p>
+			{/if}
 			<dl>
 				<dt>{t('idea.exit_by')} <Info label={t('idea.exit_by')}>{t('idea.exit_by.help')}</Info></dt>
 				<dd>{formatDay(plan.exit_by)}</dd>

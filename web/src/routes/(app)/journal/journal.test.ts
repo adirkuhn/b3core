@@ -55,6 +55,22 @@ it('shows the three measures apart', () => {
 	expect(odds.textContent).toContain('—');
 });
 
+it('tells a THL to roll each month within its band', () => {
+	render(SuggestionCard, {
+		suggestion: {
+			...suggestion,
+			structure: 'thl',
+			levels: { entry: 40, target_lower: 33.4, target_upper: 47.9 },
+			plan: { exit_by: '2027-01-14', roll: true }
+		}
+	});
+	expect(
+		screen.getByText(
+			/sell the next month's call at the same strike while the price stays between 33.40 and 47.90/
+		)
+	).toBeTruthy();
+});
+
 it('opens with the money for the chosen units', async () => {
 	render(SuggestionCard, { suggestion, named: true });
 	const link = screen.getByRole('link', { name: 'ABCD4' });

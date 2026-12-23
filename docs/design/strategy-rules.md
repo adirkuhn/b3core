@@ -159,6 +159,14 @@ have no historical rate and belong to nobody: opening the asset creates the user
 - **Setups.** A setup adds a spread in its direction at every volatility: bought while options are cheap, sold while they are rich, both at a fair volatility. In a range at its support a bull put spread is added, at its resistance a bear call spread, while options are fair or rich; buying a spread there still needs a setup.
 - **More structures.** A put backspread (one put sold near the money, two bought below) while options are cheap in a downtrend, only when its target is past the valley, like the Boi. A fence (the share, a put bought near the money, a put sold below it and a call sold above) in a downtrend at a fair or rich volatility. An iron condor at a fair volatility in a range.
 
+## THL and its mesh
+
+- **THL** (trava horizontal de linha): buy a call 80 to 130 sessions away (four to six months) and sell the call of the month at the same strike, the strike nearest the price. In a range, at a fair or rich volatility.
+- **Mesh** (malha): three THLs, at the money and at the strikes nearest one standard deviation of the month below and above (`spot·e^(±σ√t)`). It earns over a wider range of prices than one THL.
+- **Financed**: at the money (`thl_straddle`) also sells the put of the month at the strike; out of the money (`thl_strangle`) sells a put and a call with a delta of 0.30, the long call at the call's strike. The puts sold pay for part of the long call. In an uptrend, or in a range at its support, at a fair or rich volatility.
+- **Plan**: `roll` is set. At each near expiry the call of the next month is sold at the same strike while the price stays within two standard deviations of the month (`target_lower` to `target_upper`, log-normal). The stops are the break-evens at the near expiry.
+- Every leg needs five trades in the session, as elsewhere. On B3 that leaves the long expiry to the most traded shares, so most assets get no THL; they are rejected with `no_expiry`.
+
 ## Contract and storage
 
 - Batch 4: `Structure` gains the six two-expiry names; `Leg` gains `expiry` and `Suggestion` gains `payoff`. `Suggestion.legs` allows eight, since the Hexabox has seven.

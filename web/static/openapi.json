@@ -3815,9 +3815,13 @@
 					"slide_leao",
 					"put_backspread",
 					"fence",
+					"thl",
+					"thl_mesh",
+					"thl_straddle",
+					"thl_strangle",
 					"custom"
 				],
-				"description": "custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md"
+				"description": "custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md"
 			},
 			"Leg": {
 				"type": "object",
@@ -3987,6 +3991,10 @@
 					"profit_at_target": {
 						"type": "number",
 						"description": "Call backspreads only, whose profit has no limit: what one unit earns at the expiry if the price reaches the target. A Boi whose target is in its valley is not suggested"
+					},
+					"roll": {
+						"type": "boolean",
+						"description": "THLs only: at the near expiry, sell the call of the next month at the same strike while the price stays within the band (target_lower to target_upper, two standard deviations of the month)"
 					}
 				},
 				"examples": [
@@ -5317,7 +5325,11 @@
 					"time_slide",
 					"slide_leao",
 					"put_backspread",
-					"fence"
+					"fence",
+					"thl",
+					"thl_mesh",
+					"thl_straddle",
+					"thl_strangle"
 				]
 			},
 			"MarketIdeaPage": {

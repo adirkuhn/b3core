@@ -137,7 +137,7 @@ func Suggest(s Situation) []Idea {
 func Consider(s Situation) ([]Idea, []Rejection) {
 	usual := newMenus(s, nearestExpiry, typicalExpiry, farthestExpiry)
 	for i := range usual {
-		usual[i] = usual[i].withLater(s)
+		usual[i] = usual[i].withLater(s).withLong(s)
 	}
 	debit := newMenus(s, s.Rules.DebitMinSessions, s.Rules.DebitMinSessions, farthestDebit)
 	if len(usual) == 0 && len(debit) == 0 {
@@ -152,6 +152,10 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 	var ideas []Idea
 	var rejected []Rejection
 	for _, structure := range structuresFor(s, sessions, trigger, walls) {
+		if lineStructures(structure) && !slices.ContainsFunc(usual, func(m menu) bool { return m.long != nil }) {
+			rejected = append(rejected, Rejection{structure, NoExpiry})
+			continue
+		}
 		if twoExpiries(structure) && !atLevel(s, walls, callSide(structure)) {
 			rejected = append(rejected, Rejection{structure, NotAtLevel})
 			continue
@@ -225,6 +229,15 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 		if _, limited := legs.MaxProfit(); !limited {
 			idea.Plan.ProfitAtTarget = new(legs.ProfitAt(*target))
 		}
+	}
+	if lineStructures(structure) {
+		// A THL is rolled each month while the price stays in the band.
+		low, high := m.band()
+		idea.Levels.TargetLower, idea.Levels.TargetUpper = &low, &high
+		if b := legs.Breakevens(); len(b) == 2 {
+			idea.Levels.StopLower, idea.Levels.StopUpper = &b[0], &b[1]
+		}
+		idea.Plan.Roll = true
 	}
 	if r, ok := ReturnsOf(legs, m.sessions, s.Selic); ok {
 		idea.Returns = &r
@@ -335,7 +348,25 @@ func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup, wall
 			add(BearCallSpread)
 		}
 	}
-	return append(first, out...)
+	return append(append(first, out...), lineStructuresFor(s, bracket, walls)...)
+}
+
+// lineStructuresFor are the THLs, which want a fair or rich volatility: the
+// plain and the mesh in a range, financed ones in an uptrend or at a support.
+func lineStructuresFor(s Situation, bracket Bracket, walls *market.Gamma) []Structure {
+	if bracket != Middle && bracket != High {
+		return nil
+	}
+	switch s.Chart.Regime {
+	case chart.Uptrend, chart.BullishReversal:
+		return []Structure{THLStraddle, THLStrangle}
+	case chart.Range:
+		if atLevel(s, walls, false) {
+			return []Structure{THL, THLMesh, THLStraddle, THLStrangle}
+		}
+		return []Structure{THL, THLMesh}
+	}
+	return nil
 }
 
 // setupStructures are the spreads a setup adds in its direction, whatever the
@@ -430,6 +461,8 @@ type menu struct {
 	volatility float64
 	// later is the menu of a later expiry, for structures with two.
 	later *menu
+	// long is the menu of an expiry four to six months away, for the THLs.
+	long *menu
 }
 
 // newMenus returns the menus of up to maxExpiries expiries from nearest to
@@ -542,6 +575,14 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 		return m.fence()
 	case PutBackspread:
 		return m.putBackspread()
+	case THL:
+		return m.atTheMoney()
+	case THLMesh:
+		return m.mesh()
+	case THLStraddle:
+		return m.financedStraddle()
+	case THLStrangle:
+		return m.financedStrangle()
 	case Fence:
 		return m.classicFence()
 	case Hexabox:

@@ -52,6 +52,9 @@ type Plan struct {
 	// earns at the expiry if the price reaches the target. It is positive: a
 	// Boi that would lose at its target is not suggested.
 	ProfitAtTarget *float64
+	// Roll tells a THL: at the near expiry, sell the call of the next month
+	// at the same strike while the price stays in the band.
+	Roll bool
 }
 
 const (
@@ -81,7 +84,7 @@ func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) P
 	case MonsterSlide:
 		p.ExitBy = calendar.SessionsBefore(expiry, debitExitSessions)
 		p.Danger = new(legs[1].Strike)
-	case Sigo, BrokenWingPut, EquityButterfly, CoveredStrangle, CoveredStraddle, Slide, LeveragedFence, Fence, Hexabox,
+	case Sigo, BrokenWingPut, EquityButterfly, CoveredStrangle, CoveredStraddle, Slide, LeveragedFence, Fence, Hexabox, THL, THLMesh, THLStraddle, THLStrangle,
 		BoosterVertical, BoosterReverse, DiagonalBooster, HorizontalCallBooster, HorizontalPutBooster,
 		ReverseDiagonalBooster, TimeSlide, SlideLeao:
 		// Several legs are unwound together before the expiry, so that none is
