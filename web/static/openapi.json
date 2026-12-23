@@ -3813,9 +3813,11 @@
 					"reverse_diagonal_booster",
 					"time_slide",
 					"slide_leao",
+					"put_backspread",
+					"fence",
 					"custom"
 				],
-				"description": "custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md"
+				"description": "custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md"
 			},
 			"Leg": {
 				"type": "object",
@@ -5313,7 +5315,9 @@
 					"horizontal_put_booster",
 					"reverse_diagonal_booster",
 					"time_slide",
-					"slide_leao"
+					"slide_leao",
+					"put_backspread",
+					"fence"
 				]
 			},
 			"MarketIdeaPage": {

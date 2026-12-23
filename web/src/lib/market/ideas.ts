@@ -30,7 +30,9 @@ const listed: Record<EngineStructure, true> = {
 	horizontal_put_booster: true,
 	reverse_diagonal_booster: true,
 	time_slide: true,
-	slide_leao: true
+	slide_leao: true,
+	put_backspread: true,
+	fence: true
 };
 
 /** The structures the engine suggests, in the order of the contract. */

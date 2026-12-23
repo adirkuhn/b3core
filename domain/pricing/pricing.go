@@ -174,3 +174,24 @@ func Rank(history []float64) (VolatilityRank, bool) {
 	return VolatilityRank{Value: (last - low) / (high - low), Percentile: float64(below) / float64(len(earlier)),
 		Sessions: len(history)}, true
 }
+
+// expectedPoints is how many equally likely prices Expected averages. With
+// them a payoff that bends at a strike is within a cent of its integral.
+const expectedPoints = 400
+
+// Expected returns the mean of a payoff at the end of the distribution. It
+// averages the payoff at the middle quantile of each of expectedPoints
+// equally likely slices.
+func (d Distribution) Expected(payoff func(price float64) float64) float64 {
+	drift := (d.Rate - d.Volatility*d.Volatility/2) * d.Years
+	spread := d.Volatility * math.Sqrt(d.Years)
+	var sum float64
+	for i := range expectedPoints {
+		z := normalQuantile((float64(i) + 0.5) / expectedPoints)
+		sum += payoff(d.Spot * math.Exp(drift+spread*z))
+	}
+	return sum / expectedPoints
+}
+
+// normalQuantile inverts the standard normal distribution.
+func normalQuantile(p float64) float64 { return math.Sqrt2 * math.Erfinv(2*p-1) }

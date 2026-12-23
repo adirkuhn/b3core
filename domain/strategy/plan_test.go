@@ -116,11 +116,23 @@ func TestBollingerReentrySuggestsADebitSpread(t *testing.T) {
 		s := atLevel(situation(chart.Range, 0.1), direction)
 		s.Chart.Setups = []chart.Setup{{Name: chart.BollingerReentry, Direction: direction, Date: friday}}
 		idea := find(t, strategy.Suggest(s), structure)
+		// While options are rich the setup sells a spread instead, and at a
+		// fair volatility it does both.
+		credit := map[chart.Direction]strategy.Structure{chart.Bullish: strategy.BullPutSpread, chart.Bearish: strategy.BearCallSpread}[direction]
 		rich := atLevel(situation(chart.Range, 0.9), direction)
 		rich.Chart.Setups = s.Chart.Setups
-		if got := structures(strategy.Suggest(rich)); slices.Contains(got, structure) {
-			t.Errorf("options are not bought while rich: %v", got)
+		got := strategy.Suggest(rich)
+		if slices.Contains(structures(got), structure) {
+			t.Errorf("options are not bought while rich: %v", structures(got))
 		}
+		if sold := find(t, got, credit); sold.Plan.Trigger != chart.BollingerReentry {
+			t.Errorf("%s: trigger %q", credit, sold.Plan.Trigger)
+		}
+		fair := atLevel(situation(chart.Range, 0.4), direction)
+		fair.Chart.Setups = s.Chart.Setups
+		both := strategy.Suggest(fair)
+		find(t, both, structure)
+		find(t, both, credit)
 		if idea.Plan.Trigger != chart.BollingerReentry {
 			t.Errorf("%s: trigger %q", structure, idea.Plan.Trigger)
 		}
@@ -211,6 +223,48 @@ func TestReturns(t *testing.T) {
 
 // TestCallBackspread: the Boi sells one call near the money and buys two
 // above, leaves ten sessions before the expiry and marks where it loses most.
+// TestPutBackspread is the bearish Boi: one put sold near the money, two
+// bought below, only for a fall past the valley while options are cheap.
+func TestPutBackspread(t *testing.T) {
+	s := situation(chart.Downtrend, 0.1)
+	if got := structures(strategy.Suggest(s)); slices.Contains(got, strategy.PutBackspread) {
+		t.Errorf("a target two usual days away is in the valley: %v", got)
+	}
+	s.Chart.Indicators.ATR = new(5.0) // a target of 30, past the valley
+	idea := find(t, strategy.Suggest(s), strategy.PutBackspread)
+	sold, bought := idea.Legs[0], idea.Legs[1]
+	if len(idea.Legs) != 2 || sold.Side != strategy.Sell || bought.Quantity != 2 || sold.Instrument != strategy.Put ||
+		bought.Instrument != strategy.Put || bought.Strike >= sold.Strike {
+		t.Fatalf("legs = %+v", idea.Legs)
+	}
+	loss, _ := idea.Legs.MaxLoss()
+	if p := idea.Plan; p.Danger == nil || *p.Danger != bought.Strike || !near(idea.Legs.ProfitAt(*p.Danger), -loss) ||
+		!p.ExitBy.Equal(calendar.SessionsBefore(idea.Expiry, 10)) {
+		t.Errorf("plan %+v, max loss %v", p, loss)
+	}
+	if idea.Levels.TargetLower == nil || idea.Legs.ProfitAt(*idea.Levels.TargetLower) <= 0 || idea.Legs.ProfitAt(0) <= 0 {
+		t.Errorf("levels %+v", idea.Levels)
+	}
+}
+
+// TestFence protects the share from the put bought down to the put sold,
+// paid for by that put and a call above.
+func TestFence(t *testing.T) {
+	idea := find(t, strategy.Suggest(situation(chart.Downtrend, 0.4)), strategy.Fence)
+	share, put, floor, call := idea.Legs[0], idea.Legs[1], idea.Legs[2], idea.Legs[3]
+	if share.Instrument != strategy.Stock || put.Side != strategy.Buy || floor.Side != strategy.Sell || call.Side != strategy.Sell ||
+		!(floor.Strike < put.Strike && put.Strike < 40 && call.Strike > 40) {
+		t.Fatalf("legs = %+v", idea.Legs)
+	}
+	// Flat between the strikes of the puts, and it gains up to the call.
+	if !near(idea.Legs.ProfitAt(put.Strike), idea.Legs.ProfitAt(floor.Strike)) || idea.Legs.ProfitAt(call.Strike) <= idea.Legs.ProfitAt(40) {
+		t.Errorf("profits %v %v %v", idea.Legs.ProfitAt(floor.Strike), idea.Legs.ProfitAt(put.Strike), idea.Legs.ProfitAt(call.Strike))
+	}
+	if *idea.Levels.StopLower != floor.Strike || *idea.Levels.TargetUpper != call.Strike {
+		t.Errorf("levels %+v", idea.Levels)
+	}
+}
+
 func TestCallBackspread(t *testing.T) {
 	s := situation(chart.Uptrend, 0.1)
 	s.Chart.Indicators.ATR = new(5.0) // a target of 50, past the valley

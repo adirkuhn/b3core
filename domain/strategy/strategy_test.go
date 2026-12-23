@@ -120,12 +120,12 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall, strategy.Sigo, strategy.Slide,
 			strategy.CoveredStrangle, strategy.BoosterVertical, strategy.BoosterReverse, strategy.RateTrade}},
 		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.BrokenWingPut, strategy.LeveragedFence, strategy.Collar}},
-		{chart.Downtrend, 0.4, []strategy.Structure{strategy.BearPutSpread, strategy.BearCallSpread, strategy.Collar}},
-		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar}},
+		{chart.Downtrend, 0.4, []strategy.Structure{strategy.BearPutSpread, strategy.BearCallSpread, strategy.Collar, strategy.Fence}},
+		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar, strategy.Fence}},
 		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.EquityButterfly,
 			strategy.CoveredStraddle, strategy.Hexabox, strategy.RateTrade}},
 		// The calendars need the price at a level, which it is not.
-		{chart.Range, 0.4, []strategy.Structure{strategy.EquityButterfly, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.Range, 0.4, []strategy.Structure{strategy.EquityButterfly, strategy.IronCondor, strategy.CoveredCall, strategy.RateTrade}},
 		{chart.Range, 0.1, []strategy.Structure{strategy.EquityButterfly, strategy.RateTrade}}, // the Copom meets after the expiry
 	} {
 		ideas := strategy.Suggest(situation(tt.regime, tt.rank))
@@ -311,7 +311,7 @@ func TestSuggestTriesTheNextExpiries(t *testing.T) {
 // TestConsiderTellsWhyAStructureWasLeftOut, so that the limits can be tuned.
 func TestConsiderTellsWhyAStructureWasLeftOut(t *testing.T) {
 	ideas, rejected := strategy.Consider(situation(chart.Range, 0.4))
-	if len(ideas) != 3 || !slices.Contains(rejected, strategy.Rejection{Structure: strategy.TimeSlide, Reason: strategy.NotAtLevel}) {
+	if len(ideas) != 4 || !slices.Contains(rejected, strategy.Rejection{Structure: strategy.TimeSlide, Reason: strategy.NotAtLevel}) {
 		t.Errorf("ideas %v, rejected %+v", structures(ideas), rejected)
 	}
 	s := situation(chart.Uptrend, 0.4)
@@ -333,5 +333,76 @@ func TestConsiderTellsWhyAStructureWasLeftOut(t *testing.T) {
 	_, rejected = strategy.Consider(s)
 	if !slices.Contains(rejected, strategy.Rejection{Structure: strategy.BullPutSpread, Reason: strategy.NoStrikes}) {
 		t.Errorf("without puts: %+v", rejected)
+	}
+}
+
+// richer prices the puts of an expiry, or one strike of it, at a higher
+// volatility than the share's, as when demand for protection lifts them.
+func richer(s strategy.Situation, expiry time.Time, strike float64) strategy.Situation {
+	for i, o := range s.Options {
+		if o.Kind != pricing.Put || !o.Expiry.Equal(expiry) || strike > 0 && o.Strike != strike {
+			continue
+		}
+		model := pricing.Option{Kind: pricing.Put, Spot: 40, Strike: o.Strike, Years: float64(calendar.SessionsBetween(friday, expiry)) / 252,
+			Rate: pricing.ContinuousRate(0.1365)}
+		s.Options[i].Close = model.Price(0.45)
+	}
+	return s
+}
+
+// TestCreditSpreadSellsTheRichestOption: of every pair of strikes, the spread
+// sells the put priced furthest above the volatility of the share, not the
+// one nearest a fixed delta.
+func TestCreditSpreadSellsTheRichestOption(t *testing.T) {
+	usual := calendar.Date(2027, 1, 22)
+	plain := find(t, strategy.Suggest(situation(chart.Uptrend, 0.9)), strategy.BullPutSpread)
+	idea := find(t, strategy.Suggest(richer(situation(chart.Uptrend, 0.9), usual, 38)), strategy.BullPutSpread)
+	if plain.Legs[0].Strike == 38 || idea.Legs[0].Strike != 38 || !idea.Expiry.Equal(usual) {
+		t.Errorf("sold %v on %s, without the rich put %v", idea.Legs[0].Strike, idea.Expiry, plain.Legs[0].Strike)
+	}
+}
+
+// TestSuggestTakesTheNextMonthWhenClearlyBetter: the expiry closest to 21
+// sessions is kept unless another one scores clearly better.
+func TestSuggestTakesTheNextMonthWhenClearlyBetter(t *testing.T) {
+	next := calendar.Date(2027, 2, 19)
+	idea := find(t, strategy.Suggest(richer(situation(chart.Uptrend, 0.9), next, 0)), strategy.BullPutSpread)
+	if !idea.Expiry.Equal(next) {
+		t.Errorf("expiry = %s, want the next month", idea.Expiry)
+	}
+}
+
+// TestARangeTradesItsEdges: in a range the price turns at its levels, so at
+// the support a bullish credit spread is added and at the resistance a
+// bearish one, while options are fair or rich. Buying a spread still needs a
+// setup as its trigger.
+func TestARangeTradesItsEdges(t *testing.T) {
+	for _, tt := range []struct {
+		rank      float64
+		bearish   bool
+		want, not []strategy.Structure
+	}{
+		{0.4, false, []strategy.Structure{strategy.BullPutSpread}, []strategy.Structure{strategy.BullCallSpread, strategy.BearCallSpread}},
+		{0.4, true, []strategy.Structure{strategy.BearCallSpread}, []strategy.Structure{strategy.BearPutSpread, strategy.BullPutSpread}},
+		{0.9, false, []strategy.Structure{strategy.BullPutSpread}, []strategy.Structure{strategy.BullCallSpread}},
+		{0.1, true, nil, []strategy.Structure{strategy.BearPutSpread, strategy.BearCallSpread}},
+	} {
+		s := situation(chart.Range, tt.rank)
+		if tt.bearish {
+			s.Chart.Resistance = s.Spot + 0.5
+		} else {
+			s.Chart.Support = s.Spot - 0.5
+		}
+		got := structures(strategy.Suggest(s))
+		for _, w := range tt.want {
+			if !slices.Contains(got, w) {
+				t.Errorf("rank %v, bearish %v: no %s in %v", tt.rank, tt.bearish, w, got)
+			}
+		}
+		for _, n := range tt.not {
+			if slices.Contains(got, n) {
+				t.Errorf("rank %v, bearish %v: %s in %v", tt.rank, tt.bearish, n, got)
+			}
+		}
 	}
 }

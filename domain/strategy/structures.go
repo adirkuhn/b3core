@@ -30,6 +30,14 @@ const (
 	// MonsterSlide sells a call near the money, buys ten bull call spreads
 	// above it and a far call against a rally past them.
 	MonsterSlide Structure = "monster_slide"
+	// PutBackspread, the bearish Boi, sells one put near the money and buys
+	// two below it. It loses most at the bought strike and gains without
+	// limit, down to zero, on a strong fall.
+	PutBackspread Structure = "put_backspread"
+	// Fence holds the share, buys a put near the money and pays for it by
+	// selling a put below and a call above: the share is protected from the
+	// first put down to the second, and gains up to the call.
+	Fence Structure = "fence"
 	// LeveragedFence sells a call in the money, buys ten bear put spreads
 	// below and a far call against a rally.
 	LeveragedFence Structure = "leveraged_fence"
@@ -352,4 +360,31 @@ func (m menu) boosterReverse() (Position, bool) {
 		}
 	}
 	return nil, false
+}
+
+// putBackspread mirrors the call backspread below the price.
+func (m menu) putBackspread() (Position, bool) {
+	sold, ok := m.find(Sell, pricing.Put, backspreadSold, 0, math.Inf(1))
+	if !ok {
+		return nil, false
+	}
+	bought, ok := m.find(Buy, pricing.Put, backspreadBought, 0, sold.Strike)
+	bought.Quantity = 2
+	return Position{sold, bought}, ok && bought.Price < sold.Price
+}
+
+// Deltas of the fence: the put bought near the money, the put and the call
+// sold far enough to pay for most of it.
+const (
+	fenceBought  = 0.40
+	fenceSoldPut = 0.15
+	fenceCall    = 0.25
+)
+
+// classicFence holds the share, buys a put, sells one below it and sells a call.
+func (m menu) classicFence() (Position, bool) {
+	put, ok1 := m.find(Buy, pricing.Put, fenceBought, 0, m.spot)
+	floor, ok2 := m.find(Sell, pricing.Put, fenceSoldPut, 0, put.Strike)
+	call, ok3 := m.find(Sell, pricing.Call, fenceCall, m.spot, math.Inf(1))
+	return Position{m.stock, put, floor, call}, ok1 && ok2 && ok3
 }

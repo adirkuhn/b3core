@@ -1641,10 +1641,10 @@ export interface components {
         /** @enum {string} */
         SuggestionStatus: "open" | "executed" | "ignored";
         /**
-         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md
+         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md
          * @enum {string}
          */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "custom";
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -2035,7 +2035,7 @@ export interface components {
          * @description A structure the engine suggests, that is, any but one built by hand
          * @enum {string}
          */
-        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao";
+        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence";
         /** @description A suggestion of the engine for an asset after the latest session, which belongs to nobody. For information only */
         MarketIdea: {
             underlying: components["schemas"]["Ticker"];

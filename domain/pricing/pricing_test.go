@@ -111,3 +111,20 @@ func TestPercentileIgnoresASpike(t *testing.T) {
 		t.Errorf("Rank() = %+v, %v", got, ok)
 	}
 }
+
+// TestExpected integrates a payoff over the log-normal distribution: the
+// mean price grows at the rate, and a call is worth its discounted payoff.
+func TestExpected(t *testing.T) {
+	d := pricing.Distribution{Spot: 40, Years: 0.25, Rate: 0.1, Volatility: 0.3}
+	if got, want := d.Expected(func(p float64) float64 { return p }), 40*math.Exp(0.025); math.Abs(got-want) > 0.01 {
+		t.Errorf("mean = %v, want %v", got, want)
+	}
+	call := pricing.Option{Kind: pricing.Call, Spot: 40, Strike: 42, Years: 0.25, Rate: 0.1}
+	want := call.Price(0.3) * math.Exp(0.025)
+	if got := d.Expected(func(p float64) float64 { return math.Max(p-42, 0) }); math.Abs(got-want) > 0.01 {
+		t.Errorf("call payoff = %v, want %v", got, want)
+	}
+	if got := d.Expected(func(float64) float64 { return 1 }); math.Abs(got-1) > 1e-9 {
+		t.Errorf("total = %v", got)
+	}
+}

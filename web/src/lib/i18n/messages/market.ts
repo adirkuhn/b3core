@@ -529,6 +529,8 @@ const en = {
 	'idea.receive': 'You receive',
 	'idea.expires': 'expires {day}',
 	'structure.rate_trade': 'Rate trade',
+	'structure.put_backspread': 'Leveraged bear spread (put backspread)',
+	'structure.fence': 'Fence',
 	'structure.call_backspread': 'Boi (call backspread)',
 	'structure.diagonal_booster': 'Diagonal booster',
 	'structure.diagonal_booster.help':
@@ -620,6 +622,10 @@ const en = {
 		'Buy a call and a put at the same strike. Gains on a big move either way, as around a Copom meeting, while options are cheap.',
 	'structure.rate_trade.help':
 		'Buy the share and sell a call in the money. If the share stays above the strike, the trade earns a fixed rate to the expiry, like a fixed income.',
+	'structure.put_backspread.help':
+		'Sells one put near the money and buys two below. It loses most at the bought strike and gains without limit, down to zero, on a strong fall. Only while options are cheap and the target is past the valley.',
+	'structure.fence.help':
+		'Holding the share, buys a put near the money and pays for it by selling a put below and a call above. It protects from the bought put down to the sold one, and gains up to the call.',
 	'structure.call_backspread.help':
 		'Sell one call near the money and buy two above. Gains without limit on a strong rise, keeps the credit on a fall, and loses most in the valley at the strike bought.',
 	'structure.custom.help': 'A strategy you built yourself.',
@@ -1270,6 +1276,8 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.receive': 'Você recebe',
 	'idea.expires': 'vence em {day}',
 	'structure.rate_trade': 'Operação de taxa',
+	'structure.put_backspread': 'Trava de baixa alavancada (put backspread)',
+	'structure.fence': 'Fence',
 	'structure.call_backspread': 'Boi (call backspread)',
 	'structure.diagonal_booster': 'Booster diagonal',
 	'structure.diagonal_booster.help':
@@ -1362,6 +1370,10 @@ const pt: Record<keyof typeof en, string> = {
 		'Compra uma call e uma put no mesmo strike. Ganha num movimento grande para qualquer lado, como perto do Copom, com opções baratas.',
 	'structure.rate_trade.help':
 		'Compra a ação e vende uma call dentro do dinheiro. Se a ação ficar acima do strike, a operação rende uma taxa fixa até o vencimento, como renda fixa.',
+	'structure.put_backspread.help':
+		'Vende uma put perto do dinheiro e compra duas abaixo. Perde mais no strike comprado e ganha sem limite, até zero, numa queda forte. Só com opções baratas e alvo além do vale.',
+	'structure.fence.help':
+		'Com a ação na carteira, compra uma put perto do dinheiro e a paga vendendo uma put abaixo e uma call acima. Protege da put comprada até a vendida e ganha até a call.',
 	'structure.call_backspread.help':
 		'Vende uma call perto do dinheiro e compra duas acima. Ganha sem limite numa alta forte, fica com o crédito na queda e perde mais no vale, no strike comprado.',
 	'structure.custom.help': 'Uma estratégia montada por você.',

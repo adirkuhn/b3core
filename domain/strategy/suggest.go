@@ -120,9 +120,9 @@ type Rejection struct {
 	Reason    Reason
 }
 
-// maxExpiries is how many expiries, from the closest to the typical one, a
-// structure is tried on.
-const maxExpiries = 3
+// maxExpiries is how many expiries of the window, from the closest to the
+// typical one, a structure is tried on: weeklies and the next month's.
+const maxExpiries = 6
 
 // Suggest returns the positions that fit, if any.
 func Suggest(s Situation) []Idea {
@@ -131,9 +131,9 @@ func Suggest(s Situation) []Idea {
 }
 
 // Consider returns the positions that fit, and the structures that fit the
-// situation but were left out, with the reason of the last expiry tried. A
-// structure without the strikes or prices it needs on one expiry is tried on
-// the next closest.
+// situation but were left out, with the reason of the expiry closest to the
+// typical one. A structure is built on every expiry of its window and the one
+// with the best score is kept.
 func Consider(s Situation) ([]Idea, []Rejection) {
 	usual := newMenus(s, nearestExpiry, typicalExpiry, farthestExpiry)
 	for i := range usual {
@@ -151,7 +151,7 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 	trigger := located(s, walls, setupsOf(s))
 	var ideas []Idea
 	var rejected []Rejection
-	for _, structure := range structuresFor(s, sessions, trigger) {
+	for _, structure := range structuresFor(s, sessions, trigger, walls) {
 		if twoExpiries(structure) && !atLevel(s, walls, callSide(structure)) {
 			rejected = append(rejected, Rejection{structure, NotAtLevel})
 			continue
@@ -160,21 +160,33 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 		if longer(structure) {
 			menus = debit
 		}
+		// Every expiry of the window is tried, the next month's too, and the
+		// best score per year wins; the expiry closest to the typical one wins
+		// unless another beats it by expiryMargin.
 		reason := NoExpiry
+		var best Idea
+		bestScore, found := 0.0, false
 		for _, m := range menus {
 			idea, why, ok := ideaOf(s, m, structure, trigger)
-			if ok {
-				ideas = append(ideas, idea)
-				reason = ""
-				break
+			if !ok {
+				if !found {
+					reason = why
+				}
+				// A target in the valley tells the move, not the expiry, is too small.
+				if why == TargetInValley {
+					break
+				}
+				continue
 			}
-			reason = why
-			// A target in the valley tells the move, not the expiry, is too small.
-			if why == TargetInValley {
-				break
+			// Expiries compare by the score per year; another one must beat the
+			// typical one clearly.
+			if score := m.score(idea.Legs) / m.years(); !found || score > bestScore+expiryMargin {
+				best, bestScore, found = idea, score, true
 			}
 		}
-		if reason != "" {
+		if found {
+			ideas = append(ideas, best)
+		} else {
 			rejected = append(rejected, Rejection{structure, reason})
 		}
 	}
@@ -197,14 +209,14 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 			Years: float64(m.sessions) / pricing.SessionsPerYear, Rate: pricing.ContinuousRate(s.Selic)}),
 		Plan: new(planOf(structure, legs, m.expiry, s.Rules)),
 	}
-	if trigger != nil && structure == triggered(trigger.Direction) {
+	if trigger != nil && slices.Contains(setupStructures(trigger.Direction, BracketOf(s.Rank, s.Rules)), structure) {
 		idea.Plan.Trigger = trigger.Name
 	}
 	if leveraged(structure) {
 		// It pays only past its valley: one whose target is in the valley
 		// would lose where it means to win.
 		target := idea.Levels.TargetUpper
-		if structure == LeveragedFence {
+		if structure == LeveragedFence || structure == PutBackspread {
 			target = idea.Levels.TargetLower
 		}
 		if target == nil || legs.ProfitAt(*target) <= 0 {
@@ -224,13 +236,13 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 // expiry at least DebitMinSessions away.
 func longer(structure Structure) bool {
 	return structure == BullCallSpread || structure == BearPutSpread || structure == CallBackspread ||
-		structure == BrokenWingPut
+		structure == PutBackspread || structure == BrokenWingPut
 }
 
 // leveraged tells the structures that pay only past a valley, on a strong
 // move: they are left out when their target is short of it.
 func leveraged(structure Structure) bool {
-	return structure == CallBackspread || structure == MonsterSlide || structure == LeveragedFence
+	return structure == CallBackspread || structure == PutBackspread || structure == MonsterSlide || structure == LeveragedFence
 }
 
 // setupsOf returns the setups that completed in the session.
@@ -299,13 +311,50 @@ func triggered(d chart.Direction) Structure {
 	return BullCallSpread
 }
 
-func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup) []Structure {
+func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup, walls *market.Gamma) []Structure {
 	out := regimeStructures(s, sessionsToExpiry)
-	// A setup buys a spread, which only pays while options are cheap.
-	if trigger != nil && BracketOf(s.Rank, s.Rules) == Low && !slices.Contains(out, triggered(trigger.Direction)) {
-		out = append([]Structure{triggered(trigger.Direction)}, out...)
+	bracket := BracketOf(s.Rank, s.Rules)
+	var first []Structure
+	add := func(structures ...Structure) {
+		for _, structure := range structures {
+			if !slices.Contains(out, structure) && !slices.Contains(first, structure) {
+				first = append(first, structure)
+			}
+		}
 	}
-	return out
+	if trigger != nil {
+		add(setupStructures(trigger.Direction, bracket)...)
+	}
+	// A range turns at its levels: at the support it sells a bullish spread,
+	// at the resistance a bearish one. Buying a spread needs a setup.
+	if s.Chart.Regime == chart.Range && (bracket == Middle || bracket == High) {
+		if atLevel(s, walls, false) {
+			add(BullPutSpread)
+		}
+		if atLevel(s, walls, true) {
+			add(BearCallSpread)
+		}
+	}
+	return append(first, out...)
+}
+
+// setupStructures are the spreads a setup adds in its direction, whatever the
+// regime: bought while options are cheap, sold while they are rich, both at a
+// fair volatility.
+func setupStructures(d chart.Direction, bracket Bracket) []Structure {
+	credit := BullPutSpread
+	if d == chart.Bearish {
+		credit = BearCallSpread
+	}
+	switch bracket {
+	case Low:
+		return []Structure{triggered(d)}
+	case Middle:
+		return []Structure{triggered(d), credit}
+	case High:
+		return []Structure{credit}
+	}
+	return nil
 }
 
 // regimeStructures buys options alone only while they are cheap and sells
@@ -331,11 +380,11 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 	case chart.Downtrend, chart.BearishReversal:
 		switch bracket {
 		case Low:
-			return []Structure{BearPutSpread, BrokenWingPut, LeveragedFence, Collar}
+			return []Structure{BearPutSpread, PutBackspread, BrokenWingPut, LeveragedFence, Collar}
 		case High:
-			return []Structure{BearCallSpread, Collar}
+			return []Structure{BearCallSpread, Collar, Fence}
 		case Middle:
-			return []Structure{BearPutSpread, BearCallSpread, Collar}
+			return []Structure{BearPutSpread, BearCallSpread, Collar, Fence}
 		default:
 			return []Structure{Collar}
 		}
@@ -350,7 +399,7 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 			// A calendar buys the later, cheap volatility; a butterfly costs little.
 			return []Structure{EquityButterfly, TimeSlide, RateTrade}
 		case bracket == Middle:
-			return []Structure{EquityButterfly, TimeSlide, CoveredCall, RateTrade}
+			return []Structure{EquityButterfly, IronCondor, TimeSlide, CoveredCall, RateTrade}
 		default:
 			return []Structure{RateTrade}
 		}
@@ -377,6 +426,8 @@ type menu struct {
 	options  []market.OptionQuote
 	// rate is the risk-free rate, continuously compounded.
 	riskFree float64
+	// volatility is that of the share, which scores positions.
+	volatility float64
 	// later is the menu of a later expiry, for structures with two.
 	later *menu
 }
@@ -400,7 +451,7 @@ func newMenus(s Situation, nearest, typical, farthest int) []menu {
 // newMenu takes the expiry from nearest to farthest sessions away that is
 // closest to typical.
 func newMenu(s Situation, nearest, typical, farthest int) (menu, bool) {
-	m := menu{spot: s.Spot, riskFree: pricing.ContinuousRate(s.Selic)}
+	m := menu{spot: s.Spot, riskFree: pricing.ContinuousRate(s.Selic), volatility: s.Volatility}
 	distance := math.MaxInt
 	for _, o := range s.Options {
 		if o.Valuation == nil || o.Trades < minTrades {
@@ -457,12 +508,12 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 	case RateTrade:
 		return m.rate(rules.RateMinYield)
 	case BullPutSpread:
-		return m.credit(pricing.Put, 0.30, 0.15)
+		return m.credit(pricing.Put, creditLowest, creditHighest)
 	case BearCallSpread:
-		return m.credit(pricing.Call, 0.30, 0.15)
+		return m.credit(pricing.Call, creditLowest, creditHighest)
 	case IronCondor:
-		puts, ok1 := m.credit(pricing.Put, 0.22, 0.10)
-		calls, ok2 := m.credit(pricing.Call, 0.22, 0.10)
+		puts, ok1 := m.credit(pricing.Put, condorLowest, condorHighest)
+		calls, ok2 := m.credit(pricing.Call, condorLowest, condorHighest)
 		return append(puts, calls...), ok1 && ok2
 	case CoveredCall:
 		call, ok := m.find(Sell, pricing.Call, 0.30, m.spot, highest)
@@ -489,6 +540,10 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 		return m.monster()
 	case LeveragedFence:
 		return m.fence()
+	case PutBackspread:
+		return m.putBackspread()
+	case Fence:
+		return m.classicFence()
 	case Hexabox:
 		return m.hexabox(s.Chart.Support, s.Chart.Resistance)
 	case BoosterVertical:
@@ -537,10 +592,11 @@ func (m menu) backspread() (Position, bool) {
 
 // debit buys an option and sells one further from the money, for at most the
 // share of the distance between their strikes. Of the spreads that qualify it
-// takes the one bought nearest to the money, which follows the share soonest,
-// and then the narrowest.
+// takes the best score, then the one bought nearest to the money, which
+// follows the share soonest, and then the narrowest.
 func (m menu) debit(kind pricing.Kind, share float64) (Position, bool) {
 	var best Position
+	bestScore := 0.0
 	for _, b := range m.options {
 		if b.Kind != kind || math.Abs(b.Valuation.Delta) < minDebitDelta {
 			continue
@@ -557,8 +613,8 @@ func (m menu) debit(kind pricing.Kind, share float64) (Position, bool) {
 			if cost := p.Cost(); cost <= 0 || cost > share*width(p) {
 				continue
 			}
-			if best == nil || nearer(p, best, m.spot) {
-				best = p
+			if score := m.score(p); best == nil || better(score, bestScore, p, best, m.spot) {
+				best, bestScore = p, score
 			}
 		}
 	}
@@ -594,11 +650,78 @@ func (m menu) rate(minYield float64) (Position, bool) {
 	return best, best != nil
 }
 
-// credit sells the option closer to the money and buys the other one.
-func (m menu) credit(kind pricing.Kind, near, far float64) (Position, bool) {
-	sold, ok1 := m.find(Sell, kind, near, 0, math.Inf(1))
-	bought, ok2 := m.beyond(Buy, kind, far, sold.Strike)
-	return Position{sold, bought}, ok1 && ok2
+// credit sells an option whose delta is between the bounds and buys one
+// further from the money. Of every such pair it takes the best score.
+func (m menu) credit(kind pricing.Kind, lowest, highest float64) (Position, bool) {
+	var best Position
+	bestScore := 0.0
+	for _, s := range m.options {
+		if delta := math.Abs(s.Valuation.Delta); s.Kind != kind || delta < lowest || delta > highest {
+			continue
+		}
+		for _, b := range m.options {
+			further := b.Strike > s.Strike
+			if kind == pricing.Put {
+				further = b.Strike < s.Strike
+			}
+			if b.Kind != kind || !further || math.Abs(b.Valuation.Delta) < minWingDelta {
+				continue
+			}
+			p := Position{leg(Sell, s), leg(Buy, b)}
+			if !plausible(p) {
+				continue
+			}
+			if score := m.score(p); best == nil || better(score, bestScore, p, best, m.spot) {
+				best, bestScore = p, score
+			}
+		}
+	}
+	return best, best != nil
+}
+
+// Delta bands of the credit spreads: the option sold is out of the money, the
+// one bought still moves with the share.
+const (
+	creditLowest  = 0.15
+	creditHighest = 0.45
+	condorLowest  = 0.10
+	condorHighest = 0.30
+	minWingDelta  = 0.05
+)
+
+// expiryMargin is how much more score per year another expiry needs to
+// replace the one closest to the typical: five percent of the most it can
+// lose. scoreTolerance is the difference of score that the prices, rounded
+// to the cent, can make by themselves within an expiry.
+const (
+	expiryMargin   = 0.05
+	scoreTolerance = 0.01
+)
+
+func (m menu) years() float64 { return float64(m.sessions) / pricing.SessionsPerYear }
+
+// score is the expected profit at expiry over the most the position can
+// lose, under the log-normal distribution of the share at its own
+// volatility. Options priced above that volatility score as sold, below it
+// as bought.
+func (m menu) score(p Position) float64 {
+	loss, limited := p.MaxLoss()
+	if !limited || loss <= 0 {
+		return math.Inf(-1)
+	}
+	d := pricing.Distribution{Spot: m.spot, Years: m.years(), Rate: m.riskFree,
+		Volatility: m.volatility}
+	return d.Expected(p.ProfitAt) / loss
+}
+
+// better orders candidates by score, then by the strike nearest the money,
+// then by the narrowest, so that the choice does not depend on the order of
+// the chain.
+func better(score, than float64, p, other Position, spot float64) bool {
+	if math.Abs(score-than) > scoreTolerance {
+		return score > than
+	}
+	return nearer(p, other, spot)
 }
 
 func (m menu) beyond(side Side, kind pricing.Kind, delta, strike float64) (Leg, bool) {
@@ -624,13 +747,16 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 			risk = math.Min(risk, math.Max(d, noise))
 		}
 		l.StopLower, l.TargetUpper = new(s.Spot-risk), new(s.Spot+2*risk)
-	case BearPutSpread, BearCallSpread, BrokenWingPut, LeveragedFence:
+	case BearPutSpread, BearCallSpread, BrokenWingPut, LeveragedFence, PutBackspread:
 		if d := s.Chart.Resistance - s.Spot; d > 0 {
 			risk = math.Min(risk, math.Max(d, noise))
 		}
 		l.StopUpper, l.TargetLower = new(s.Spot+risk), new(math.Max(s.Spot-2*risk, 0))
 	case Collar:
 		l.StopLower, l.TargetUpper = new(legs[1].Strike), new(legs[2].Strike)
+	case Fence:
+		// The protection ends at the put sold; the gain at the call.
+		l.StopLower, l.TargetUpper = new(legs[2].Strike), new(legs[3].Strike)
 	case RateTrade:
 		l.StopLower, l.TargetUpper = new(legs[0].Price-legs[1].Price), new(legs[1].Strike)
 	case IronCondor:

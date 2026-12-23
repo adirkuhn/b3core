@@ -151,6 +151,14 @@ with options, the most likely to profit in theory first and rate trades last, fi
 have no historical rate and belong to nobody: opening the asset creates the user's own suggestions. The event
 `strategy.scenarios.updated` counts the structures left out, as `structure:reason`, to tune the limits.
 
+## Every combination, every expiry and the signals in every bracket
+
+- **Score.** A candidate scores its expected profit at expiry over its maximum loss, under the log-normal distribution of the share at its own (historical) volatility. Options priced above that volatility score as sold, below it as bought. Differences under 1% of the maximum loss count as ties, which the strike nearest the money wins.
+- **Strikes.** Credit spreads try every option sold with a delta from 0.15 to 0.45 (0.10 to 0.30 for each side of an iron condor) against every option further out with a delta of at least 0.05. Debit spreads try every pair within the debit cap. The best score wins. The other structures keep their delta targets.
+- **Expiries.** Every expiry of the window is tried, up to six, which reaches the next month's. Expiries compare by score per year; another one replaces the expiry closest to the typical one only when it scores at least 5% of the maximum loss a year better.
+- **Setups.** A setup adds a spread in its direction at every volatility: bought while options are cheap, sold while they are rich, both at a fair volatility. In a range at its support a bull put spread is added, at its resistance a bear call spread, while options are fair or rich; buying a spread there still needs a setup.
+- **More structures.** A put backspread (one put sold near the money, two bought below) while options are cheap in a downtrend, only when its target is past the valley, like the Boi. A fence (the share, a put bought near the money, a put sold below it and a call sold above) in a downtrend at a fair or rich volatility. An iron condor at a fair volatility in a range.
+
 ## Contract and storage
 
 - Batch 4: `Structure` gains the six two-expiry names; `Leg` gains `expiry` and `Suggestion` gains `payoff`. `Suggestion.legs` allows eight, since the Hexabox has seven.
