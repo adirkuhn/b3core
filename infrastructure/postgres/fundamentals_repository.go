@@ -1,0 +1,403 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"time"
+
+	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
+	"github.com/adirkuhn/b3core/domain/fundamentals"
+	"github.com/adirkuhn/b3core/internal/txctx"
+)
+
+// FundamentalsRepository keeps the open data of the CVM.
+type FundamentalsRepository struct{}
+
+var _ appfundamentals.Store = FundamentalsRepository{}
+
+// The patterns match the checks of the tables, so that one odd row of the
+// CVM is left out instead of failing the whole archive.
+var (
+	cnpjPattern    = regexp.MustCompile(`^[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2}$`)
+	cvmCodePattern = regexp.MustCompile(`^[0-9]{1,10}$`)
+	tickerPattern  = regexp.MustCompile(`^[A-Z][A-Z0-9]{3}[0-9]{1,2}$`)
+)
+
+const maxStamp = 200
+
+// Stamps implements appfundamentals.Store.
+func (FundamentalsRepository) Stamps(ctx context.Context) (map[string]string, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct{ Name, Stamp string }
+	if err := tx.Raw(`SELECT name, stamp FROM cvm_archives`).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("archive stamps: %w", err)
+	}
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.Name] = r.Stamp
+	}
+	return out, nil
+}
+
+// SetStamp implements appfundamentals.Store.
+func (FundamentalsRepository) SetStamp(ctx context.Context, name, stamp string) error {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	err = tx.Exec(`INSERT INTO cvm_archives (name, stamp) VALUES (?, ?)
+		ON CONFLICT (name) DO UPDATE SET stamp = excluded.stamp, imported_at = now()`, name, clip(stamp, maxStamp)).Error
+	if err != nil {
+		return fmt.Errorf("archive stamp: %w", err)
+	}
+	return nil
+}
+
+// SaveRegister implements appfundamentals.Store. A ticker moves to the
+// company that lists it now.
+func (FundamentalsRepository) SaveRegister(ctx context.Context, companies []fundamentals.Company) (int, error) {
+	type companyRow struct {
+		CNPJ     string `json:"cnpj"`
+		CVMCode  string `json:"cvm_code"`
+		Name     string `json:"name"`
+		Sector   string `json:"sector"`
+		Activity string `json:"activity"`
+	}
+	type tickerRow struct {
+		Ticker string `json:"ticker"`
+		CNPJ   string `json:"cnpj"`
+		Class  string `json:"class"`
+	}
+	var rows []companyRow
+	var tickers []tickerRow
+	for _, c := range companies {
+		if !cnpjPattern.MatchString(c.CNPJ) || !cvmCodePattern.MatchString(c.CVMCode) || c.Name == "" {
+			continue
+		}
+		rows = append(rows, companyRow{c.CNPJ, c.CVMCode, clip(c.Name, 300), clip(c.Sector, 200), clip(c.Activity, 2000)})
+		for _, l := range c.Listings {
+			if !tickerPattern.MatchString(l.Ticker) || l.Class != fundamentals.Ordinary && l.Class != fundamentals.Preferred {
+				continue
+			}
+			tickers = append(tickers, tickerRow{l.Ticker, c.CNPJ, string(l.Class)})
+		}
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	err := execJSON(ctx, `INSERT INTO companies (cnpj, cvm_code, name, sector, activity)
+		SELECT * FROM json_to_recordset(?::json) AS r(cnpj text, cvm_code text, name text, sector text, activity text)
+		ON CONFLICT (cnpj) DO UPDATE SET cvm_code = excluded.cvm_code, name = excluded.name, sector = excluded.sector,
+			activity = excluded.activity, updated_at = now()`, rows)
+	if err != nil {
+		return 0, fmt.Errorf("save companies: %w", err)
+	}
+	err = execJSON(ctx, `DELETE FROM company_tickers WHERE cnpj IN (SELECT cnpj FROM json_to_recordset(?::json) AS r(cnpj text))`, rows)
+	if err != nil {
+		return 0, fmt.Errorf("clear tickers: %w", err)
+	}
+	if len(tickers) > 0 {
+		err = execJSON(ctx, `INSERT INTO company_tickers (ticker, cnpj, class)
+			SELECT * FROM json_to_recordset(?::json) AS r(ticker text, cnpj text, class text)
+			ON CONFLICT (ticker) DO UPDATE SET cnpj = excluded.cnpj, class = excluded.class`, tickers)
+		if err != nil {
+			return 0, fmt.Errorf("save tickers: %w", err)
+		}
+	}
+	return len(rows), nil
+}
+
+// latest keeps, of the values with the same key, the one of the newest filing.
+func latest[T any, K comparable](values []fundamentals.Filed[T], key func(T) K) []fundamentals.Filed[T] {
+	best := map[K]int{}
+	var out []fundamentals.Filed[T]
+	for _, v := range values {
+		k := key(v.Value)
+		if i, ok := best[k]; ok {
+			if v.Newer(out[i].Filing) {
+				out[i] = v
+			}
+			continue
+		}
+		best[k] = len(out)
+		out = append(out, v)
+	}
+	return out
+}
+
+type flowKey struct {
+	cnpj       string
+	start, end time.Time
+}
+
+type endKey struct {
+	cnpj string
+	end  time.Time
+}
+
+// SaveStatements implements appfundamentals.Store. A row replaces a stored
+// one only when its filing is as new or newer.
+func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals.Statements) (int, error) {
+	type flowRow struct {
+		CNPJ             string  `json:"cnpj"`
+		Start            isoDate `json:"start_date"`
+		End              isoDate `json:"end_date"`
+		FiledFor         isoDate `json:"filed_for"`
+		Version          int     `json:"version"`
+		Revenue          int64   `json:"revenue"`
+		EBIT             int64   `json:"ebit"`
+		NetIncome        int64   `json:"net_income"`
+		ControllerIncome int64   `json:"controller_income"`
+		DandA            int64   `json:"d_and_a"`
+		InterestOnEquity int64   `json:"interest_on_equity"`
+		Dividends        int64   `json:"dividends"`
+		EPS              float64 `json:"eps"`
+	}
+	type balanceRow struct {
+		CNPJ        string  `json:"cnpj"`
+		End         isoDate `json:"end_date"`
+		FiledFor    isoDate `json:"filed_for"`
+		Version     int     `json:"version"`
+		Cash        int64   `json:"cash"`
+		Investments int64   `json:"investments"`
+		ShortDebt   int64   `json:"short_debt"`
+		LongDebt    int64   `json:"long_debt"`
+		Equity      int64   `json:"equity"`
+		Minority    int64   `json:"minority"`
+	}
+	type capitalRow struct {
+		CNPJ              string  `json:"cnpj"`
+		End               isoDate `json:"end_date"`
+		FiledFor          isoDate `json:"filed_for"`
+		Version           int     `json:"version"`
+		Ordinary          int64   `json:"ordinary"`
+		Preferred         int64   `json:"preferred"`
+		TreasuryOrdinary  int64   `json:"treasury_ordinary"`
+		TreasuryPreferred int64   `json:"treasury_preferred"`
+	}
+	var flows []flowRow
+	for _, f := range latest(s.Flows, func(f fundamentals.Flow) flowKey { return flowKey{f.CNPJ, f.Start, f.End} }) {
+		v := f.Value
+		if cnpjPattern.MatchString(v.CNPJ) && !v.End.Before(v.Start) {
+			flows = append(flows, flowRow{v.CNPJ, isoDate(v.Start), isoDate(v.End), isoDate(f.FiledFor), f.Version, int64(v.Revenue),
+				int64(v.EBIT), int64(v.NetIncome), int64(v.ControllerIncome), int64(v.DandA), int64(v.InterestOnEquity), int64(v.Dividends), v.EPS})
+		}
+	}
+	var balances []balanceRow
+	for _, b := range latest(s.Balances, func(b fundamentals.Balance) endKey { return endKey{b.CNPJ, b.End} }) {
+		v := b.Value
+		if cnpjPattern.MatchString(v.CNPJ) {
+			balances = append(balances, balanceRow{v.CNPJ, isoDate(v.End), isoDate(b.FiledFor), b.Version, int64(v.Cash), int64(v.Investments),
+				int64(v.ShortDebt), int64(v.LongDebt), int64(v.Equity), int64(v.Minority)})
+		}
+	}
+	var capital []capitalRow
+	for _, c := range latest(s.Capital, func(c fundamentals.Capital) endKey { return endKey{c.CNPJ, c.End} }) {
+		v := c.Value
+		if cnpjPattern.MatchString(v.CNPJ) && min(v.Ordinary, v.Preferred, v.TreasuryOrdinary, v.TreasuryPreferred) >= 0 {
+			capital = append(capital, capitalRow{v.CNPJ, isoDate(v.End), isoDate(c.FiledFor), c.Version, v.Ordinary, v.Preferred,
+				v.TreasuryOrdinary, v.TreasuryPreferred})
+		}
+	}
+	const newer = ` WHERE (excluded.filed_for, excluded.version) >= (t.filed_for, t.version)`
+	steps := []struct {
+		rows  any
+		count int
+		query string
+	}{
+		{flows, len(flows), `INSERT INTO company_flows AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text, start_date date,
+			end_date date, filed_for date, version int, revenue bigint, ebit bigint, net_income bigint, controller_income bigint,
+			d_and_a bigint, interest_on_equity bigint, dividends bigint, eps float8)
+			ON CONFLICT (cnpj, start_date, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version,
+			revenue = excluded.revenue, ebit = excluded.ebit, net_income = excluded.net_income, controller_income = excluded.controller_income,
+			d_and_a = excluded.d_and_a, interest_on_equity = excluded.interest_on_equity, dividends = excluded.dividends, eps = excluded.eps` + newer},
+		{balances, len(balances), `INSERT INTO company_balances AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text,
+			end_date date, filed_for date, version int, cash bigint, investments bigint, short_debt bigint, long_debt bigint,
+			equity bigint, minority bigint)
+			ON CONFLICT (cnpj, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version, cash = excluded.cash,
+			investments = excluded.investments, short_debt = excluded.short_debt, long_debt = excluded.long_debt,
+			equity = excluded.equity, minority = excluded.minority` + newer},
+		{capital, len(capital), `INSERT INTO company_capital AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text,
+			end_date date, filed_for date, version int, ordinary bigint, preferred bigint, treasury_ordinary bigint, treasury_preferred bigint)
+			ON CONFLICT (cnpj, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version,
+			ordinary = excluded.ordinary, preferred = excluded.preferred, treasury_ordinary = excluded.treasury_ordinary,
+			treasury_preferred = excluded.treasury_preferred` + newer},
+	}
+	total := 0
+	for _, step := range steps {
+		if step.count == 0 {
+			continue
+		}
+		if err := execJSON(ctx, step.query, step.rows); err != nil {
+			return total, fmt.Errorf("save statements: %w", err)
+		}
+		total += step.count
+	}
+	return total, nil
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+var _ appfundamentals.Reader = FundamentalsRepository{}
+
+type companyRow struct {
+	CNPJ     string
+	CVMCode  string
+	Name     string
+	Sector   string
+	Activity string
+}
+
+type flowRecord struct {
+	CNPJ             string
+	StartDate        time.Time
+	EndDate          time.Time
+	Revenue          int64
+	EBIT             int64 `gorm:"column:ebit"`
+	NetIncome        int64
+	ControllerIncome int64
+	DAndA            int64 `gorm:"column:d_and_a"`
+	InterestOnEquity int64
+	Dividends        int64
+	EPS              float64 `gorm:"column:eps"`
+}
+
+type balanceRecord struct {
+	CNPJ        string
+	EndDate     time.Time
+	Cash        int64
+	Investments int64
+	ShortDebt   int64
+	LongDebt    int64
+	Equity      int64
+	Minority    int64
+}
+
+type capitalRecord struct {
+	CNPJ              string
+	EndDate           time.Time
+	Ordinary          int64
+	Preferred         int64
+	TreasuryOrdinary  int64
+	TreasuryPreferred int64
+}
+
+// Companies implements appfundamentals.Reader.
+func (FundamentalsRepository) Companies(ctx context.Context) ([]appfundamentals.CompanyData, error) {
+	return companiesWhere(ctx, "", nil)
+}
+
+// Company implements appfundamentals.Reader.
+func (FundamentalsRepository) Company(ctx context.Context, ticker string) (appfundamentals.CompanyData, error) {
+	found, err := companiesWhere(ctx, `WHERE cnpj = (SELECT cnpj FROM company_tickers WHERE ticker = ?)`, []any{ticker})
+	if err != nil {
+		return appfundamentals.CompanyData{}, err
+	}
+	if len(found) == 0 {
+		return appfundamentals.CompanyData{}, fundamentals.ErrUnknownCompany
+	}
+	return found[0], nil
+}
+
+// companiesWhere reads the companies that match a condition on the CNPJ,
+// with all their periods and their last balance sheet and share count.
+func companiesWhere(ctx context.Context, where string, args []any) ([]appfundamentals.CompanyData, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var companies []companyRow
+	if err := tx.Raw(`SELECT cnpj, cvm_code, name, sector, activity FROM companies `+where+` ORDER BY cnpj`, args...).
+		Scan(&companies).Error; err != nil {
+		return nil, fmt.Errorf("read companies: %w", err)
+	}
+	var tickers []struct{ Ticker, CNPJ, Class string }
+	var flows []flowRecord
+	var balances []balanceRecord
+	var capital []capitalRecord
+	queries := []struct {
+		query string
+		into  any
+	}{
+		{`SELECT ticker, cnpj, class FROM company_tickers ` + where + ` ORDER BY ticker`, &tickers},
+		{`SELECT cnpj, start_date, end_date, revenue, ebit, net_income, controller_income, d_and_a, interest_on_equity, dividends, eps
+			FROM company_flows ` + where + ` ORDER BY cnpj, end_date, start_date`, &flows},
+		{`SELECT DISTINCT ON (cnpj) cnpj, end_date, cash, investments, short_debt, long_debt, equity, minority
+			FROM company_balances ` + where + ` ORDER BY cnpj, end_date DESC`, &balances},
+		{`SELECT DISTINCT ON (cnpj) cnpj, end_date, ordinary, preferred, treasury_ordinary, treasury_preferred
+			FROM company_capital ` + where + ` ORDER BY cnpj, end_date DESC`, &capital},
+	}
+	for _, q := range queries {
+		if err := tx.Raw(q.query, args...).Scan(q.into).Error; err != nil {
+			return nil, fmt.Errorf("read company data: %w", err)
+		}
+	}
+	byCNPJ := map[string]*appfundamentals.CompanyData{}
+	out := make([]appfundamentals.CompanyData, len(companies))
+	for i, c := range companies {
+		out[i].Company = fundamentals.Company{CNPJ: c.CNPJ, CVMCode: c.CVMCode, Name: c.Name, Sector: c.Sector, Activity: c.Activity}
+		byCNPJ[c.CNPJ] = &out[i]
+	}
+	for _, t := range tickers {
+		if c := byCNPJ[t.CNPJ]; c != nil {
+			c.Company.Listings = append(c.Company.Listings, fundamentals.Listing{Ticker: t.Ticker, Class: fundamentals.Class(t.Class)})
+		}
+	}
+	for _, f := range flows {
+		if c := byCNPJ[f.CNPJ]; c != nil {
+			c.Flows = append(c.Flows, fundamentals.Flow{CNPJ: f.CNPJ, Start: f.StartDate, End: f.EndDate, Revenue: fundamentals.Money(f.Revenue),
+				EBIT: fundamentals.Money(f.EBIT), NetIncome: fundamentals.Money(f.NetIncome), ControllerIncome: fundamentals.Money(f.ControllerIncome),
+				DandA: fundamentals.Money(f.DAndA), InterestOnEquity: fundamentals.Money(f.InterestOnEquity), Dividends: fundamentals.Money(f.Dividends), EPS: f.EPS})
+		}
+	}
+	for _, b := range balances {
+		if c := byCNPJ[b.CNPJ]; c != nil {
+			c.Balance = &fundamentals.Balance{CNPJ: b.CNPJ, End: b.EndDate, Cash: fundamentals.Money(b.Cash), Investments: fundamentals.Money(b.Investments),
+				ShortDebt: fundamentals.Money(b.ShortDebt), LongDebt: fundamentals.Money(b.LongDebt), Equity: fundamentals.Money(b.Equity),
+				Minority: fundamentals.Money(b.Minority)}
+		}
+	}
+	for _, k := range capital {
+		if c := byCNPJ[k.CNPJ]; c != nil {
+			c.Capital = &fundamentals.Capital{CNPJ: k.CNPJ, End: k.EndDate, Ordinary: k.Ordinary, Preferred: k.Preferred,
+				TreasuryOrdinary: k.TreasuryOrdinary, TreasuryPreferred: k.TreasuryPreferred}
+		}
+	}
+	return out, nil
+}
+
+// Quotes implements appfundamentals.Reader.
+func (FundamentalsRepository) Quotes(ctx context.Context, sessions int) (map[string]appfundamentals.Quote, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Ticker    string
+		Date      time.Time
+		Close     float64
+		Liquidity float64
+	}
+	err = tx.Raw(`SELECT t.ticker, last.date, last.close,
+			(SELECT avg(volume) FROM (SELECT volume FROM daily_bars b WHERE b.ticker = t.ticker ORDER BY date DESC LIMIT ?) v) AS liquidity
+		FROM company_tickers t
+		CROSS JOIN LATERAL (SELECT date, close FROM daily_bars b WHERE b.ticker = t.ticker ORDER BY date DESC LIMIT 1) last`, sessions).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read quotes: %w", err)
+	}
+	out := make(map[string]appfundamentals.Quote, len(rows))
+	for _, r := range rows {
+		out[r.Ticker] = appfundamentals.Quote{Close: r.Close, Day: r.Date, Liquidity: r.Liquidity}
+	}
+	return out, nil
+}

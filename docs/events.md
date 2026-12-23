@@ -215,6 +215,18 @@ Delayed quotes were stored.
 | `count` | integer | Number of assets with a new price |
 | `today` | integer | Number of assets with the prices of today by the minute |
 
+## `market.fundamentals.imported`
+
+Statements or the register of listed companies were stored from the open data of the CVM.
+
+- Subject: `b3lab.events.market.fundamentals.imported`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `archive` | string | Name of the archive, such as dfp_cia_aberta_2025 |
+| `count` | integer | Number of companies, periods and share counts stored |
+
 ## `market.intraday_bars.imported`
 
 The candles of five minutes of a session were stored.

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/adirkuhn/b3core/application/fundamentals"
 	"github.com/adirkuhn/b3core/application/identity"
 	"github.com/adirkuhn/b3core/application/journal"
 	"github.com/adirkuhn/b3core/application/market"
@@ -113,6 +114,8 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		CloseLeg:          journal.NewCloseLeg(trades),
 		ReopenLeg:         journal.NewReopenLeg(trades),
 		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}, postgres.MarketRepository{}),
+
+		Screener: fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, values),
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
 		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),

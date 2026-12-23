@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/fundamentals"
 	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
@@ -72,4 +73,13 @@ func (v Values) QuotedTickers() []string {
 // APIPolicy returns what API keys may do, and how often.
 func (v Values) APIPolicy() (marketData bool, requestsPerMinute int) {
 	return v.Get(APIMarketData) == "on", int(v.number(APIRequestsPerMinute))
+}
+
+// Screen returns the thresholds of the screener, the least traded value and
+// the sessions it is averaged over.
+func (v Values) Screen() (th fundamentals.Thresholds, minLiquidity float64, sessions int) {
+	th = fundamentals.DefaultThresholds()
+	th.MinDividendYield, th.MinPriceEarnings, th.MaxPriceEarnings = v.number(ScreenMinDividendYield), v.number(ScreenMinPE), v.number(ScreenMaxPE)
+	th.MinROE, th.MinNetMargin, th.MaxNetDebt = v.number(ScreenMinROE), v.number(ScreenMinNetMargin), v.number(ScreenMaxNetDebt)
+	return th, v.number(ScreenMinLiquidity), int(v.number(ScreenSessions))
 }

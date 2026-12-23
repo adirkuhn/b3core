@@ -55,6 +55,15 @@ const (
 	CheapIVPercentile = "strategy.cheap_iv_percentile"
 	RichIVRank        = "strategy.rich_iv_rank"
 	RichIVPercentile  = "strategy.rich_iv_percentile"
+
+	ScreenMinLiquidity     = "screener.min_liquidity"
+	ScreenSessions         = "screener.liquidity_sessions"
+	ScreenMinDividendYield = "screener.min_dividend_yield"
+	ScreenMinPE            = "screener.min_price_earnings"
+	ScreenMaxPE            = "screener.max_price_earnings"
+	ScreenMinROE           = "screener.min_return_on_equity"
+	ScreenMinNetMargin     = "screener.min_net_margin"
+	ScreenMaxNetDebt       = "screener.max_net_debt_to_ebitda"
 )
 
 // Group gathers the settings that change one part of the platform.
@@ -67,13 +76,14 @@ const (
 	GroupQuotes   Group = "quotes"
 	GroupChart    Group = "chart"
 	GroupStrategy Group = "strategy"
+	GroupScreener Group = "screener"
 	GroupAPI      Group = "api"
 	GroupSite     Group = "site"
 )
 
 // Groups returns the groups in their order.
 func Groups() []Group {
-	return []Group{GroupHistory, GroupSchedule, GroupQuotes, GroupChart, GroupStrategy, GroupAPI, GroupSite}
+	return []Group{GroupHistory, GroupSchedule, GroupQuotes, GroupChart, GroupStrategy, GroupScreener, GroupAPI, GroupSite}
 }
 
 // Kind tells what a value is, which decides how it is checked and entered.
@@ -127,6 +137,14 @@ var definitions = func() []Definition {
 		{Key: RatesTime, Group: GroupSchedule, Kind: KindTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30"},
 		{Key: HistoryYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history to keep complete, at most back to 1998: each session, missing sessions are imported after the daily ones", Default: "2"},
 		{Key: OptionYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history that keep option prices and the option files of B3; older sessions keep equities, funds and indices only", Default: "2"},
+		{Key: ScreenSessions, Group: GroupScreener, Kind: KindWhole, Description: "Sessions over which the traded value is averaged", Default: "21"},
+		{Key: ScreenMaxNetDebt, Group: GroupScreener, Kind: KindNumber, Description: "Net debt to EBITDA below which a share passes; net cash always passes", Default: "3"},
+		{Key: ScreenMaxPE, Group: GroupScreener, Kind: KindNumber, Description: "Highest price to earnings that passes", Default: "15"},
+		{Key: ScreenMinDividendYield, Group: GroupScreener, Kind: KindShare, Description: "Dividend yield above which a share passes: 0.06 is 6%", Default: "0.06"},
+		{Key: ScreenMinLiquidity, Group: GroupScreener, Kind: KindNumber, Description: "Least average traded value per session, in reais, for a share to be screened", Default: "2500000"},
+		{Key: ScreenMinNetMargin, Group: GroupScreener, Kind: KindShare, Description: "Least net margin that passes: 0.1 is 10%", Default: "0.1"},
+		{Key: ScreenMinPE, Group: GroupScreener, Kind: KindNumber, Description: "Lowest price to earnings that passes", Default: "3"},
+		{Key: ScreenMinROE, Group: GroupScreener, Kind: KindShare, Description: "Least return on equity that passes: 0.12 is 12%", Default: "0.12"},
 		{Key: CheapIVPercentile, Group: GroupStrategy, Kind: KindShare, Description: "IV Percentile below which options count as cheap, if the IV Rank agrees", Default: "0.3"},
 		{Key: CheapIVRank, Group: GroupStrategy, Kind: KindShare, Description: "IV Rank below which options count as cheap, if the IV Percentile agrees, and are suggested to buy", Default: "0.25"},
 		{Key: DebitMinSessions, Group: GroupStrategy, Kind: KindWhole, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30"},
@@ -141,6 +159,8 @@ var definitions = func() []Definition {
 		DebitMinSessions: {10, 60}, MaxDebitShare: {0.1, 0.5}, RateMinYield: {0.005, 0.1},
 		// Cheap stays below rich, so that no reading is both.
 		CheapIVRank: {0.05, 0.5}, CheapIVPercentile: {0.05, 0.5}, RichIVRank: {0.5, 0.95}, RichIVPercentile: {0.5, 0.95},
+		ScreenMinLiquidity: {0, 1e10}, ScreenSessions: {5, 252}, ScreenMinDividendYield: {0, 0.5}, ScreenMinPE: {0, 100},
+		ScreenMaxPE: {1, 200}, ScreenMinROE: {0, 1}, ScreenMinNetMargin: {0, 1}, ScreenMaxNetDebt: {0, 20},
 	}
 	for i := range d {
 		if l, ok := limits[d[i].Key]; ok {

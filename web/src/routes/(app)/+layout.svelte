@@ -17,6 +17,7 @@
 	const places = $derived([
 		{ href: '/assets', label: t('common.market') },
 		{ href: '/suggestions', label: t('common.ideas') },
+		{ href: '/screener', label: t('common.screener') },
 		{ href: '/journal', label: t('common.journal') },
 		{ href: '/portfolio', label: t('common.portfolio') }
 	]);

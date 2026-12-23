@@ -54,6 +54,10 @@ func (s Schedule) Due(now time.Time) []Slot {
 	if slot := midnight.Add(s.RatesAt); !slot.After(now) {
 		due = append(due, Slot{B3PriceReport, calendar.PreviousSession(today), slot})
 	}
+	// The CVM updates its archives every day; a week is enough for the screener.
+	if today.Weekday() == time.Friday {
+		add(Fundamentals, s.RatesAt)
+	}
 	add(DailyPrices, s.PricesAt)
 	add(B3Premiums, s.PricesAt)
 	add(Scenarios, s.PricesAt+afterPrices)

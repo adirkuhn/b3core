@@ -19,6 +19,7 @@ func TestDue(t *testing.T) {
 	rates := jobs.Slot{Job: jobs.Rates, Date: friday, At: at(18, 9, 30)}
 	// The last version of PR appears after midnight, so it is read in the morning.
 	report := jobs.Slot{Job: jobs.B3PriceReport, Date: calendar.Date(2026, 12, 17), At: at(18, 9, 30)}
+	funds := jobs.Slot{Job: jobs.Fundamentals, Date: friday, At: at(18, 9, 30)}
 	premiums := jobs.Slot{Job: jobs.B3Premiums, Date: friday, At: at(18, 21, 0)}
 	prices := jobs.Slot{Job: jobs.DailyPrices, Date: friday, At: at(18, 21, 0)}
 	intraday := jobs.Slot{Job: jobs.Intraday, Date: friday, At: at(18, 21, 30)}
@@ -28,16 +29,18 @@ func TestDue(t *testing.T) {
 		want     []jobs.Slot
 	}{
 		"early":      {at(18, 9, 29), schedule, nil},
-		"morning":    {at(18, 9, 30), schedule, []jobs.Slot{rates, report}},
-		"trading":    {at(18, 14, 37), schedule, []jobs.Slot{rates, report, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
-		"quotes off": {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates, report}},
-		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, report, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday,
+		"morning":    {at(18, 9, 30), schedule, []jobs.Slot{rates, report, funds}},
+		"trading":    {at(18, 14, 37), schedule, []jobs.Slot{rates, report, funds, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
+		"quotes off": {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates, report, funds}},
+		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday,
 			{Job: jobs.History, Date: calendar.Date(2024, 12, 18), At: at(18, 21, 30)}}},
 		"history off": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt},
-			[]jobs.Slot{rates, report, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday}},
+			[]jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday}},
 		"all history": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt, HistoryYears: 40},
-			[]jobs.Slot{rates, report, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday,
+			[]jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday,
 				{Job: jobs.History, Date: jobs.FirstSession, At: at(18, 21, 30)}}},
+		"monday": {at(21, 9, 30), schedule, []jobs.Slot{{Job: jobs.Rates, Date: calendar.Date(2026, 12, 21), At: at(21, 9, 30)},
+			{Job: jobs.B3PriceReport, Date: friday, At: at(21, 9, 30)}}},
 		"saturday": {at(19, 23, 0), schedule, nil},
 		"holiday":  {at(25, 23, 0), schedule, nil},
 	} {
@@ -100,6 +103,8 @@ func TestCheckDate(t *testing.T) {
 		{jobs.B3PriceReport, calendar.Date(2026, 12, 13), jobs.ErrInvalidDate},
 		{jobs.B3PriceReport, calendar.Date(2026, 12, 21), jobs.ErrInvalidDate},
 		{jobs.Intraday, today, nil},
+		{jobs.Fundamentals, calendar.Date(2026, 12, 13), nil},
+		{jobs.Fundamentals, today.AddDate(0, 0, 1), jobs.ErrInvalidDate},
 		{jobs.Intraday, calendar.Date(2026, 12, 13), jobs.ErrInvalidDate},
 		{"nope", today, jobs.ErrUnknownJob},
 	} {

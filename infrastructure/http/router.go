@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
 	app "github.com/adirkuhn/b3core/application/identity"
 	appjobs "github.com/adirkuhn/b3core/application/jobs"
 	appjournal "github.com/adirkuhn/b3core/application/journal"
@@ -187,6 +188,11 @@ type (
 	ResetSetting interface {
 		Execute(ctx context.Context, input settings.ResetSettingInput) error
 	}
+	// Screener screens shares by the statements of their companies.
+	Screener interface {
+		Execute(ctx context.Context, input appfundamentals.ScreenInput) (appfundamentals.Screened, error)
+		Company(ctx context.Context, user identity.Identity, ticker string) (appfundamentals.Detail, error)
+	}
 	// Portfolio reads the consolidated portfolio of a user.
 	Portfolio interface {
 		Consolidated(ctx context.Context, user identity.Identity) ([]appportfolio.Holding, error)
@@ -249,6 +255,8 @@ type API struct {
 	CloseLeg          CloseLeg
 	ReopenLeg         ReopenLeg
 	Trades            Trades
+
+	Screener Screener
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -315,6 +323,8 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.POST("/assets/:ticker/strategies/evaluate", d.evaluateStrategy)
 	prices.POST("/assets/:ticker/strategies/history", d.strategyHistory)
 	prices.GET("/assets/:ticker/backtest", d.backtest)
+	prices.GET("/assets/:ticker/fundamentals", d.getFundamentals)
+	prices.GET("/screener", d.screenShares)
 	prices.POST("/assets/:ticker/strategies", d.saveStrategy)
 	prices.GET("/suggestions", d.listSuggestions)
 	prices.GET("/suggestions/:id", d.getSuggestion)

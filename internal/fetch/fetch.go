@@ -52,8 +52,22 @@ func (c Client) Save(ctx context.Context, url string, w io.Writer) (size int64, 
 	return size, err
 }
 
-func (c Client) read(ctx context.Context, url string, use func(io.Reader) error) (err error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// Stamp names the version of a file by its date and size, without
+// downloading it, so that an unchanged file can be skipped.
+func (c Client) Stamp(ctx context.Context, url string) (stamp string, err error) {
+	err = c.do(ctx, http.MethodHead, url, func(r *http.Response) error {
+		stamp = r.Header.Get("Last-Modified") + "|" + r.Header.Get("Content-Length")
+		return nil
+	})
+	return stamp, err
+}
+
+func (c Client) read(ctx context.Context, url string, use func(io.Reader) error) error {
+	return c.do(ctx, http.MethodGet, url, func(r *http.Response) error { return use(r.Body) })
+}
+
+func (c Client) do(ctx context.Context, method, url string, use func(*http.Response) error) (err error) {
+	request, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
 		return err
 	}
@@ -69,7 +83,7 @@ func (c Client) read(ctx context.Context, url string, use func(io.Reader) error)
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("fetch %s: status %d", request.URL.Host, response.StatusCode)
 	}
-	return use(response.Body)
+	return use(response)
 }
 
 // ReadAll reads everything, or fails when there is more than limit bytes.

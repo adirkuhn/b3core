@@ -24,6 +24,10 @@
 			"description": "What you did with suggestions, and the results"
 		},
 		{
+			"name": "screener",
+			"description": "Shares screened by the statements that companies file with the CVM. It is no investment advice"
+		},
+		{
 			"name": "portfolio",
 			"description": "Your shares, consolidated from the files of the investor area of B3"
 		}
@@ -598,6 +602,178 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Backtest"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/screener": {
+			"get": {
+				"tags": [
+					"screener"
+				],
+				"operationId": "screenShares",
+				"summary": "Screen the liquid shares by six criteria and rank them",
+				"description": "Each company is evaluated on its consolidated statements filed with the CVM, over the last twelve months: dividend yield (interest on equity and dividends of the statement of value added over the market value), price to earnings, return on equity, net margin, net debt to EBITDA and the yearly growth of the profit over five years. Banks and insurers have no margin or EBITDA in the usual sense, so those criteria do not apply to them. The score counts the criteria passed. The MGD rank sums the positions on dividend yield, margin and return on equity (higher first) and on price to earnings and net debt to EBITDA (lower first). The thresholds are settings of the platform, and each can be replaced for one screen. Prices are the last stored closes. It is no investment advice.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "sector",
+						"in": "query",
+						"description": "Only companies of this sector, as the register of the CVM names it",
+						"schema": {
+							"type": "string",
+							"maxLength": 200
+						}
+					},
+					{
+						"name": "min_liquidity",
+						"in": "query",
+						"description": "Least average traded value per session in reais",
+						"schema": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 10000000000
+						}
+					},
+					{
+						"name": "min_dividend_yield",
+						"in": "query",
+						"description": "Dividend yield above which a share passes, as a fraction",
+						"schema": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 0.5
+						}
+					},
+					{
+						"name": "min_price_earnings",
+						"in": "query",
+						"description": "Lowest price to earnings that passes",
+						"schema": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 100
+						}
+					},
+					{
+						"name": "max_price_earnings",
+						"in": "query",
+						"description": "Highest price to earnings that passes",
+						"schema": {
+							"type": "number",
+							"minimum": 1,
+							"maximum": 200
+						}
+					},
+					{
+						"name": "min_return_on_equity",
+						"in": "query",
+						"description": "Least return on equity that passes, as a fraction",
+						"schema": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 1
+						}
+					},
+					{
+						"name": "min_net_margin",
+						"in": "query",
+						"description": "Least net margin that passes, as a fraction",
+						"schema": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 1
+						}
+					},
+					{
+						"name": "max_net_debt_to_ebitda",
+						"in": "query",
+						"description": "Net debt to EBITDA below which a share passes",
+						"schema": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 20
+						}
+					},
+					{
+						"$ref": "#/components/parameters/Cursor"
+					},
+					{
+						"$ref": "#/components/parameters/Limit"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "One page of the ranked shares",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ScreenerPage"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/assets/{ticker}/fundamentals": {
+			"get": {
+				"tags": [
+					"screener"
+				],
+				"operationId": "getFundamentals",
+				"summary": "The statements of the company that lists a share, and its evaluation",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/Ticker"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The company, its periods and its evaluation",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Fundamentals"
 								}
 							}
 						}
@@ -4268,6 +4444,557 @@
 					"spot": {
 						"type": "number",
 						"minimum": 0
+					}
+				}
+			},
+			"ScreenerPage": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"items",
+					"total",
+					"sectors",
+					"thresholds"
+				],
+				"properties": {
+					"items": {
+						"type": "array",
+						"maxItems": 100,
+						"items": {
+							"$ref": "#/components/schemas/ScreenerRow"
+						}
+					},
+					"next_cursor": {
+						"type": "string",
+						"maxLength": 100,
+						"description": "Absent on the last page"
+					},
+					"total": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Shares that passed the liquidity gate and the sector"
+					},
+					"sectors": {
+						"type": "array",
+						"maxItems": 500,
+						"items": {
+							"type": "string",
+							"maxLength": 200
+						},
+						"description": "Sectors of the liquid shares"
+					},
+					"thresholds": {
+						"$ref": "#/components/schemas/ScreenerThresholds"
+					}
+				},
+				"example": {
+					"items": [
+						{
+							"position": 1,
+							"rank": 9,
+							"ticker": "ABCD4",
+							"class": "PN",
+							"company": {
+								"cnpj": "11.111.111/0001-11",
+								"name": "EXEMPLO S.A.",
+								"sector": "Petróleo e Gás"
+							},
+							"close": 41.57,
+							"close_day": "2026-12-21",
+							"liquidity": 1500000000,
+							"evaluation": {
+								"score": 6,
+								"applicable": 6,
+								"market_cap": 535000000000,
+								"as_of": "2026-09-30",
+								"criteria": {
+									"dividend_yield": {
+										"status": "pass",
+										"value": 0.077
+									},
+									"price_earnings": {
+										"status": "pass",
+										"value": 4.9
+									},
+									"return_on_equity": {
+										"status": "pass",
+										"value": 0.26
+									},
+									"net_margin": {
+										"status": "pass",
+										"value": 0.22
+									},
+									"net_debt_to_ebitda": {
+										"status": "pass",
+										"value": 1.5
+									},
+									"profit_growth": {
+										"status": "pass",
+										"value": 0.12
+									}
+								}
+							}
+						}
+					],
+					"total": 1,
+					"sectors": [
+						"Petróleo e Gás"
+					],
+					"thresholds": {
+						"min_liquidity": 2500000,
+						"liquidity_sessions": 21,
+						"min_dividend_yield": 0.06,
+						"min_price_earnings": 3,
+						"max_price_earnings": 15,
+						"min_return_on_equity": 0.12,
+						"min_net_margin": 0.1,
+						"max_net_debt_to_ebitda": 3,
+						"growth_years": 5
+					}
+				}
+			},
+			"ScreenerRow": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"position",
+					"rank",
+					"ticker",
+					"class",
+					"company",
+					"close",
+					"close_day",
+					"liquidity",
+					"evaluation"
+				],
+				"properties": {
+					"position": {
+						"type": "integer",
+						"minimum": 1,
+						"description": "Place in the MGD rank"
+					},
+					"rank": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Sum of the positions; the lowest is the best"
+					},
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"class": {
+						"$ref": "#/components/schemas/ShareClass"
+					},
+					"company": {
+						"$ref": "#/components/schemas/ScreenerCompany"
+					},
+					"close": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Last stored close",
+						"delayed": null
+					},
+					"close_day": {
+						"type": "string",
+						"format": "date"
+					},
+					"liquidity": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Average traded value per session",
+						"in reais": null
+					},
+					"evaluation": {
+						"$ref": "#/components/schemas/Evaluation"
+					}
+				}
+			},
+			"ShareClass": {
+				"type": "string",
+				"enum": [
+					"ON",
+					"PN"
+				],
+				"description": "Ordinary (ON) or preferred (PN) shares"
+			},
+			"ScreenerCompany": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"cnpj",
+					"name",
+					"sector"
+				],
+				"properties": {
+					"cnpj": {
+						"type": "string",
+						"maxLength": 18
+					},
+					"name": {
+						"type": "string",
+						"maxLength": 300
+					},
+					"sector": {
+						"type": "string",
+						"maxLength": 200
+					}
+				}
+			},
+			"Evaluation": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"score",
+					"applicable",
+					"criteria"
+				],
+				"properties": {
+					"score": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 6,
+						"description": "Criteria passed"
+					},
+					"applicable": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 6,
+						"description": "Criteria that apply to the company"
+					},
+					"market_cap": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Shares outstanding at the last closes",
+						"in reais": null
+					},
+					"as_of": {
+						"type": "string",
+						"format": "date",
+						"description": "Last day of the twelve months behind the criteria"
+					},
+					"criteria": {
+						"$ref": "#/components/schemas/CriterionResults"
+					}
+				}
+			},
+			"CriterionResults": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"dividend_yield",
+					"price_earnings",
+					"return_on_equity",
+					"net_margin",
+					"net_debt_to_ebitda",
+					"profit_growth"
+				],
+				"properties": {
+					"dividend_yield": {
+						"$ref": "#/components/schemas/CriterionResult"
+					},
+					"price_earnings": {
+						"$ref": "#/components/schemas/CriterionResult"
+					},
+					"return_on_equity": {
+						"$ref": "#/components/schemas/CriterionResult"
+					},
+					"net_margin": {
+						"$ref": "#/components/schemas/CriterionResult"
+					},
+					"net_debt_to_ebitda": {
+						"$ref": "#/components/schemas/CriterionResult"
+					},
+					"profit_growth": {
+						"$ref": "#/components/schemas/CriterionResult"
+					}
+				}
+			},
+			"CriterionResult": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"status"
+				],
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": [
+							"pass",
+							"fail",
+							"unknown",
+							"not_applicable"
+						],
+						"description": "unknown means that the data does not decide and a person must check"
+					},
+					"value": {
+						"type": "number",
+						"description": "Fractions for yields",
+						"margins and growth; absent when unknown": null
+					}
+				}
+			},
+			"ScreenerThresholds": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"min_liquidity",
+					"liquidity_sessions",
+					"min_dividend_yield",
+					"min_price_earnings",
+					"max_price_earnings",
+					"min_return_on_equity",
+					"min_net_margin",
+					"max_net_debt_to_ebitda",
+					"growth_years"
+				],
+				"properties": {
+					"min_liquidity": {
+						"type": "number",
+						"minimum": 0
+					},
+					"liquidity_sessions": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"min_dividend_yield": {
+						"type": "number"
+					},
+					"min_price_earnings": {
+						"type": "number"
+					},
+					"max_price_earnings": {
+						"type": "number"
+					},
+					"min_return_on_equity": {
+						"type": "number"
+					},
+					"min_net_margin": {
+						"type": "number"
+					},
+					"max_net_debt_to_ebitda": {
+						"type": "number"
+					},
+					"growth_years": {
+						"type": "integer",
+						"minimum": 1
+					}
+				}
+			},
+			"Fundamentals": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"company",
+					"tickers",
+					"evaluation",
+					"periods",
+					"thresholds"
+				],
+				"properties": {
+					"company": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"cnpj",
+							"cvm_code",
+							"name",
+							"sector",
+							"activity"
+						],
+						"properties": {
+							"cnpj": {
+								"type": "string",
+								"maxLength": 18
+							},
+							"cvm_code": {
+								"type": "string",
+								"maxLength": 10
+							},
+							"name": {
+								"type": "string",
+								"maxLength": 300
+							},
+							"sector": {
+								"type": "string",
+								"maxLength": 200
+							},
+							"activity": {
+								"type": "string",
+								"maxLength": 2000
+							}
+						}
+					},
+					"tickers": {
+						"type": "array",
+						"maxItems": 20,
+						"items": {
+							"$ref": "#/components/schemas/FundamentalsTicker"
+						}
+					},
+					"evaluation": {
+						"$ref": "#/components/schemas/Evaluation"
+					},
+					"trailing": {
+						"$ref": "#/components/schemas/StatementPeriod"
+					},
+					"periods": {
+						"type": "array",
+						"maxItems": 500,
+						"description": "Every period filed, newest first, in reais",
+						"items": {
+							"$ref": "#/components/schemas/StatementPeriod"
+						}
+					},
+					"balance": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"end",
+							"cash",
+							"investments",
+							"short_debt",
+							"long_debt",
+							"equity",
+							"minority"
+						],
+						"properties": {
+							"end": {
+								"type": "string",
+								"format": "date"
+							},
+							"cash": {
+								"type": "number"
+							},
+							"investments": {
+								"type": "number"
+							},
+							"short_debt": {
+								"type": "number"
+							},
+							"long_debt": {
+								"type": "number"
+							},
+							"equity": {
+								"type": "number"
+							},
+							"minority": {
+								"type": "number",
+								"description": "Part of the equity of non-controlling shareholders"
+							}
+						}
+					},
+					"shares": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"end",
+							"ordinary",
+							"preferred"
+						],
+						"properties": {
+							"end": {
+								"type": "string",
+								"format": "date"
+							},
+							"ordinary": {
+								"type": "integer",
+								"minimum": 0,
+								"description": "Outstanding",
+								"without the treasury": null
+							},
+							"preferred": {
+								"type": "integer",
+								"minimum": 0
+							}
+						}
+					},
+					"thresholds": {
+						"$ref": "#/components/schemas/ScreenerThresholds"
+					}
+				}
+			},
+			"FundamentalsTicker": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"class"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"class": {
+						"$ref": "#/components/schemas/ShareClass"
+					},
+					"close": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Last stored close",
+						"delayed": null
+					},
+					"close_day": {
+						"type": "string",
+						"format": "date"
+					},
+					"liquidity": {
+						"type": "number",
+						"minimum": 0
+					}
+				}
+			},
+			"StatementPeriod": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"start",
+					"end",
+					"revenue",
+					"ebit",
+					"net_income",
+					"controller_income",
+					"d_and_a",
+					"interest_on_equity",
+					"dividends"
+				],
+				"properties": {
+					"start": {
+						"type": "string",
+						"format": "date"
+					},
+					"end": {
+						"type": "string",
+						"format": "date"
+					},
+					"revenue": {
+						"type": "number"
+					},
+					"ebit": {
+						"type": "number",
+						"description": "Result before the financial result and taxes"
+					},
+					"net_income": {
+						"type": "number"
+					},
+					"controller_income": {
+						"type": "number",
+						"description": "Profit of the shareholders of the company"
+					},
+					"d_and_a": {
+						"type": "number",
+						"description": "Depreciation",
+						"amortisation and depletion": null,
+						"negative": null
+					},
+					"interest_on_equity": {
+						"type": "number"
+					},
+					"dividends": {
+						"type": "number"
+					},
+					"eps": {
+						"type": "number",
+						"description": "Basic profit per ordinary share",
+						"in reais": null
 					}
 				}
 			},

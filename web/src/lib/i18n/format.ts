@@ -16,6 +16,15 @@ const money = cached((l) => new Intl.NumberFormat(l, { style: 'currency', curren
 const whole = cached((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 0 }));
 const decimal = cached((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 1 }));
 const compact = cached((l) => new Intl.NumberFormat(l, { notation: 'compact', maximumFractionDigits: 1 }));
+const compactMoney = cached(
+	(l) =>
+		new Intl.NumberFormat(l, {
+			style: 'currency',
+			currency: 'BRL',
+			notation: 'compact',
+			maximumFractionDigits: 1
+		})
+);
 const share = cached((l) => new Intl.NumberFormat(l, { style: 'percent', maximumFractionDigits: 0 }));
 const precise = cached(
 	(l) => new Intl.NumberFormat(l, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -44,6 +53,8 @@ export const formatWhole = (n: number) => whole().format(n);
 export const formatDecimal = (n: number) => decimal().format(n);
 /** Big amounts such as volumes: 3.6B, 3,6 bi. */
 export const formatCompact = (n: number) => compact().format(n);
+/** Big sums of money: R$ 3.6B, R$ 3,6 bi. */
+export const formatCompactMoney = (n: number) => compactMoney().format(n);
 export const formatShare = (n: number) => share().format(n);
 export const formatPercent = (n: number) => precise().format(n);
 /** A change with its sign, so that a fall is not told by colour alone: +1.5%, −0.8%. */

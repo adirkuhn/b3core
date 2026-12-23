@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/adirkuhn/b3core/application/fundamentals"
 	"github.com/adirkuhn/b3core/application/jobs"
 	"github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/strategy"
@@ -18,6 +19,7 @@ import (
 	"github.com/adirkuhn/b3core/infrastructure/b3"
 	"github.com/adirkuhn/b3core/infrastructure/bcb"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
+	"github.com/adirkuhn/b3core/infrastructure/cvm"
 	"github.com/adirkuhn/b3core/infrastructure/postgres"
 	"github.com/adirkuhn/b3core/internal/config"
 	"github.com/adirkuhn/b3core/internal/eventrecord"
@@ -69,6 +71,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.B3Premiums:    work(market.NewImportOptionReferences(marketdata.PremiumFile, exchange, store)),
 		domain.B3PriceReport: work(market.NewImportOptionReferences(marketdata.PriceReport, exchange, store)),
 		domain.Intraday:      work(market.NewImportIntraday(exchange, store)),
+		domain.Fundamentals: work(fundamentals.NewImport(transactor, cvm.NewClient(cvm.Host), postgres.FundamentalsRepository{},
+			recorder, now)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
 			settings, recorder, now)),
 	})

@@ -133,7 +133,7 @@ func TestDefinitionsDescribeTheirInput(t *testing.T) {
 			}
 		}
 	}
-	if got := settings.Groups(); len(got) != 7 || got[0] != settings.GroupHistory || got[6] != settings.GroupSite {
+	if got := settings.Groups(); len(got) != 8 || got[0] != settings.GroupHistory || got[7] != settings.GroupSite {
 		t.Errorf("groups = %v", got)
 	}
 }

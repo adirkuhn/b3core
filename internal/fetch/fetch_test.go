@@ -55,3 +55,26 @@ func TestSaveLimitsTheSize(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 }
+
+func TestStampNamesTheVersionOfAFile(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead {
+			t.Errorf("method = %s", r.Method)
+		}
+		if r.URL.Path == "/missing.zip" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Last-Modified", "Sun, 20 Dec 2026 06:00:00 GMT")
+		w.Header().Set("Content-Length", "12960668")
+	}))
+	defer server.Close()
+	c := fetch.New(time.Second, 10)
+	stamp, err := c.Stamp(t.Context(), server.URL+"/dfp.zip")
+	if err != nil || stamp != "Sun, 20 Dec 2026 06:00:00 GMT|12960668" {
+		t.Errorf("stamp = %q, %v", stamp, err)
+	}
+	if _, err := c.Stamp(t.Context(), server.URL+"/missing.zip"); !errors.Is(err, fetch.ErrNotFound) {
+		t.Errorf("missing: %v", err)
+	}
+}

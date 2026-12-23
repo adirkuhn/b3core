@@ -1,0 +1,283 @@
+package fundamentals
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"time"
+
+	"github.com/adirkuhn/b3core/application"
+	"github.com/adirkuhn/b3core/domain/fundamentals"
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/settings"
+)
+
+// CompanyData is what is stored of a company: its periods, and its last
+// balance sheet and share count.
+type CompanyData struct {
+	Company fundamentals.Company
+	Flows   []fundamentals.Flow
+	Balance *fundamentals.Balance
+	Capital *fundamentals.Capital
+}
+
+// Quote is the last close of a ticker and its average traded value.
+type Quote struct {
+	Close     float64
+	Day       time.Time
+	Liquidity float64
+}
+
+// Reader reads the stored data of the screener.
+type Reader interface {
+	Companies(ctx context.Context) ([]CompanyData, error)
+	// Company returns the company that lists a ticker, or
+	// fundamentals.ErrUnknownCompany.
+	Company(ctx context.Context, ticker string) (CompanyData, error)
+	// Quotes averages the traded value over the last sessions of each ticker.
+	Quotes(ctx context.Context, sessions int) (map[string]Quote, error)
+}
+
+// Settings reads the platform settings.
+type Settings interface {
+	All(ctx context.Context) (map[string]string, error)
+}
+
+// Overrides replace thresholds of the settings for one screen.
+type Overrides struct {
+	MinDividendYield *float64
+	MinPriceEarnings *float64
+	MaxPriceEarnings *float64
+	MinROE           *float64
+	MinNetMargin     *float64
+	MaxNetDebt       *float64
+}
+
+func (o Overrides) apply(th *fundamentals.Thresholds) {
+	for _, p := range []struct {
+		value  *float64
+		target *float64
+	}{
+		{o.MinDividendYield, &th.MinDividendYield}, {o.MinPriceEarnings, &th.MinPriceEarnings}, {o.MaxPriceEarnings, &th.MaxPriceEarnings},
+		{o.MinROE, &th.MinROE}, {o.MinNetMargin, &th.MinNetMargin}, {o.MaxNetDebt, &th.MaxNetDebt},
+	} {
+		if p.value != nil {
+			*p.target = *p.value
+		}
+	}
+}
+
+// ScreenInput chooses the shares.
+type ScreenInput struct {
+	User   identity.Identity
+	Sector string
+	// MinLiquidity replaces the least traded value of the settings.
+	MinLiquidity *float64
+	Overrides    Overrides
+}
+
+// Row is a ticker with the evaluation of its company.
+type Row struct {
+	Ticker     string
+	Class      fundamentals.Class
+	Company    fundamentals.Company
+	Quote      Quote
+	Evaluation fundamentals.Evaluation
+	// Rank is the sum of the positions of the MGD rank, and Position the
+	// place of the row: the lowest sum first.
+	Rank     int
+	Position int
+}
+
+// Screened is the result of a screen.
+type Screened struct {
+	Rows         []Row
+	Sectors      []string
+	Thresholds   fundamentals.Thresholds
+	MinLiquidity float64
+	Sessions     int
+}
+
+// staleAfter leaves out tickers that stopped trading.
+const staleAfter = 10 * 24 * time.Hour
+
+// Screen evaluates the liquid shares and ranks them.
+type Screen struct {
+	tx       application.Transactor
+	reader   Reader
+	settings Settings
+}
+
+// NewScreen wires the use case.
+func NewScreen(tx application.Transactor, reader Reader, settings Settings) *Screen {
+	return &Screen{tx, reader, settings}
+}
+
+// Execute returns the shares that trade at least the least traded value, in
+// the order of the MGD rank.
+func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, error) {
+	var values map[string]string
+	err := uc.tx.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
+		values, err = uc.settings.All(ctx)
+		return err
+	})
+	if err != nil {
+		return Screened{}, err
+	}
+	th, minLiquidity, sessions := settings.Values(values).Screen()
+	input.Overrides.apply(&th)
+	if input.MinLiquidity != nil {
+		minLiquidity = *input.MinLiquidity
+	}
+	out := Screened{Thresholds: th, MinLiquidity: minLiquidity, Sessions: sessions}
+	var companies []CompanyData
+	var quotes map[string]Quote
+	err = uc.tx.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {
+		if companies, err = uc.reader.Companies(ctx); err != nil {
+			return err
+		}
+		quotes, err = uc.reader.Quotes(ctx, sessions)
+		return err
+	})
+	if err != nil {
+		return Screened{}, err
+	}
+	fresh := freshQuotes(quotes)
+	sectors := map[string]bool{}
+	for _, c := range companies {
+		if c.Balance == nil || c.Capital == nil || len(c.Flows) == 0 {
+			continue
+		}
+		var liquid []fundamentals.Listing
+		for _, l := range c.Company.Listings {
+			if q, ok := fresh[l.Ticker]; ok && q.Liquidity >= minLiquidity {
+				liquid = append(liquid, l)
+			}
+		}
+		if len(liquid) == 0 {
+			continue
+		}
+		sectors[c.Company.Sector] = true
+		if input.Sector != "" && c.Company.Sector != input.Sector {
+			continue
+		}
+		evaluation := Evaluate(c, fresh, th)
+		company := c.Company
+		company.Listings = nil
+		for _, l := range liquid {
+			out.Rows = append(out.Rows, Row{Ticker: l.Ticker, Class: l.Class, Company: company, Quote: fresh[l.Ticker], Evaluation: evaluation})
+		}
+	}
+	evaluations := make([]fundamentals.Evaluation, len(out.Rows))
+	for i, r := range out.Rows {
+		evaluations[i] = r.Evaluation
+	}
+	for i, sum := range fundamentals.Rank(evaluations) {
+		out.Rows[i].Rank = sum
+	}
+	slices.SortFunc(out.Rows, func(a, b Row) int {
+		return cmp.Or(cmp.Compare(a.Rank, b.Rank), cmp.Compare(b.Evaluation.Score, a.Evaluation.Score), cmp.Compare(a.Ticker, b.Ticker))
+	})
+	for i := range out.Rows {
+		out.Rows[i].Position = i + 1
+	}
+	for s := range sectors {
+		out.Sectors = append(out.Sectors, s)
+	}
+	slices.Sort(out.Sectors)
+	return out, nil
+}
+
+// freshQuotes keeps the tickers that traded near the latest session.
+func freshQuotes(quotes map[string]Quote) map[string]Quote {
+	var latest time.Time
+	for _, q := range quotes {
+		if q.Day.After(latest) {
+			latest = q.Day
+		}
+	}
+	out := map[string]Quote{}
+	for t, q := range quotes {
+		if latest.Sub(q.Day) <= staleAfter {
+			out[t] = q
+		}
+	}
+	return out
+}
+
+// Evaluate applies the criteria to a company, priced at the closes of its
+// tickers: the most traded ticker of each class.
+func Evaluate(c CompanyData, quotes map[string]Quote, th fundamentals.Thresholds) fundamentals.Evaluation {
+	in := fundamentals.Inputs{Company: c.Company, Flows: c.Flows, Shares: map[fundamentals.Class]int64{}, Prices: map[fundamentals.Class]float64{}}
+	if c.Balance != nil {
+		in.Balance = *c.Balance
+	}
+	if c.Capital != nil {
+		ttm, _ := fundamentals.Trailing(c.Flows)
+		on, pn := c.Capital.Outstanding(ttm.ControllerIncome, latestEPS(c.Flows))
+		in.Shares[fundamentals.Ordinary], in.Shares[fundamentals.Preferred] = on, pn
+	}
+	traded := map[fundamentals.Class]float64{}
+	for _, l := range c.Company.Listings {
+		if q, ok := quotes[l.Ticker]; ok && q.Liquidity >= traded[l.Class] {
+			in.Prices[l.Class], traded[l.Class] = q.Close, q.Liquidity
+		}
+	}
+	return fundamentals.Evaluate(in, th)
+}
+
+// latestEPS is the profit per share of the last full year.
+func latestEPS(flows []fundamentals.Flow) float64 {
+	var best fundamentals.Flow
+	for _, f := range flows {
+		if f.FullYear() && f.EPS > 0 && f.End.After(best.End) {
+			best = f
+		}
+	}
+	return best.EPS
+}
+
+// Detail is a company with its periods and evaluation.
+type Detail struct {
+	CompanyData
+	Quotes     map[string]Quote
+	Evaluation fundamentals.Evaluation
+	Thresholds fundamentals.Thresholds
+}
+
+// Company returns the company that lists a ticker, with the numbers behind
+// its evaluation.
+func (uc *Screen) Company(ctx context.Context, user identity.Identity, ticker string) (Detail, error) {
+	var values map[string]string
+	err := uc.tx.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
+		values, err = uc.settings.All(ctx)
+		return err
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+	th, _, sessions := settings.Values(values).Screen()
+	var d Detail
+	err = uc.tx.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
+		if d.CompanyData, err = uc.reader.Company(ctx, ticker); err != nil {
+			return err
+		}
+		all, err := uc.reader.Quotes(ctx, sessions)
+		if err != nil {
+			return err
+		}
+		fresh := freshQuotes(all)
+		d.Quotes = map[string]Quote{}
+		for _, l := range d.Company.Listings {
+			if q, ok := fresh[l.Ticker]; ok {
+				d.Quotes[l.Ticker] = q
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+	d.Evaluation, d.Thresholds = Evaluate(d.CompanyData, d.Quotes, th), th
+	return d, nil
+}

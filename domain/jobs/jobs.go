@@ -39,6 +39,7 @@ const (
 	B3Premiums    Name = "b3_pe"
 	B3PriceReport Name = "b3_pr"
 	Intraday      Name = "intraday_prices"
+	Fundamentals  Name = "fundamentals"
 )
 
 // Definition describes a job.
@@ -58,6 +59,7 @@ func Definitions() []Definition {
 		{Scenarios, "What the engine would have suggested after past sessions, and how it ended"},
 		{B3Premiums, "Reference premium and volatility of equity options from B3 (PE)"},
 		{B3PriceReport, "Open interest and best offers of options from the price report of B3 (PR)"},
+		{Fundamentals, "Register and statements of listed companies from the open data of the CVM, for the screener; archives that did not change are skipped"},
 		{Intraday, "Candles of five minutes of one session from the trades of B3, which stay online for about 20 sessions"},
 	}
 }
@@ -97,8 +99,11 @@ const StaleAfter = 75 * time.Minute
 
 // Timeout limits one attempt of a job.
 func Timeout(job Name) time.Duration {
-	if job == YearlyPrices {
+	switch job {
+	case YearlyPrices:
 		return time.Hour // a year with its options
+	case Fundamentals:
+		return 30 * time.Minute // nine archives of up to 30 MiB
 	}
 	return 10 * time.Minute
 }
@@ -193,7 +198,7 @@ func CheckDate(job Name, date, today time.Time) error {
 	case YearlyPrices:
 		// A year is read once it is over, and stands for its first day.
 		valid = date.Month() == time.January && date.Day() == 1 && date.Year() >= FirstSession.Year() && date.Year() < today.Year()
-	case Rates, Scenarios:
+	case Rates, Scenarios, Fundamentals:
 	default:
 		return ErrUnknownJob
 	}

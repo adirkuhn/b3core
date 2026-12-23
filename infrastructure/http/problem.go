@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	app "github.com/adirkuhn/b3core/application/observability"
+	"github.com/adirkuhn/b3core/domain/fundamentals"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/journal"
@@ -99,6 +100,7 @@ var expected = []struct {
 	{journal.ErrLegNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{journal.ErrLegClosed, http.StatusConflict, "ALREADY_CLOSED", nil},
 	{journal.ErrLegOpen, http.StatusConflict, "LEG_OPEN", nil},
+	{fundamentals.ErrUnknownCompany, http.StatusNotFound, "NOT_FOUND", nil},
 	{portfolio.ErrUnknownFile, http.StatusBadRequest, "UNKNOWN_FILE", []fieldError{{"file", "UNKNOWN_FILE"}}},
 	{portfolio.ErrFileTooBig, http.StatusRequestEntityTooLarge, "FILE_TOO_BIG", []fieldError{{"file", "INVALID_MAX"}}},
 	{portfolio.ErrDuplicateFile, http.StatusConflict, "ALREADY_IMPORTED", nil},

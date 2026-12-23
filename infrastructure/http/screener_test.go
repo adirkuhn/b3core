@@ -1,0 +1,112 @@
+package httpapi_test
+
+import (
+	"context"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	validator "github.com/pb33f/libopenapi-validator"
+
+	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/fundamentals"
+	"github.com/adirkuhn/b3core/domain/identity"
+)
+
+type fakeScreener struct{ *fakes }
+
+func sampleEvaluation() fundamentals.Evaluation {
+	value := func(v float64) *float64 { return &v }
+	return fundamentals.Evaluation{Score: 4, Applicable: 4, MarketCap: value(1e9), AsOf: calendar.Date(2026, 9, 30),
+		Metrics: map[fundamentals.Criterion]fundamentals.Metric{
+			fundamentals.DividendYield:   {Status: fundamentals.Pass, Value: value(0.08)},
+			fundamentals.PriceEarnings:   {Status: fundamentals.Pass, Value: value(6)},
+			fundamentals.ReturnOnEquity:  {Status: fundamentals.Pass, Value: value(0.2)},
+			fundamentals.NetMargin:       {Status: fundamentals.NotApplicable},
+			fundamentals.NetDebtToEBITDA: {Status: fundamentals.NotApplicable},
+			fundamentals.ProfitGrowth:    {Status: fundamentals.Pass, Value: value(math.Inf(1))},
+		}}
+}
+
+func (f fakeScreener) Execute(_ context.Context, in appfundamentals.ScreenInput) (appfundamentals.Screened, error) {
+	f.screened = in
+	row := appfundamentals.Row{Ticker: "BANK4", Class: fundamentals.Preferred, Rank: 3, Position: 1,
+		Company:    fundamentals.Company{CNPJ: "11.111.111/0001-11", Name: "Bank", Sector: "Bancos"},
+		Quote:      appfundamentals.Quote{Close: 30, Day: calendar.Date(2026, 12, 22), Liquidity: 9e6},
+		Evaluation: sampleEvaluation()}
+	second := row
+	second.Ticker, second.Class, second.Position = "BANK3", fundamentals.Ordinary, 2
+	return appfundamentals.Screened{Rows: []appfundamentals.Row{row, second}, Sectors: []string{"Bancos"},
+		Thresholds: fundamentals.DefaultThresholds(), MinLiquidity: 2.5e6, Sessions: 21}, f.err
+}
+
+func (f fakeScreener) Company(_ context.Context, _ identity.Identity, ticker string) (appfundamentals.Detail, error) {
+	end := calendar.Date(2025, 12, 31)
+	return appfundamentals.Detail{CompanyData: appfundamentals.CompanyData{
+		Company: fundamentals.Company{CNPJ: "11.111.111/0001-11", CVMCode: "009999", Name: "Bank", Sector: "Bancos",
+			Listings: []fundamentals.Listing{{Ticker: ticker, Class: fundamentals.Preferred}, {Ticker: "BANK3", Class: fundamentals.Ordinary}}},
+		Flows: []fundamentals.Flow{{Start: calendar.Date(2025, 1, 1), End: end, Revenue: 100, NetIncome: 10, ControllerIncome: 10, EPS: 1.2},
+			{Start: calendar.Date(2026, 1, 1), End: calendar.Date(2026, 9, 30), Revenue: 80, NetIncome: 8, ControllerIncome: 8}},
+		Balance: &fundamentals.Balance{End: end, Equity: 50},
+		Capital: &fundamentals.Capital{End: end, Ordinary: 5, Preferred: 5}},
+		Quotes:     map[string]appfundamentals.Quote{ticker: {Close: 30, Day: calendar.Date(2026, 12, 22), Liquidity: 9e6}},
+		Evaluation: sampleEvaluation(), Thresholds: fundamentals.DefaultThresholds()}, f.err
+}
+
+func TestScreenerResponsesMatchTheContract(t *testing.T) {
+	v, errs := validator.NewValidator(contract(t))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for name, tt := range map[string]struct {
+		path   string
+		err    error
+		status int
+		code   string
+	}{
+		"screen":       {"/api/v1/screener?sector=Bancos&min_liquidity=0&max_price_earnings=20", nil, 200, ""},
+		"page":         {"/api/v1/screener?limit=1&cursor=1", nil, 200, ""},
+		"bad number":   {"/api/v1/screener?min_net_margin=2", nil, 400, "INVALID_PARAMETER"},
+		"not a number": {"/api/v1/screener?min_liquidity=NaN", nil, 400, "INVALID_PARAMETER"},
+		"bad cursor":   {"/api/v1/screener?cursor=-1", nil, 400, "INVALID_PARAMETER"},
+		"long sector":  {"/api/v1/screener?sector=" + strings.Repeat("x", 201), nil, 400, "INVALID_PARAMETER"},
+		"fundamentals": {"/api/v1/assets/BANK4/fundamentals", nil, 200, ""},
+		"unknown":      {"/api/v1/assets/BANK4/fundamentals", fundamentals.ErrUnknownCompany, 404, "NOT_FOUND"},
+		"bad ticker":   {"/api/v1/assets/bank/fundamentals", nil, 400, "INVALID_PARAMETER"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakes()
+			f.err = tt.err
+			r, w := withSession(jsonRequest("GET", tt.path, "")), httptest.NewRecorder()
+			f.api(t).ServeHTTP(w, r)
+			if w.Code != tt.status || tt.code != "" && !strings.Contains(w.Body.String(), `"code":"`+tt.code+`"`) {
+				t.Fatalf("got %d %s, want %d %s", w.Code, w.Body, tt.status, tt.code)
+			}
+			if ok, problems := v.ValidateHttpResponse(r, w.Result()); !ok {
+				for _, p := range problems {
+					t.Errorf("%s: %s", p.Message, p.Reason)
+				}
+			}
+		})
+	}
+}
+
+func TestScreenerPassesTheOverrides(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/screener?limit=1&min_dividend_yield=0.08&sector=Bancos", "")))
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	in := f.screened
+	if in.User.UserID != f.user.UserID || in.Sector != "Bancos" || *in.Overrides.MinDividendYield != 0.08 || in.MinLiquidity != nil {
+		t.Errorf("input = %+v", in)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `"next_cursor":"1"`) || !strings.Contains(body, `"total":2`) || !strings.Contains(body, `"profit_growth":{"status":"pass"}`) {
+		t.Errorf("body = %s", body)
+	}
+}

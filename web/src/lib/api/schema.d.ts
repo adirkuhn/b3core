@@ -330,6 +330,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screener": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Screen the liquid shares by six criteria and rank them
+         * @description Each company is evaluated on its consolidated statements filed with the CVM, over the last twelve months: dividend yield (interest on equity and dividends of the statement of value added over the market value), price to earnings, return on equity, net margin, net debt to EBITDA and the yearly growth of the profit over five years. Banks and insurers have no margin or EBITDA in the usual sense, so those criteria do not apply to them. The score counts the criteria passed. The MGD rank sums the positions on dividend yield, margin and return on equity (higher first) and on price to earnings and net debt to EBITDA (lower first). The thresholds are settings of the platform, and each can be replaced for one screen. Prices are the last stored closes. It is no investment advice.
+         */
+        get: operations["screenShares"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{ticker}/fundamentals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The statements of the company that lists a share, and its evaluation */
+        get: operations["getFundamentals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suggestions": {
         parameters: {
             query?: never;
@@ -2206,6 +2243,213 @@ export interface components {
             reason: components["schemas"]["ExitReason"];
         };
         /**
+         * @description Ordinary (ON) or preferred (PN) shares
+         * @enum {string}
+         */
+        ShareClass: "ON" | "PN";
+        /** @enum {string} */
+        Criterion: "dividend_yield" | "price_earnings" | "return_on_equity" | "net_margin" | "net_debt_to_ebitda" | "profit_growth";
+        CriterionResult: {
+            /**
+             * @description unknown means that the data does not decide and a person must check
+             * @enum {string}
+             */
+            status: "pass" | "fail" | "unknown" | "not_applicable";
+            /** @description Fractions for yields */
+            value?: number;
+        };
+        CriterionResults: {
+            dividend_yield: components["schemas"]["CriterionResult"];
+            price_earnings: components["schemas"]["CriterionResult"];
+            return_on_equity: components["schemas"]["CriterionResult"];
+            net_margin: components["schemas"]["CriterionResult"];
+            net_debt_to_ebitda: components["schemas"]["CriterionResult"];
+            profit_growth: components["schemas"]["CriterionResult"];
+        };
+        Evaluation: {
+            /** @description Criteria passed */
+            score: number;
+            /** @description Criteria that apply to the company */
+            applicable: number;
+            /** @description Shares outstanding at the last closes */
+            market_cap?: number;
+            /**
+             * Format: date
+             * @description Last day of the twelve months behind the criteria
+             */
+            as_of?: string;
+            criteria: components["schemas"]["CriterionResults"];
+        };
+        ScreenerThresholds: {
+            min_liquidity: number;
+            liquidity_sessions: number;
+            min_dividend_yield: number;
+            min_price_earnings: number;
+            max_price_earnings: number;
+            min_return_on_equity: number;
+            min_net_margin: number;
+            max_net_debt_to_ebitda: number;
+            growth_years: number;
+        };
+        ScreenerCompany: {
+            cnpj: string;
+            name: string;
+            sector: string;
+        };
+        ScreenerRow: {
+            /** @description Place in the MGD rank */
+            position: number;
+            /** @description Sum of the positions; the lowest is the best */
+            rank: number;
+            ticker: components["schemas"]["Ticker"];
+            class: components["schemas"]["ShareClass"];
+            company: components["schemas"]["ScreenerCompany"];
+            /** @description Last stored close */
+            close: number;
+            /** Format: date */
+            close_day: string;
+            /** @description Average traded value per session */
+            liquidity: number;
+            evaluation: components["schemas"]["Evaluation"];
+        };
+        /**
+         * @example {
+         *       "items": [
+         *         {
+         *           "position": 1,
+         *           "rank": 9,
+         *           "ticker": "ABCD4",
+         *           "class": "PN",
+         *           "company": {
+         *             "cnpj": "11.111.111/0001-11",
+         *             "name": "EXEMPLO S.A.",
+         *             "sector": "Petróleo e Gás"
+         *           },
+         *           "close": 41.57,
+         *           "close_day": "2026-12-21",
+         *           "liquidity": 1500000000,
+         *           "evaluation": {
+         *             "score": 6,
+         *             "applicable": 6,
+         *             "market_cap": 535000000000,
+         *             "as_of": "2026-09-30",
+         *             "criteria": {
+         *               "dividend_yield": {
+         *                 "status": "pass",
+         *                 "value": 0.077
+         *               },
+         *               "price_earnings": {
+         *                 "status": "pass",
+         *                 "value": 4.9
+         *               },
+         *               "return_on_equity": {
+         *                 "status": "pass",
+         *                 "value": 0.26
+         *               },
+         *               "net_margin": {
+         *                 "status": "pass",
+         *                 "value": 0.22
+         *               },
+         *               "net_debt_to_ebitda": {
+         *                 "status": "pass",
+         *                 "value": 1.5
+         *               },
+         *               "profit_growth": {
+         *                 "status": "pass",
+         *                 "value": 0.12
+         *               }
+         *             }
+         *           }
+         *         }
+         *       ],
+         *       "total": 1,
+         *       "sectors": [
+         *         "Petróleo e Gás"
+         *       ],
+         *       "thresholds": {
+         *         "min_liquidity": 2500000,
+         *         "liquidity_sessions": 21,
+         *         "min_dividend_yield": 0.06,
+         *         "min_price_earnings": 3,
+         *         "max_price_earnings": 15,
+         *         "min_return_on_equity": 0.12,
+         *         "min_net_margin": 0.1,
+         *         "max_net_debt_to_ebitda": 3,
+         *         "growth_years": 5
+         *       }
+         *     }
+         */
+        ScreenerPage: {
+            items: components["schemas"]["ScreenerRow"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+            /** @description Shares that passed the liquidity gate and the sector */
+            total: number;
+            /** @description Sectors of the liquid shares */
+            sectors: string[];
+            thresholds: components["schemas"]["ScreenerThresholds"];
+        };
+        StatementPeriod: {
+            /** Format: date */
+            start: string;
+            /** Format: date */
+            end: string;
+            revenue: number;
+            /** @description Result before the financial result and taxes */
+            ebit: number;
+            net_income: number;
+            /** @description Profit of the shareholders of the company */
+            controller_income: number;
+            /** @description Depreciation */
+            d_and_a: number;
+            interest_on_equity: number;
+            dividends: number;
+            /** @description Basic profit per ordinary share */
+            eps?: number;
+        };
+        FundamentalsTicker: {
+            ticker: components["schemas"]["Ticker"];
+            class: components["schemas"]["ShareClass"];
+            /** @description Last stored close */
+            close?: number;
+            /** Format: date */
+            close_day?: string;
+            liquidity?: number;
+        };
+        Fundamentals: {
+            company: {
+                cnpj: string;
+                cvm_code: string;
+                name: string;
+                sector: string;
+                activity: string;
+            };
+            tickers: components["schemas"]["FundamentalsTicker"][];
+            evaluation: components["schemas"]["Evaluation"];
+            trailing?: components["schemas"]["StatementPeriod"];
+            /** @description Every period filed, newest first, in reais */
+            periods: components["schemas"]["StatementPeriod"][];
+            balance?: {
+                /** Format: date */
+                end: string;
+                cash: number;
+                investments: number;
+                short_debt: number;
+                long_debt: number;
+                equity: number;
+                /** @description Part of the equity of non-controlling shareholders */
+                minority: number;
+            };
+            shares?: {
+                /** Format: date */
+                end: string;
+                /** @description Outstanding */
+                ordinary: number;
+                preferred: number;
+            };
+            thresholds: components["schemas"]["ScreenerThresholds"];
+        };
+        /**
          * @description "Negociação" (trades) or "Movimentação" (movements)
          * @enum {string}
          */
@@ -3218,6 +3462,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Backtest"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    screenShares: {
+        parameters: {
+            query?: {
+                /** @description Only companies of this sector, as the register of the CVM names it */
+                sector?: string;
+                /** @description Least average traded value per session in reais */
+                min_liquidity?: number;
+                /** @description Dividend yield above which a share passes, as a fraction */
+                min_dividend_yield?: number;
+                /** @description Lowest price to earnings that passes */
+                min_price_earnings?: number;
+                /** @description Highest price to earnings that passes */
+                max_price_earnings?: number;
+                /** @description Least return on equity that passes, as a fraction */
+                min_return_on_equity?: number;
+                /** @description Least net margin that passes, as a fraction */
+                min_net_margin?: number;
+                /** @description Net debt to EBITDA below which a share passes */
+                max_net_debt_to_ebitda?: number;
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the ranked shares */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreenerPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFundamentals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company, its periods and its evaluation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fundamentals"];
                 };
             };
             400: components["responses"]["Problem"];

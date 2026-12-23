@@ -37,6 +37,12 @@ type RatesPayload struct {
 	Count int    `json:"count" doc:"Number of days with a rate"`
 }
 
+// FundamentalsPayload summarises an archive of the CVM.
+type FundamentalsPayload struct {
+	Archive string `json:"archive" doc:"Name of the archive, such as dfp_cia_aberta_2025"`
+	Count   int    `json:"count" doc:"Number of companies, periods and share counts stored"`
+}
+
 // QuotesPayload summarises an update.
 type QuotesPayload struct {
 	Count int `json:"count" doc:"Number of assets with a new price"`
@@ -57,6 +63,10 @@ var (
 	ratesImported = define(Definition{
 		Type: "market.rates.imported", SchemaVersion: 1,
 		Description: "Risk-free rates were stored.", Payload: RatesPayload{},
+	})
+	fundamentalsImported = define(Definition{
+		Type: "market.fundamentals.imported", SchemaVersion: 1,
+		Description: "Statements or the register of listed companies were stored from the open data of the CVM.", Payload: FundamentalsPayload{},
 	})
 	quotesUpdated = define(Definition{
 		Type: "market.delayed_quotes.updated", SchemaVersion: 1,
@@ -105,6 +115,11 @@ func NewIntradayImported(tenantID uuid.UUID, date time.Time, assets, skipped int
 func NewRatesImported(tenantID uuid.UUID, from, to time.Time, count int, origin Origin, at time.Time) (Event, error) {
 	return newEvent(ratesImported, tenantID, sessionURI(to), origin, at,
 		RatesPayload{From: from.Format(time.DateOnly), To: to.Format(time.DateOnly), Count: count})
+}
+
+// NewFundamentalsImported reports an archive of the CVM.
+func NewFundamentalsImported(tenantID uuid.UUID, archive string, count int, origin Origin, at time.Time) (Event, error) {
+	return newEvent(fundamentalsImported, tenantID, urn.Prefix+"cvm-archive:"+archive, origin, at, FundamentalsPayload{Archive: archive, Count: count})
 }
 
 // NewQuotesUpdated reports new delayed quotes.
