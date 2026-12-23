@@ -498,16 +498,82 @@ func growth(flows []Flow, years int) *float64 {
 	return new(math.Pow(float64(final)/float64(first), 1/float64(years)) - 1)
 }
 
+// Without returns the evaluation with the score counted without the given
+// criteria. Their metrics are kept, to be shown.
+func (e Evaluation) Without(ignored ...Criterion) Evaluation {
+	for _, c := range ignored {
+		m, ok := e.Metrics[c]
+		if !ok {
+			continue
+		}
+		if m.Status != NotApplicable {
+			e.Applicable--
+		}
+		if m.Status == Pass {
+			e.Score--
+		}
+	}
+	return e
+}
+
+// Meets tells whether the company passes each required criterion, or the
+// criterion does not apply to it. When it does not, unknown tells that the
+// first criterion that stopped it had no value to decide on.
+func (e Evaluation) Meets(required []Criterion) (meets, unknown bool) {
+	for _, c := range required {
+		switch e.Metrics[c].Status {
+		case Pass, NotApplicable:
+		case Unknown:
+			return false, true
+		default:
+			return false, false
+		}
+	}
+	return true, false
+}
+
+// Tier sorts an evaluation by the criteria that apply and did not pass.
+type Tier string
+
+// The tiers. With all six criteria applying they are 6, 4 or 5, and 3 or less.
+const (
+	Top    Tier = "top"
+	Decent Tier = "decent"
+	Avoid  Tier = "avoid"
+)
+
+// tierOrder is the place of each tier, the best last.
+var tierOrder = map[Tier]int{Avoid: 0, Decent: 1, Top: 2}
+
+// AtLeast tells whether the tier is as good as another.
+func (t Tier) AtLeast(o Tier) bool { return tierOrder[t] >= tierOrder[o] }
+
+// Tier is top when no criterion that applies was missed, decent when one or
+// two were, and avoid otherwise or when none applies.
+func (e Evaluation) Tier() Tier {
+	missed := e.Applicable - e.Score
+	switch {
+	case e.Applicable == 0 || missed > 2:
+		return Avoid
+	case missed == 0:
+		return Top
+	}
+	return Decent
+}
+
 // rankedBy tells whether a higher value ranks better.
 var rankedBy = map[Criterion]bool{DividendYield: true, ReturnOnEquity: true, NetMargin: true, PriceEarnings: false, NetDebtToEBITDA: false}
 
 // Rank returns, for each evaluation, the sum of its positions on dividend
 // yield, margin and return on equity (higher first) and on price to earnings
 // and net debt to EBITDA (lower first). A missing value counts as last. The
-// lowest sum is the best.
-func Rank(evals []Evaluation) []int {
+// lowest sum is the best. Ignored criteria are left out of the sum.
+func Rank(evals []Evaluation, ignored ...Criterion) []int {
 	sums := make([]int, len(evals))
 	for c, higher := range rankedBy {
+		if slices.Contains(ignored, c) {
+			continue
+		}
 		order := make([]int, 0, len(evals))
 		for i, e := range evals {
 			if e.Metrics[c].Value != nil {

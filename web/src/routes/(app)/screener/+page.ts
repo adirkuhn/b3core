@@ -5,6 +5,8 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, url }) => {
 	const query = { ...apiQuery(url.searchParams), limit: 50 };
-	const page = await loaded(api.GET('/api/v1/screener', { fetch, params: { query } }));
+	// The contract takes lists of criteria joined by commas.
+	const querySerializer = { array: { style: 'form', explode: false } } as const;
+	const page = await loaded(api.GET('/api/v1/screener', { fetch, params: { query }, querySerializer }));
 	return { page };
 };

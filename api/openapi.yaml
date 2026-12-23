@@ -500,6 +500,36 @@ paths:
           in: query
           description: Net debt to EBITDA below which a share passes
           schema: { type: number, minimum: 0, maximum: 20 }
+        - name: min_profit_growth
+          in: query
+          description: Yearly growth of the profit above which a share passes, as a fraction
+          schema: { type: number, minimum: -1, maximum: 1 }
+        - name: require
+          in: query
+          description: >-
+            Criteria a share must pass to be listed. A share whose data does not decide one is left out too, and counted in
+            unknown_left_out; a criterion that does not apply, such as the margin of a bank, does not leave it out
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 6, uniqueItems: true, items: { $ref: "#/components/schemas/Criterion" } }
+        - name: ignore
+          in: query
+          description: Criteria left out of the score and the MGD rank. Their values are still shown. None may also be required
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 6, uniqueItems: true, items: { $ref: "#/components/schemas/Criterion" } }
+        - name: min_score
+          in: query
+          description: >-
+            The lowest score listed, by the criteria that apply and were not passed: fair allows two missed, good none
+          schema: { type: string, enum: [fair, good] }
+        - name: sort
+          in: query
+          description: >-
+            The order: the MGD rank (the default), the score, the traded value, or one criterion, the better values first
+            (lower price to earnings and net debt to EBITDA) and the unknown last. Ties follow the MGD rank
+          schema: { type: string, enum: [rank, score, liquidity, dividend_yield, price_earnings, return_on_equity, net_margin,
+            net_debt_to_ebitda, profit_growth] }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -2532,7 +2562,7 @@ components:
       type: object
       additionalProperties: false
       required: [min_liquidity, liquidity_sessions, min_dividend_yield, min_price_earnings, max_price_earnings, min_return_on_equity,
-        min_net_margin, max_net_debt_to_ebitda, growth_years]
+        min_net_margin, max_net_debt_to_ebitda, min_profit_growth, growth_years]
       properties:
         min_liquidity: { type: number, minimum: 0 }
         liquidity_sessions: { type: integer, minimum: 1 }
@@ -2542,6 +2572,7 @@ components:
         min_return_on_equity: { type: number }
         min_net_margin: { type: number }
         max_net_debt_to_ebitda: { type: number }
+        min_profit_growth: { type: number }
         growth_years: { type: integer, minimum: 1 }
     ScreenerCompany:
       type: object
@@ -2556,7 +2587,7 @@ components:
       additionalProperties: false
       required: [position, rank, ticker, class, company, close, close_day, liquidity, evaluation]
       properties:
-        position: { type: integer, minimum: 1, description: Place in the MGD rank }
+        position: { type: integer, minimum: 1, description: Place in the chosen order }
         rank: { type: integer, minimum: 0, description: Sum of the positions; the lowest is the best }
         ticker: { $ref: "#/components/schemas/Ticker" }
         class: { $ref: "#/components/schemas/ShareClass" }
@@ -2568,13 +2599,15 @@ components:
     ScreenerPage:
       type: object
       additionalProperties: false
-      required: [items, total, sectors, thresholds]
+      required: [items, total, sectors, thresholds, defaults, unknown_left_out]
       properties:
         items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ScreenerRow" } }
         next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
-        total: { type: integer, minimum: 0, description: Shares that passed the liquidity gate and the sector }
+        total: { type: integer, minimum: 0, description: Shares listed, after the liquidity gate, the sector, the required criteria and the score }
+        unknown_left_out: { type: integer, minimum: 0, description: Shares left out because their data did not decide a required criterion }
         sectors: { type: array, maxItems: 500, items: { type: string, maxLength: 200 }, description: Sectors of the liquid shares }
-        thresholds: { $ref: "#/components/schemas/ScreenerThresholds" }
+        thresholds: { $ref: "#/components/schemas/ScreenerThresholds", description: The limits in force, with the overrides of the request }
+        defaults: { $ref: "#/components/schemas/ScreenerThresholds", description: The settings of the platform, without the overrides }
       example:
         items:
           - position: 1
@@ -2598,9 +2631,14 @@ components:
                 net_debt_to_ebitda: { status: pass, value: 1.5 }
                 profit_growth: { status: pass, value: 0.12 }
         total: 1
+        unknown_left_out: 0
         sectors: [Petróleo e Gás]
-        thresholds: { min_liquidity: 2500000, liquidity_sessions: 21, min_dividend_yield: 0.06, min_price_earnings: 3,
-          max_price_earnings: 15, min_return_on_equity: 0.12, min_net_margin: 0.1, max_net_debt_to_ebitda: 3, growth_years: 5 }
+        thresholds: { min_liquidity: 2500000, liquidity_sessions: 21, min_dividend_yield: 0.06,
+          min_price_earnings: 3, max_price_earnings: 15, min_return_on_equity: 0.12, min_net_margin: 0.1,
+          max_net_debt_to_ebitda: 3, min_profit_growth: 0, growth_years: 5 }
+        defaults: { min_liquidity: 2500000, liquidity_sessions: 21, min_dividend_yield: 0.06,
+          min_price_earnings: 3, max_price_earnings: 15, min_return_on_equity: 0.12, min_net_margin: 0.1,
+          max_net_debt_to_ebitda: 3, min_profit_growth: 0, growth_years: 5 }
     StatementPeriod:
       type: object
       additionalProperties: false

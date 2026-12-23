@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -56,13 +57,14 @@ type thresholdsView struct {
 	MinROE            float64 `json:"min_return_on_equity"`
 	MinNetMargin      float64 `json:"min_net_margin"`
 	MaxNetDebt        float64 `json:"max_net_debt_to_ebitda"`
+	MinGrowth         float64 `json:"min_profit_growth"`
 	GrowthYears       int     `json:"growth_years"`
 }
 
 func viewThresholds(th fundamentals.Thresholds, minLiquidity float64, sessions int) thresholdsView {
 	return thresholdsView{MinLiquidity: minLiquidity, LiquiditySessions: sessions, MinDividendYield: th.MinDividendYield,
 		MinPriceEarnings: th.MinPriceEarnings, MaxPriceEarnings: th.MaxPriceEarnings, MinROE: th.MinROE, MinNetMargin: th.MinNetMargin,
-		MaxNetDebt: th.MaxNetDebt, GrowthYears: th.GrowthYears}
+		MaxNetDebt: th.MaxNetDebt, MinGrowth: th.MinGrowth, GrowthYears: th.GrowthYears}
 }
 
 type screenerCompanyView struct {
@@ -89,6 +91,60 @@ type screenerPageView struct {
 	Total      int               `json:"total"`
 	Sectors    []string          `json:"sectors"`
 	Thresholds thresholdsView    `json:"thresholds"`
+	Defaults   thresholdsView    `json:"defaults"`
+	// UnknownLeftOut counts the shares whose data did not decide a required criterion.
+	UnknownLeftOut int `json:"unknown_left_out"`
+}
+
+// tiersByScore maps the min_score parameter to the lowest tier kept.
+var tiersByScore = map[string]fundamentals.Tier{"fair": fundamentals.Decent, "good": fundamentals.Top}
+
+// queryCriteria reads a comma-separated list of criteria, each once.
+func queryCriteria(c *gin.Context, name string) ([]fundamentals.Criterion, bool) {
+	text := c.Query(name)
+	if text == "" {
+		return nil, true
+	}
+	var out []fundamentals.Criterion
+	for part := range strings.SplitSeq(text, ",") {
+		criterion := fundamentals.Criterion(part)
+		if !slices.Contains(fundamentals.Criteria(), criterion) || slices.Contains(out, criterion) {
+			invalidParameter(c, name)
+			return nil, false
+		}
+		out = append(out, criterion)
+	}
+	return out, true
+}
+
+// screenModes reads which criteria are required or ignored, the lowest
+// score and the order.
+func screenModes(c *gin.Context, input *appfundamentals.ScreenInput) bool {
+	var ok bool
+	if input.Require, ok = queryCriteria(c, "require"); !ok {
+		return false
+	}
+	if input.Ignore, ok = queryCriteria(c, "ignore"); !ok {
+		return false
+	}
+	for _, r := range input.Require {
+		if slices.Contains(input.Ignore, r) {
+			invalidParameter(c, "ignore")
+			return false
+		}
+	}
+	if score := c.Query("min_score"); score != "" {
+		if input.MinTier, ok = tiersByScore[score]; !ok {
+			invalidParameter(c, "min_score")
+			return false
+		}
+	}
+	input.Sort = appfundamentals.Sort(c.Query("sort"))
+	if input.Sort != "" && !input.Sort.Valid() {
+		invalidParameter(c, "sort")
+		return false
+	}
+	return true
 }
 
 // queryNumber reads an optional number within bounds.
@@ -124,12 +180,16 @@ func (d API) screenShares(c *gin.Context) {
 		{"min_return_on_equity", 0, 1, &o.MinROE},
 		{"min_net_margin", 0, 1, &o.MinNetMargin},
 		{"max_net_debt_to_ebitda", 0, 20, &o.MaxNetDebt},
+		{"min_profit_growth", -1, 1, &o.MinGrowth},
 	} {
 		v, ok := queryNumber(c, p.name, p.low, p.high)
 		if !ok {
 			return
 		}
 		*p.target = v
+	}
+	if !screenModes(c, &input) {
+		return
 	}
 	limit, ok := pageSize(c)
 	if !ok {
@@ -151,7 +211,9 @@ func (d API) screenShares(c *gin.Context) {
 	}
 	page := screened.Rows[min(offset, len(screened.Rows)):min(offset+limit, len(screened.Rows))]
 	view := screenerPageView{Items: mapped(page, viewScreenerRow), Total: len(screened.Rows), Sectors: screened.Sectors,
-		Thresholds: viewThresholds(screened.Thresholds, screened.MinLiquidity, screened.Sessions)}
+		Thresholds:     viewThresholds(screened.Thresholds, screened.MinLiquidity, screened.Sessions),
+		Defaults:       viewThresholds(screened.Defaults, screened.DefaultLiquidity, screened.Sessions),
+		UnknownLeftOut: screened.UnknownLeftOut}
 	if view.Sectors == nil {
 		view.Sectors = []string{}
 	}

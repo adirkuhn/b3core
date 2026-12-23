@@ -55,6 +55,7 @@ type Overrides struct {
 	MinROE           *float64
 	MinNetMargin     *float64
 	MaxNetDebt       *float64
+	MinGrowth        *float64
 }
 
 func (o Overrides) apply(th *fundamentals.Thresholds) {
@@ -63,13 +64,35 @@ func (o Overrides) apply(th *fundamentals.Thresholds) {
 		target *float64
 	}{
 		{o.MinDividendYield, &th.MinDividendYield}, {o.MinPriceEarnings, &th.MinPriceEarnings}, {o.MaxPriceEarnings, &th.MaxPriceEarnings},
-		{o.MinROE, &th.MinROE}, {o.MinNetMargin, &th.MinNetMargin}, {o.MaxNetDebt, &th.MaxNetDebt},
+		{o.MinROE, &th.MinROE}, {o.MinNetMargin, &th.MinNetMargin}, {o.MaxNetDebt, &th.MaxNetDebt}, {o.MinGrowth, &th.MinGrowth},
 	} {
 		if p.value != nil {
 			*p.target = *p.value
 		}
 	}
 }
+
+// Sort orders the screened shares.
+type Sort string
+
+// The orders besides one criterion each, named after it.
+const (
+	// ByRank is the MGD rank, the lowest sum first.
+	ByRank Sort = "rank"
+	// ByScore puts the most criteria passed first.
+	ByScore Sort = "score"
+	// ByLiquidity puts the most traded first.
+	ByLiquidity Sort = "liquidity"
+)
+
+// Valid tells a known order.
+func (s Sort) Valid() bool {
+	return s == ByRank || s == ByScore || s == ByLiquidity || slices.Contains(fundamentals.Criteria(), fundamentals.Criterion(s))
+}
+
+// higherFirst tells the criteria whose higher values sort first.
+var higherFirst = map[fundamentals.Criterion]bool{fundamentals.DividendYield: true, fundamentals.ReturnOnEquity: true,
+	fundamentals.NetMargin: true, fundamentals.ProfitGrowth: true}
 
 // ScreenInput chooses the shares.
 type ScreenInput struct {
@@ -78,6 +101,14 @@ type ScreenInput struct {
 	// MinLiquidity replaces the least traded value of the settings.
 	MinLiquidity *float64
 	Overrides    Overrides
+	// Require leaves out the shares that fail any of these criteria or whose
+	// data does not decide them. Ignore leaves these out of the score and the
+	// rank. MinTier, when set, keeps the shares of that tier or better.
+	Require []fundamentals.Criterion
+	Ignore  []fundamentals.Criterion
+	MinTier fundamentals.Tier
+	// Sort is the order, the MGD rank when empty.
+	Sort Sort
 }
 
 // Row is a ticker with the evaluation of its company.
@@ -99,7 +130,13 @@ type Screened struct {
 	Sectors      []string
 	Thresholds   fundamentals.Thresholds
 	MinLiquidity float64
-	Sessions     int
+	// Defaults and DefaultLiquidity are the settings, before the overrides.
+	Defaults         fundamentals.Thresholds
+	DefaultLiquidity float64
+	Sessions         int
+	// UnknownLeftOut counts the shares left out because the data did not
+	// decide a required criterion.
+	UnknownLeftOut int
 }
 
 // staleAfter leaves out tickers that stopped trading.
@@ -129,11 +166,12 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 		return Screened{}, err
 	}
 	th, minLiquidity, sessions := settings.Values(values).Screen()
+	out := Screened{Defaults: th, DefaultLiquidity: minLiquidity, Sessions: sessions}
 	input.Overrides.apply(&th)
 	if input.MinLiquidity != nil {
 		minLiquidity = *input.MinLiquidity
 	}
-	out := Screened{Thresholds: th, MinLiquidity: minLiquidity, Sessions: sessions}
+	out.Thresholds, out.MinLiquidity = th, minLiquidity
 	var companies []CompanyData
 	var quotes map[string]Quote
 	err = uc.tx.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {
@@ -165,7 +203,16 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 		if input.Sector != "" && c.Company.Sector != input.Sector {
 			continue
 		}
-		evaluation := Evaluate(c, fresh, th)
+		evaluation := Evaluate(c, fresh, th).Without(input.Ignore...)
+		if meets, unknown := evaluation.Meets(input.Require); !meets {
+			if unknown {
+				out.UnknownLeftOut += len(liquid)
+			}
+			continue
+		}
+		if input.MinTier != "" && !evaluation.Tier().AtLeast(input.MinTier) {
+			continue
+		}
 		company := c.Company
 		company.Listings = nil
 		for _, l := range liquid {
@@ -176,11 +223,12 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 	for i, r := range out.Rows {
 		evaluations[i] = r.Evaluation
 	}
-	for i, sum := range fundamentals.Rank(evaluations) {
+	for i, sum := range fundamentals.Rank(evaluations, input.Ignore...) {
 		out.Rows[i].Rank = sum
 	}
 	slices.SortFunc(out.Rows, func(a, b Row) int {
-		return cmp.Or(cmp.Compare(a.Rank, b.Rank), cmp.Compare(b.Evaluation.Score, a.Evaluation.Score), cmp.Compare(a.Ticker, b.Ticker))
+		byRank := cmp.Or(cmp.Compare(a.Rank, b.Rank), cmp.Compare(b.Evaluation.Score, a.Evaluation.Score))
+		return cmp.Or(compareBy(input.Sort, a, b), byRank, cmp.Compare(a.Ticker, b.Ticker))
 	})
 	for i := range out.Rows {
 		out.Rows[i].Position = i + 1
@@ -190,6 +238,32 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 	}
 	slices.Sort(out.Sectors)
 	return out, nil
+}
+
+// compareBy orders two rows by the chosen sort, the unknown values last. The
+// rank, the default, is left to the caller.
+func compareBy(s Sort, a, b Row) int {
+	switch s {
+	case "", ByRank:
+		return 0
+	case ByScore:
+		return cmp.Compare(b.Evaluation.Score, a.Evaluation.Score)
+	case ByLiquidity:
+		return cmp.Compare(b.Quote.Liquidity, a.Quote.Liquidity)
+	}
+	c := fundamentals.Criterion(s)
+	x, y := a.Evaluation.Metrics[c].Value, b.Evaluation.Metrics[c].Value
+	switch {
+	case x == nil && y == nil:
+		return 0
+	case x == nil:
+		return 1
+	case y == nil:
+		return -1
+	case higherFirst[c]:
+		return cmp.Compare(*y, *x)
+	}
+	return cmp.Compare(*x, *y)
 }
 
 // freshQuotes keeps the tickers that traded near the latest session.

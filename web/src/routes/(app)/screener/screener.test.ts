@@ -22,6 +22,7 @@ const thresholds: Schemas['ScreenerThresholds'] = {
 	min_return_on_equity: 0.12,
 	min_net_margin: 0.1,
 	max_net_debt_to_ebitda: 3,
+	min_profit_growth: 0,
 	growth_years: 5
 };
 
@@ -52,8 +53,21 @@ const row: Schemas['ScreenerRow'] = {
 	evaluation: bank
 };
 
-function show(items: Schemas['ScreenerRow'][], sectors = ['Bancos']) {
-	render(Page, { props: { data: { page: { items, total: items.length, sectors, thresholds } } } as never });
+function show(items: Schemas['ScreenerRow'][], sectors = ['Bancos'], unknown = 0) {
+	render(Page, {
+		props: {
+			data: {
+				page: {
+					items,
+					total: items.length,
+					sectors,
+					thresholds,
+					defaults: thresholds,
+					unknown_left_out: unknown
+				}
+			}
+		} as never
+	});
 }
 
 it('shows the score, the criteria in words and the delayed close', () => {
@@ -71,15 +85,41 @@ it('shows the score, the criteria in words and the delayed close', () => {
 	expect(screen.getByText('2 shares')).toBeTruthy();
 });
 
-it('sends the filters in the units of the API', async () => {
+it('sends the filters in the units of the API, without the defaults', async () => {
 	show([row]);
-	await fireEvent.input(screen.getByLabelText('Dividend yield above (%)'), { target: { value: '8' } });
+	// The settings are written in the form and marked as the default.
+	const liquidity = screen.getByLabelText('Traded per session, at least') as HTMLInputElement;
+	expect(liquidity.value).toBe('2.5');
+	expect(screen.getAllByText('default').length).toBe(7);
+	await fireEvent.input(screen.getByLabelText('Dividend yield above'), { target: { value: '8' } });
 	await fireEvent.change(screen.getByLabelText('Sector'), { target: { value: 'Bancos' } });
+	await fireEvent.click(screen.getAllByLabelText('Required')[2] as HTMLElement); // the return on equity
+	await fireEvent.click(screen.getAllByLabelText('Ignore')[5] as HTMLElement); // the profit growth
+	await fireEvent.change(screen.getByLabelText('Lowest score'), { target: { value: 'good' } });
+	await fireEvent.change(screen.getByLabelText('Order by'), { target: { value: 'price_earnings' } });
 	await fireEvent.submit(screen.getByRole('form', { name: 'Filters' }));
-	expect(navigation.goto).toHaveBeenCalledWith('?sector=Bancos&min_dividend_yield=0.08', { reset: false });
-	// The placeholder tells the value in force.
-	expect(screen.getByLabelText('Least traded per session (R$ million)').getAttribute('placeholder')).toBe(
-		'2.5'
+	expect(navigation.goto).toHaveBeenCalledWith(
+		'?sector=Bancos&min_dividend_yield=0.08&require=return_on_equity&ignore=profit_growth&min_score=good&sort=price_earnings',
+		{ reset: false }
+	);
+	expect(screen.getAllByText('default').length).toBe(6);
+});
+
+it('sums up the choices of the address and marks the preset and the ignored criteria', () => {
+	state.page.url = new URL(
+		'http://localhost/screener?require=dividend_yield,net_debt_to_ebitda&min_dividend_yield=0.06&max_net_debt_to_ebitda=2.5&sort=dividend_yield&ignore=profit_growth'
+	);
+	show([row], ['Bancos'], 3);
+	expect(screen.getByText('Dividend yield > 6.0%, required')).toBeTruthy();
+	expect(screen.getByText('Net debt / EBITDA < 2.5×, required')).toBeTruthy();
+	expect(screen.getByText('Profit growth ignored')).toBeTruthy();
+	expect(screen.getByText('By Dividend yield')).toBeTruthy();
+	expect(screen.getByText(/3 more left out/)).toBeTruthy();
+	expect(screen.getAllByText('ignored').length).toBe(1);
+	// The address is the dividends preset only with nothing else.
+	expect(screen.getByRole('link', { name: 'Dividends' }).getAttribute('aria-current')).toBeNull();
+	expect(screen.getByRole('link', { name: 'Quality' }).getAttribute('href')).toContain(
+		'require=return_on_equity'
 	);
 });
 

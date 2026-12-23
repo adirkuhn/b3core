@@ -727,6 +727,77 @@
 						}
 					},
 					{
+						"name": "min_profit_growth",
+						"in": "query",
+						"description": "Yearly growth of the profit above which a share passes, as a fraction",
+						"schema": {
+							"type": "number",
+							"minimum": -1,
+							"maximum": 1
+						}
+					},
+					{
+						"name": "require",
+						"in": "query",
+						"description": "Criteria a share must pass to be listed. A share whose data does not decide one is left out too, and counted in unknown_left_out; a criterion that does not apply, such as the margin of a bank, does not leave it out",
+						"style": "form",
+						"explode": false,
+						"schema": {
+							"type": "array",
+							"maxItems": 6,
+							"uniqueItems": true,
+							"items": {
+								"$ref": "#/components/schemas/Criterion"
+							}
+						}
+					},
+					{
+						"name": "ignore",
+						"in": "query",
+						"description": "Criteria left out of the score and the MGD rank. Their values are still shown. None may also be required",
+						"style": "form",
+						"explode": false,
+						"schema": {
+							"type": "array",
+							"maxItems": 6,
+							"uniqueItems": true,
+							"items": {
+								"$ref": "#/components/schemas/Criterion"
+							}
+						}
+					},
+					{
+						"name": "min_score",
+						"in": "query",
+						"description": "The lowest score listed, by the criteria that apply and were not passed: fair allows two missed, good none",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"fair",
+								"good"
+							]
+						}
+					},
+					{
+						"name": "sort",
+						"in": "query",
+						"description": "The order: the MGD rank (the default), the score, the traded value, or one criterion, the better values first (lower price to earnings and net debt to EBITDA) and the unknown last. Ties follow the MGD rank",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"rank",
+								"score",
+								"liquidity",
+								"dividend_yield",
+								"price_earnings",
+								"return_on_equity",
+								"net_margin",
+								"net_debt_to_ebitda",
+								"profit_growth"
+							]
+						}
+					},
+					{
 						"$ref": "#/components/parameters/Cursor"
 					},
 					{
@@ -4523,6 +4594,17 @@
 					}
 				}
 			},
+			"Criterion": {
+				"type": "string",
+				"enum": [
+					"dividend_yield",
+					"price_earnings",
+					"return_on_equity",
+					"net_margin",
+					"net_debt_to_ebitda",
+					"profit_growth"
+				]
+			},
 			"ScreenerPage": {
 				"type": "object",
 				"additionalProperties": false,
@@ -4530,7 +4612,9 @@
 					"items",
 					"total",
 					"sectors",
-					"thresholds"
+					"thresholds",
+					"defaults",
+					"unknown_left_out"
 				],
 				"properties": {
 					"items": {
@@ -4548,7 +4632,15 @@
 					"total": {
 						"type": "integer",
 						"minimum": 0,
-						"description": "Shares that passed the liquidity gate and the sector"
+						"description": "Shares listed",
+						"after the liquidity gate": null,
+						"the sector": null,
+						"the required criteria and the score": null
+					},
+					"unknown_left_out": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Shares left out because their data did not decide a required criterion"
 					},
 					"sectors": {
 						"type": "array",
@@ -4560,7 +4652,14 @@
 						"description": "Sectors of the liquid shares"
 					},
 					"thresholds": {
-						"$ref": "#/components/schemas/ScreenerThresholds"
+						"$ref": "#/components/schemas/ScreenerThresholds",
+						"description": "The limits in force",
+						"with the overrides of the request": null
+					},
+					"defaults": {
+						"$ref": "#/components/schemas/ScreenerThresholds",
+						"description": "The settings of the platform",
+						"without the overrides": null
 					}
 				},
 				"example": {
@@ -4613,6 +4712,7 @@
 						}
 					],
 					"total": 1,
+					"unknown_left_out": 0,
 					"sectors": [
 						"Petróleo e Gás"
 					],
@@ -4625,6 +4725,19 @@
 						"min_return_on_equity": 0.12,
 						"min_net_margin": 0.1,
 						"max_net_debt_to_ebitda": 3,
+						"min_profit_growth": 0,
+						"growth_years": 5
+					},
+					"defaults": {
+						"min_liquidity": 2500000,
+						"liquidity_sessions": 21,
+						"min_dividend_yield": 0.06,
+						"min_price_earnings": 3,
+						"max_price_earnings": 15,
+						"min_return_on_equity": 0.12,
+						"min_net_margin": 0.1,
+						"max_net_debt_to_ebitda": 3,
+						"min_profit_growth": 0,
 						"growth_years": 5
 					}
 				}
@@ -4647,7 +4760,7 @@
 					"position": {
 						"type": "integer",
 						"minimum": 1,
-						"description": "Place in the MGD rank"
+						"description": "Place in the chosen order"
 					},
 					"rank": {
 						"type": "integer",
@@ -4820,6 +4933,7 @@
 					"min_return_on_equity",
 					"min_net_margin",
 					"max_net_debt_to_ebitda",
+					"min_profit_growth",
 					"growth_years"
 				],
 				"properties": {
@@ -4847,6 +4961,9 @@
 						"type": "number"
 					},
 					"max_net_debt_to_ebitda": {
+						"type": "number"
+					},
+					"min_profit_growth": {
 						"type": "number"
 					},
 					"growth_years": {

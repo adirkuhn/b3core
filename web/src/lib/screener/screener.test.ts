@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { apiQuery, fromQuery, tier, toQuery, type Filters } from './screener.ts';
+import { apiQuery, blankFilters, choices, fromQuery, presetOf, presets, tier, toQuery } from './screener.ts';
 
 it('tiers by the criteria that apply and missed', () => {
 	expect(tier({ score: 6, applicable: 6 })).toBe('top');
@@ -10,22 +10,31 @@ it('tiers by the criteria that apply and missed', () => {
 	expect(tier({ score: 0, applicable: 0 })).toBe('avoid');
 });
 
-const blank: Filters = {
-	sector: '',
-	minLiquidity: '',
-	minDividendYield: '',
-	minPriceEarnings: '',
-	maxPriceEarnings: '',
-	minReturnOnEquity: '',
-	minNetMargin: '',
-	maxNetDebt: ''
+const settings = {
+	min_liquidity: 2_500_000,
+	liquidity_sessions: 21,
+	min_dividend_yield: 0.06,
+	min_price_earnings: 3,
+	max_price_earnings: 15,
+	min_return_on_equity: 0.12,
+	min_net_margin: 0.1,
+	max_net_debt_to_ebitda: 3,
+	min_profit_growth: 0,
+	growth_years: 5
 };
 
 it('turns percent and millions into the units of the API and back', () => {
-	const filters = { ...blank, sector: 'Bancos', minLiquidity: '2,5', minDividendYield: '7', maxNetDebt: 'x' };
+	const filters = {
+		...blankFilters(),
+		sector: 'Bancos',
+		minLiquidity: '2,5',
+		minDividendYield: '7',
+		maxNetDebt: 'x'
+	};
 	const query = toQuery(filters);
 	expect(query.toString()).toBe('sector=Bancos&min_liquidity=2500000&min_dividend_yield=0.07');
 	expect(fromQuery(query)).toEqual({ ...filters, minLiquidity: '2.5', maxNetDebt: '' });
+	expect(fromQuery(query, ',').minLiquidity).toBe('2,5');
 	query.set('cursor', '50');
 	query.set('min_net_margin', 'NaN');
 	expect(apiQuery(query)).toEqual({
@@ -34,4 +43,65 @@ it('turns percent and millions into the units of the API and back', () => {
 		min_liquidity: 2_500_000,
 		min_dividend_yield: 0.07
 	});
+});
+
+it('leaves out the limits equal to the settings, so the defaults can stay in the form', () => {
+	const filters = { ...blankFilters(), minLiquidity: '2,5', minReturnOnEquity: '15', minProfitGrowth: '0' };
+	expect(toQuery(filters, settings).toString()).toBe('min_return_on_equity=0.15');
+});
+
+it('sends the modes, the lowest score and the order', () => {
+	const filters = blankFilters();
+	filters.modes.return_on_equity = 'required';
+	filters.modes.net_margin = 'required';
+	filters.modes.dividend_yield = 'ignored';
+	filters.minScore = 'fair';
+	filters.sort = 'price_earnings';
+	const query = toQuery(filters);
+	expect(query.toString()).toBe(
+		'require=return_on_equity%2Cnet_margin&ignore=dividend_yield&min_score=fair&sort=price_earnings'
+	);
+	expect(fromQuery(query)).toEqual(filters);
+	expect(apiQuery(query)).toEqual({
+		require: ['return_on_equity', 'net_margin'],
+		ignore: ['dividend_yield'],
+		min_score: 'fair',
+		sort: 'price_earnings'
+	});
+	// The rank is the default order, and unknown words are dropped.
+	expect(toQuery({ ...blankFilters(), sort: 'rank' }).toString()).toBe('');
+	expect(apiQuery(new URLSearchParams('require=tenant_id&sort=name&min_score=best'))).toEqual({});
+});
+
+it('knows its presets', () => {
+	for (const p of Object.keys(presets) as (keyof typeof presets)[]) {
+		const query = new URLSearchParams(presets[p]);
+		expect(presetOf(query)).toBe(p);
+		// A preset survives the round trip through the form.
+		expect(presetOf(toQuery(fromQuery(query)))).toBe(p);
+	}
+	expect(presetOf(new URLSearchParams('sort=score'))).toBeUndefined();
+});
+
+it('sums up what differs from the settings', () => {
+	const query = new URLSearchParams(
+		'sector=Bancos&require=return_on_equity&min_return_on_equity=0.15&max_price_earnings=10&ignore=dividend_yield&min_score=good&sort=liquidity'
+	);
+	expect(choices(query, settings)).toEqual([
+		{ kind: 'sector', sector: 'Bancos' },
+		{ kind: 'ignored', criterion: 'dividend_yield' },
+		{
+			kind: 'limit',
+			criterion: 'price_earnings',
+			mode: 'scored',
+			limits: [
+				['minPriceEarnings', 3],
+				['maxPriceEarnings', 10]
+			]
+		},
+		{ kind: 'limit', criterion: 'return_on_equity', mode: 'required', limits: [['minReturnOnEquity', 0.15]] },
+		{ kind: 'min_score', score: 'good' },
+		{ kind: 'sort', sort: 'liquidity' }
+	]);
+	expect(choices(new URLSearchParams('min_liquidity=2500000'), settings)).toEqual([]);
 });

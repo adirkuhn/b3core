@@ -2319,6 +2319,7 @@ export interface components {
             min_return_on_equity: number;
             min_net_margin: number;
             max_net_debt_to_ebitda: number;
+            min_profit_growth: number;
             growth_years: number;
         };
         ScreenerCompany: {
@@ -2327,7 +2328,7 @@ export interface components {
             sector: string;
         };
         ScreenerRow: {
-            /** @description Place in the MGD rank */
+            /** @description Place in the chosen order */
             position: number;
             /** @description Sum of the positions; the lowest is the best */
             rank: number;
@@ -2393,6 +2394,7 @@ export interface components {
          *         }
          *       ],
          *       "total": 1,
+         *       "unknown_left_out": 0,
          *       "sectors": [
          *         "Petróleo e Gás"
          *       ],
@@ -2405,6 +2407,19 @@ export interface components {
          *         "min_return_on_equity": 0.12,
          *         "min_net_margin": 0.1,
          *         "max_net_debt_to_ebitda": 3,
+         *         "min_profit_growth": 0,
+         *         "growth_years": 5
+         *       },
+         *       "defaults": {
+         *         "min_liquidity": 2500000,
+         *         "liquidity_sessions": 21,
+         *         "min_dividend_yield": 0.06,
+         *         "min_price_earnings": 3,
+         *         "max_price_earnings": 15,
+         *         "min_return_on_equity": 0.12,
+         *         "min_net_margin": 0.1,
+         *         "max_net_debt_to_ebitda": 3,
+         *         "min_profit_growth": 0,
          *         "growth_years": 5
          *       }
          *     }
@@ -2413,11 +2428,16 @@ export interface components {
             items: components["schemas"]["ScreenerRow"][];
             /** @description Absent on the last page */
             next_cursor?: string;
-            /** @description Shares that passed the liquidity gate and the sector */
+            /** @description Shares listed */
             total: number;
+            /** @description Shares left out because their data did not decide a required criterion */
+            unknown_left_out: number;
             /** @description Sectors of the liquid shares */
             sectors: string[];
+            /** @description The limits in force */
             thresholds: components["schemas"]["ScreenerThresholds"];
+            /** @description The settings of the platform */
+            defaults: components["schemas"]["ScreenerThresholds"];
         };
         /** @description Amounts of one period in reais. Depreciation, interest on equity and dividends come from the statement of value added, which is filed for the year to date only: they are absent for a single quarter, where they are unknown. */
         StatementPeriod: {
@@ -3540,6 +3560,16 @@ export interface operations {
                 min_net_margin?: number;
                 /** @description Net debt to EBITDA below which a share passes */
                 max_net_debt_to_ebitda?: number;
+                /** @description Yearly growth of the profit above which a share passes, as a fraction */
+                min_profit_growth?: number;
+                /** @description Criteria a share must pass to be listed. A share whose data does not decide one is left out too, and counted in unknown_left_out; a criterion that does not apply, such as the margin of a bank, does not leave it out */
+                require?: components["schemas"]["Criterion"][];
+                /** @description Criteria left out of the score and the MGD rank. Their values are still shown. None may also be required */
+                ignore?: components["schemas"]["Criterion"][];
+                /** @description The lowest score listed, by the criteria that apply and were not passed: fair allows two missed, good none */
+                min_score?: "fair" | "good";
+                /** @description The order: the MGD rank (the default), the score, the traded value, or one criterion, the better values first (lower price to earnings and net debt to EBITDA) and the unknown last. Ties follow the MGD rank */
+                sort?: "rank" | "score" | "liquidity" | "dividend_yield" | "price_earnings" | "return_on_equity" | "net_margin" | "net_debt_to_ebitda" | "profit_growth";
                 /** @description The next_cursor of the previous page */
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];

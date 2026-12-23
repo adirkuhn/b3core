@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,8 @@ func (f fakeScreener) Execute(_ context.Context, in appfundamentals.ScreenInput)
 	second := row
 	second.Ticker, second.Class, second.Position = "BANK3", fundamentals.Ordinary, 2
 	return appfundamentals.Screened{Rows: []appfundamentals.Row{row, second}, Sectors: []string{"Bancos"},
-		Thresholds: fundamentals.DefaultThresholds(), MinLiquidity: 2.5e6, Sessions: 21}, f.err
+		Thresholds: fundamentals.DefaultThresholds(), MinLiquidity: 2.5e6, Defaults: fundamentals.DefaultThresholds(), DefaultLiquidity: 3e6,
+		Sessions: 21, UnknownLeftOut: 4}, f.err
 }
 
 func (f fakeScreener) Company(_ context.Context, _ identity.Identity, ticker string) (appfundamentals.Detail, error) {
@@ -70,15 +72,20 @@ func TestScreenerResponsesMatchTheContract(t *testing.T) {
 		status int
 		code   string
 	}{
-		"screen":       {"/api/v1/screener?sector=Bancos&min_liquidity=0&max_price_earnings=20", nil, 200, ""},
-		"page":         {"/api/v1/screener?limit=1&cursor=1", nil, 200, ""},
-		"bad number":   {"/api/v1/screener?min_net_margin=2", nil, 400, "INVALID_PARAMETER"},
-		"not a number": {"/api/v1/screener?min_liquidity=NaN", nil, 400, "INVALID_PARAMETER"},
-		"bad cursor":   {"/api/v1/screener?cursor=-1", nil, 400, "INVALID_PARAMETER"},
-		"long sector":  {"/api/v1/screener?sector=" + strings.Repeat("x", 201), nil, 400, "INVALID_PARAMETER"},
-		"fundamentals": {"/api/v1/assets/BANK4/fundamentals", nil, 200, ""},
-		"unknown":      {"/api/v1/assets/BANK4/fundamentals", fundamentals.ErrUnknownCompany, 404, "NOT_FOUND"},
-		"bad ticker":   {"/api/v1/assets/bank/fundamentals", nil, 400, "INVALID_PARAMETER"},
+		"screen":        {"/api/v1/screener?sector=Bancos&min_liquidity=0&max_price_earnings=20", nil, 200, ""},
+		"page":          {"/api/v1/screener?limit=1&cursor=1", nil, 200, ""},
+		"bad number":    {"/api/v1/screener?min_net_margin=2", nil, 400, "INVALID_PARAMETER"},
+		"not a number":  {"/api/v1/screener?min_liquidity=NaN", nil, 400, "INVALID_PARAMETER"},
+		"bad cursor":    {"/api/v1/screener?cursor=-1", nil, 400, "INVALID_PARAMETER"},
+		"long sector":   {"/api/v1/screener?sector=" + strings.Repeat("x", 201), nil, 400, "INVALID_PARAMETER"},
+		"modes":         {"/api/v1/screener?require=dividend_yield,net_margin&ignore=profit_growth&min_score=good&sort=price_earnings&min_profit_growth=-0.1", nil, 200, ""},
+		"bad criterion": {"/api/v1/screener?require=tenant_id", nil, 400, "INVALID_PARAMETER"},
+		"both modes":    {"/api/v1/screener?require=net_margin&ignore=net_margin", nil, 400, "INVALID_PARAMETER"},
+		"bad sort":      {"/api/v1/screener?sort=name", nil, 400, "INVALID_PARAMETER"},
+		"bad score":     {"/api/v1/screener?min_score=best", nil, 400, "INVALID_PARAMETER"},
+		"fundamentals":  {"/api/v1/assets/BANK4/fundamentals", nil, 200, ""},
+		"unknown":       {"/api/v1/assets/BANK4/fundamentals", fundamentals.ErrUnknownCompany, 404, "NOT_FOUND"},
+		"bad ticker":    {"/api/v1/assets/bank/fundamentals", nil, 400, "INVALID_PARAMETER"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakes()
@@ -111,6 +118,30 @@ func TestScreenerPassesTheOverrides(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, `"next_cursor":"1"`) || !strings.Contains(body, `"total":2`) || !strings.Contains(body, `"profit_growth":{"status":"pass"}`) {
 		t.Errorf("body = %s", body)
+	}
+}
+
+func TestScreenerPassesTheModesAndTheOrder(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET",
+		"/api/v1/screener?require=dividend_yield,return_on_equity&ignore=profit_growth&min_score=fair&sort=liquidity&min_profit_growth=0.05", "")))
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	in := f.screened
+	if !slices.Equal(in.Require, []fundamentals.Criterion{fundamentals.DividendYield, fundamentals.ReturnOnEquity}) ||
+		!slices.Equal(in.Ignore, []fundamentals.Criterion{fundamentals.ProfitGrowth}) || in.MinTier != fundamentals.Decent ||
+		in.Sort != appfundamentals.ByLiquidity || *in.Overrides.MinGrowth != 0.05 {
+		t.Errorf("input = %+v", in)
+	}
+	if body := w.Body.String(); !strings.Contains(body, `"unknown_left_out":4`) || !strings.Contains(body, `"min_profit_growth":0`) ||
+		!strings.Contains(body, `"defaults":{"min_liquidity":3000000,`) {
+		t.Errorf("body = %s", body)
+	}
+	f.api(t).ServeHTTP(httptest.NewRecorder(), withSession(jsonRequest("GET", "/api/v1/screener?min_score=good", "")))
+	if f.screened.MinTier != fundamentals.Top {
+		t.Errorf("good = %q", f.screened.MinTier)
 	}
 }
 

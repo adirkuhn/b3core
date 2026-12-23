@@ -3,6 +3,7 @@ package fundamentals_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -187,5 +188,96 @@ func TestScreenFollowsSplitsAndLeavesUnclearCountsUnpriced(t *testing.T) {
 	if got := appfundamentals.Evaluate(c, quotes, fundamentals.DefaultThresholds()); got.MarketCap != nil ||
 		got.Metrics[fundamentals.PriceEarnings].Status != fundamentals.Unknown {
 		t.Errorf("unverified count = %+v", got)
+	}
+}
+
+// TestScreenFiltersSortsAndIgnores: required criteria leave out the shares
+// that fail them, or whose data does not decide; a lowest tier keeps the
+// better ones; ignored criteria leave the score and the rank; the order can
+// follow any criterion or the traded value.
+func TestScreenFiltersSortsAndIgnores(t *testing.T) {
+	end := calendar.Date(2025, 12, 31)
+	good := appfundamentals.CompanyData{Company: company("good", "Petróleo e Gás", "GOOD3", "GOOD4"), Flows: perShare(years(50, 60, 70, 80, 90, 100), 100),
+		Balance: &fundamentals.Balance{End: end, Equity: 500}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 50, Preferred: 50}}}
+	weak := appfundamentals.CompanyData{Company: company("weak", "Bancos", "WEAK3"), Flows: perShare(years(100, 90, 80, 70, 60, 10), 100),
+		Balance: &fundamentals.Balance{End: end, Equity: 1000}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 100}}}
+	// No profit per share: the count cannot be checked, so the market value
+	// and the ratios on it are unknown.
+	blind := appfundamentals.CompanyData{Company: company("blind", "Varejo", "BLND3"), Flows: years(50, 60, 70, 80, 90, 100),
+		Balance: &fundamentals.Balance{End: end, Equity: 500}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 100}}}
+	day := calendar.Date(2026, 12, 22)
+	r := &reader{companies: []appfundamentals.CompanyData{weak, good, blind}, quotes: map[string]appfundamentals.Quote{
+		"GOOD3": {Close: 8, Day: day, Liquidity: 3e6}, "GOOD4": {Close: 7, Day: day, Liquidity: 9e6},
+		"WEAK3": {Close: 9, Day: day, Liquidity: 5e6}, "BLND3": {Close: 9, Day: day, Liquidity: 4e6},
+	}}
+	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
+	user := identity.Identity{TenantID: uuid.New()}
+	tickers := func(in appfundamentals.ScreenInput) ([]string, appfundamentals.Screened) {
+		t.Helper()
+		in.User = user
+		got, err := uc.Execute(context.Background(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for i, row := range got.Rows {
+			out = append(out, row.Ticker)
+			if row.Position != i+1 {
+				t.Errorf("%s at %d has position %d", row.Ticker, i+1, row.Position)
+			}
+		}
+		return out, got
+	}
+
+	roe, gate := 0.2, 1.0
+	_, overridden := tickers(appfundamentals.ScreenInput{Overrides: appfundamentals.Overrides{MinROE: &roe}, MinLiquidity: &gate})
+	if overridden.Thresholds.MinROE != 0.2 || overridden.Defaults.MinROE != 0.12 || overridden.DefaultLiquidity != 2.5e6 || overridden.MinLiquidity != 1 {
+		t.Errorf("thresholds %+v, defaults %+v", overridden.Thresholds, overridden.Defaults)
+	}
+	got, screened := tickers(appfundamentals.ScreenInput{Require: []fundamentals.Criterion{fundamentals.ProfitGrowth, fundamentals.DividendYield}})
+	if !slices.Equal(got, []string{"GOOD4", "GOOD3"}) && !slices.Equal(got, []string{"GOOD3", "GOOD4"}) || screened.UnknownLeftOut != 1 {
+		t.Errorf("required: %v, unknown left out %d", got, screened.UnknownLeftOut)
+	}
+	// The margin does not apply to a bank, so requiring it keeps the bank.
+	if got, _ := tickers(appfundamentals.ScreenInput{Require: []fundamentals.Criterion{fundamentals.NetMargin}}); !slices.Contains(got, "WEAK3") {
+		t.Errorf("margin required: %v", got)
+	}
+	_, all := tickers(appfundamentals.ScreenInput{})
+	_, top := tickers(appfundamentals.ScreenInput{MinTier: fundamentals.Top})
+	for _, row := range top.Rows {
+		if row.Evaluation.Tier() != fundamentals.Top {
+			t.Errorf("%s is %s", row.Ticker, row.Evaluation.Tier())
+		}
+	}
+	if len(top.Rows) == 0 || len(top.Rows) >= len(all.Rows) {
+		t.Errorf("top %d of %d", len(top.Rows), len(all.Rows))
+	}
+
+	_, ignored := tickers(appfundamentals.ScreenInput{Ignore: []fundamentals.Criterion{fundamentals.ProfitGrowth}})
+	for i, row := range ignored.Rows {
+		before := all.Rows[slices.IndexFunc(all.Rows, func(r appfundamentals.Row) bool { return r.Ticker == row.Ticker })]
+		passed := before.Evaluation.Metrics[fundamentals.ProfitGrowth].Status == fundamentals.Pass
+		if row.Evaluation.Applicable != before.Evaluation.Applicable-1 || passed && row.Evaluation.Score != before.Evaluation.Score-1 {
+			t.Errorf("ignored %d: %+v", i, row.Evaluation)
+		}
+	}
+
+	if got, _ := tickers(appfundamentals.ScreenInput{Sort: appfundamentals.ByLiquidity}); !slices.Equal(got, []string{"GOOD4", "WEAK3", "BLND3", "GOOD3"}) {
+		t.Errorf("by liquidity: %v", got)
+	}
+	// Lower price to earnings first, the unknown last.
+	if got, _ := tickers(appfundamentals.ScreenInput{Sort: appfundamentals.Sort(fundamentals.PriceEarnings)}); got[len(got)-1] != "BLND3" || got[0] != "GOOD3" && got[0] != "GOOD4" {
+		t.Errorf("by P/E: %v", got)
+	}
+	if got, _ := tickers(appfundamentals.ScreenInput{Sort: appfundamentals.Sort(fundamentals.ReturnOnEquity)}); got[0] != "GOOD3" && got[0] != "GOOD4" {
+		t.Errorf("by ROE: %v", got)
+	}
+	for _, s := range []appfundamentals.Sort{appfundamentals.ByRank, appfundamentals.ByScore, appfundamentals.ByLiquidity, "dividend_yield", "profit_growth"} {
+		if !s.Valid() {
+			t.Errorf("%s is not valid", s)
+		}
+	}
+	if appfundamentals.Sort("tenant_id").Valid() {
+		t.Error("an unknown sort is valid")
 	}
 }

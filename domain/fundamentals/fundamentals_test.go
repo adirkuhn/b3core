@@ -288,3 +288,70 @@ func TestOneBasisPerCompany(t *testing.T) {
 		t.Errorf("consolidated = %v %+v %+v", basis, flows, kept)
 	}
 }
+
+func TestRankLeavesOutIgnoredCriteria(t *testing.T) {
+	value := func(v float64) fundamentals.Metric { return fundamentals.Metric{Value: &v} }
+	rows := []fundamentals.Evaluation{
+		{Metrics: map[fundamentals.Criterion]fundamentals.Metric{fundamentals.DividendYield: value(0.10), fundamentals.ReturnOnEquity: value(0.10)}},
+		{Metrics: map[fundamentals.Criterion]fundamentals.Metric{fundamentals.DividendYield: value(0.05), fundamentals.ReturnOnEquity: value(0.20)}},
+	}
+	// Without the yield only the return on equity counts, so the second wins;
+	// the three criteria missing from both add two each.
+	got := fundamentals.Rank(rows, fundamentals.DividendYield)
+	if got[0] != 2+6 || got[1] != 1+6 {
+		t.Errorf("rank = %v", got)
+	}
+}
+
+// Ignoring a criterion takes it out of the score; requiring one keeps the
+// companies that pass it, or to which it does not apply.
+func TestCriteriaCanBeRequiredOrIgnored(t *testing.T) {
+	e := fundamentals.Evaluation{Metrics: map[fundamentals.Criterion]fundamentals.Metric{
+		fundamentals.DividendYield:   {Status: fundamentals.Fail},
+		fundamentals.PriceEarnings:   {Status: fundamentals.Pass},
+		fundamentals.ReturnOnEquity:  {Status: fundamentals.Unknown},
+		fundamentals.NetMargin:       {Status: fundamentals.NotApplicable},
+		fundamentals.NetDebtToEBITDA: {Status: fundamentals.Pass},
+		fundamentals.ProfitGrowth:    {Status: fundamentals.Pass},
+	}, Score: 3, Applicable: 5}
+	got := e.Without(fundamentals.DividendYield)
+	if got.Score != 3 || got.Applicable != 4 || got.Metrics[fundamentals.DividendYield].Status != fundamentals.Fail {
+		t.Errorf("without the yield: %+v", got)
+	}
+	if e.Score != 3 || e.Applicable != 5 {
+		t.Error("the evaluation given was changed")
+	}
+	for name, tc := range map[string]struct {
+		required []fundamentals.Criterion
+		meets    bool
+		unknown  bool
+	}{
+		"none":           {nil, true, false},
+		"passed":         {[]fundamentals.Criterion{fundamentals.PriceEarnings}, true, false},
+		"not applicable": {[]fundamentals.Criterion{fundamentals.NetMargin}, true, false},
+		"failed":         {[]fundamentals.Criterion{fundamentals.PriceEarnings, fundamentals.DividendYield}, false, false},
+		"unknown":        {[]fundamentals.Criterion{fundamentals.ReturnOnEquity}, false, true},
+		"failed first":   {[]fundamentals.Criterion{fundamentals.DividendYield, fundamentals.ReturnOnEquity}, false, false},
+	} {
+		if meets, unknown := e.Meets(tc.required); meets != tc.meets || unknown != tc.unknown {
+			t.Errorf("%s: meets %v, unknown %v", name, meets, unknown)
+		}
+	}
+}
+
+func TestTiersCountTheMissedCriteria(t *testing.T) {
+	for _, tc := range []struct {
+		score, applicable int
+		want              fundamentals.Tier
+	}{
+		{6, 6, fundamentals.Top}, {5, 6, fundamentals.Decent}, {4, 6, fundamentals.Decent}, {3, 6, fundamentals.Avoid},
+		{4, 4, fundamentals.Top}, {0, 0, fundamentals.Avoid},
+	} {
+		if got := (fundamentals.Evaluation{Score: tc.score, Applicable: tc.applicable}).Tier(); got != tc.want {
+			t.Errorf("%d of %d: %s, want %s", tc.score, tc.applicable, got, tc.want)
+		}
+	}
+	if !fundamentals.Top.AtLeast(fundamentals.Decent) || fundamentals.Avoid.AtLeast(fundamentals.Decent) || !fundamentals.Decent.AtLeast(fundamentals.Decent) {
+		t.Error("tiers out of order")
+	}
+}

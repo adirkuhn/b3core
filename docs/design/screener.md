@@ -62,6 +62,12 @@ The thresholds and the liquidity gate are settings of the `screener` group. Each
 - `GET /api/v1/screener`: the ranked shares, one page at a time, with the sectors of the liquid shares and the thresholds in force.
 - `GET /api/v1/assets/{ticker}/fundamentals`: the company that lists a share, its periods, last balance sheet and share count, and its evaluation.
 
+## Choosing the screen
+
+Each criterion is required, counted or ignored. A required criterion leaves out the shares that fail it, and those whose data does not decide it, which the page counts apart; a criterion that does not apply, such as the margin of a bank, leaves nobody out. An ignored criterion leaves the score and the MGD rank, and its column is greyed. The lowest score keeps the decent (at most two criteria missed) or the top shares. The order is the MGD rank unless another is chosen: the score, the traded value or one criterion, better values first and unknown last, with the rank breaking ties.
+
+The form writes the settings in every limit and marks them as the default, and the page sends only the limits that differ. The response carries the limits in force and the settings apart. The choices that differ from the settings are summed up above the form, which starts closed on a phone. Three ready screens fill the form: dividends, value and quality.
+
 ## Not built
 
 - Units such as SANB11 and TAEE11: the price and liquidity come from the ON and PN.
