@@ -1,8 +1,9 @@
 <script lang="ts">
+	import HistoryBacktest from '#lib/backtest/HistoryBacktest.svelte';
 	import type { Schemas } from '#lib/api/client.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatDay, formatNet, formatPrice, formatShare, structureName } from './format.ts';
-	import { engineStructures } from './ideas.ts';
+	import { engineStructures, isEngineStructure } from './ideas.ts';
 
 	type Props = { page: Schemas['MarketIdeaPage']; structure: Schemas['EngineStructure'] | undefined };
 	let { page, structure }: Props = $props();
@@ -49,6 +50,7 @@
 						<th scope="col">{t('ideas.max_loss')}</th>
 						<th scope="col">{t('ideas.prob_chart')}</th>
 						<th scope="col">{t('ideas.prob_theoretical')}</th>
+						<th scope="col"><span class="reader">{t('history_backtest.run')}</span></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -65,6 +67,11 @@
 							<td>{idea.max_loss === undefined ? t('ideas.unlimited') : formatPrice(idea.max_loss)}</td>
 							<td>{formatShare(idea.prob_chart)}</td>
 							<td>{formatShare(idea.prob_theoretical)}</td>
+							<td>
+								{#if isEngineStructure(idea.structure)}
+									<HistoryBacktest ticker={idea.underlying} structure={idea.structure} />
+								{/if}
+							</td>
 						</tr>
 					{/each}
 				</tbody>

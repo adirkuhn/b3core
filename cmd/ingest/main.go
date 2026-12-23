@@ -74,7 +74,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.Fundamentals: work(fundamentals.NewImport(transactor, cvm.NewClient(cvm.Host), postgres.FundamentalsRepository{},
 			recorder, now)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
-			settings, recorder, now)),
+			settings, recorder, now, fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, settings))),
 	})
 	log.Info("ingest started")
 	for ctx.Err() == nil {

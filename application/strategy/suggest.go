@@ -44,12 +44,14 @@ type Suggest struct {
 	settings    settings.Repository
 	recorder    events.Recorder
 	clock       application.Clock
+	ratings     Ratings
 }
 
-// NewSuggest wires the use case.
+// NewSuggest wires the use case. Ratings may be nil: then no structure needs
+// the quality of the company.
 func NewSuggest(transactor application.Transactor, analyser Analyser, market MarketData, suggestions strategy.Suggestions,
-	settings settings.Repository, recorder events.Recorder, clock application.Clock) *Suggest {
-	return &Suggest{transactor, analyser, market, suggestions, settings, recorder, clock}
+	settings settings.Repository, recorder events.Recorder, clock application.Clock, ratings Ratings) *Suggest {
+	return &Suggest{transactor, analyser, market, suggestions, settings, recorder, clock, ratings}
 }
 
 // Execute returns the suggestions of the last session, and creates them the
@@ -67,13 +69,17 @@ func (uc *Suggest) Execute(ctx context.Context, input SuggestInput) ([]strategy.
 	if err != nil {
 		return nil, err
 	}
+	quality, err := qualityOf(ctx, uc.ratings, input.User, analysis.Ticker)
+	if err != nil {
+		return nil, err
+	}
 	var found []strategy.Suggestion
 	err = uc.transactor.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {
 		found, err = uc.suggestions.OfDay(ctx, input.User.UserID, analysis.Ticker, analysis.Date)
 		if err != nil || len(found) > 0 {
 			return err
 		}
-		ideas, err := ideasFor(ctx, uc.market, analysis, rules)
+		ideas, err := ideasFor(ctx, uc.market, analysis, rules, quality)
 		if err != nil {
 			return err
 		}
@@ -123,13 +129,14 @@ func payloadOf(s strategy.Suggestion) events.SuggestionPayload {
 }
 
 // ideasFor returns nothing when the history or the options do not suffice.
-func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules) ([]strategy.Idea, error) {
-	ideas, _, err := consider(ctx, data, analysis, rules)
+func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules, quality *strategy.Quality) ([]strategy.Idea, error) {
+	ideas, _, err := consider(ctx, data, analysis, rules, quality)
 	return ideas, err
 }
 
 // consider also tells the structures left out, and why.
-func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules) ([]strategy.Idea, []strategy.Rejection, error) {
+func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules,
+	quality *strategy.Quality) ([]strategy.Idea, []strategy.Rejection, error) {
 	if analysis.Chart == nil || analysis.Volatility == nil {
 		return nil, nil, nil
 	}
@@ -142,7 +149,7 @@ func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis,
 		return nil, nil, err
 	}
 	ideas, rejected := strategy.Consider(strategy.Situation{Date: analysis.Date, Rules: rules, Spot: analysis.Close, Chart: *analysis.Chart,
-		Rank: analysis.VolatilityRank, Volatility: *analysis.Volatility, Calendar: analysis.Calendar, Selic: rate.Selic, Options: options})
+		Rank: analysis.VolatilityRank, Volatility: *analysis.Volatility, Calendar: analysis.Calendar, Selic: rate.Selic, Options: options, Quality: quality})
 	return ideas, rejected, nil
 }
 

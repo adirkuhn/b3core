@@ -38,12 +38,13 @@ type UpdateScenarios struct {
 	settings   settings.Repository
 	recorder   events.Recorder
 	clock      application.Clock
+	ratings    Ratings
 }
 
-// NewUpdateScenarios wires the use case.
+// NewUpdateScenarios wires the use case. Ratings may be nil.
 func NewUpdateScenarios(transactor application.Transactor, market PastMarket, scenarios strategy.Scenarios, settings settings.Repository,
-	recorder events.Recorder, clock application.Clock) *UpdateScenarios {
-	return &UpdateScenarios{transactor, market, scenarios, settings, recorder, clock}
+	recorder events.Recorder, clock application.Clock, ratings Ratings) *UpdateScenarios {
+	return &UpdateScenarios{transactor, market, scenarios, settings, recorder, clock, ratings}
 }
 
 // Execute returns the number of created and settled scenarios. It does not
@@ -64,9 +65,15 @@ func (uc *UpdateScenarios) Execute(ctx context.Context, input appmarket.ImportIn
 	if err != nil {
 		return 0, err
 	}
+	var rated map[string]*strategy.Quality
+	if len(sessions) > 0 {
+		if rated, err = qualities(ctx, uc.ratings); err != nil {
+			return 0, err
+		}
+	}
 	var total events.ScenariosPayload
 	for _, session := range sessions {
-		n, rejected, err := uc.create(ctx, session, thresholds, rules)
+		n, rejected, err := uc.create(ctx, session, thresholds, rules, rated)
 		if err != nil {
 			return 0, err
 		}
@@ -103,7 +110,8 @@ func (uc *UpdateScenarios) inSystem(ctx context.Context, fn func(context.Context
 }
 
 // create uses only data up to the session.
-func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresholds chart.Thresholds, rules strategy.Rules) (int, map[string]int, error) {
+func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresholds chart.Thresholds, rules strategy.Rules,
+	rated map[string]*strategy.Quality) (int, map[string]int, error) {
 	var found []strategy.Scenario
 	var rejections map[string]int
 	err := uc.inSystem(ctx, func(ctx context.Context) error {
@@ -118,7 +126,7 @@ func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresh
 			}
 			analysis := appmarket.Analyse(bars, thresholds)
 			analysis.Bracket = strategy.BracketOf(analysis.VolatilityRank, rules)
-			ideas, rejected, err := consider(ctx, uc.market, analysis, rules)
+			ideas, rejected, err := consider(ctx, uc.market, analysis, rules, rated[ticker])
 			if err != nil {
 				return err
 			}

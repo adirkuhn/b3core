@@ -25,6 +25,9 @@ type Rules struct {
 	CheapRank, CheapPercentile float64
 	// Options are rich while both are at least these, and only then sold.
 	RichRank, RichPercentile float64
+	// Premium turns on the puts and calls sold about 45 days away by the
+	// quality of the company. A backtest over the history runs them anyway.
+	Premium bool
 }
 
 // DefaultRules apply while no admin has changed them.
@@ -55,6 +58,9 @@ type Plan struct {
 	// Roll tells a THL: at the near expiry, sell the call of the next month
 	// at the same strike while the price stays in the band.
 	Roll bool
+	// BuyBack is the price at which the options sold of a premium structure
+	// are bought back, 65% of the credit earned.
+	BuyBack *float64
 }
 
 const (

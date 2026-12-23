@@ -175,6 +175,9 @@ const en = {
 	'setting.strategy.rich_iv_percentile.help':
 		'With 50%, at least half of the sessions of the last year had a lower volatility than today.',
 	'setting.strategy.rich_iv_percentile.unit': '%',
+	'setting.strategy.short_premium.label': 'Sell puts and calls by the quality of the company',
+	'setting.strategy.short_premium.help':
+		"On: the engine sells a put of delta 0.16 about 45 days away on companies that pass two thirds of the screener's criteria, and a protected call on those that pass a third or fewer. Run the backtest over the history first: on the history without the screener, the put lost on average.",
 	'setting.api.market_data.label': 'Prices through API keys',
 	'setting.api.market_data.help':
 		'On lets API keys read prices, charts and options. Off keeps market data on the website only; journals and ideas still work through the API.',
@@ -372,6 +375,9 @@ const pt: Record<keyof typeof en, string> = {
 	'setting.strategy.rich_iv_percentile.help':
 		'Com 50%, pelo menos metade dos pregões do último ano teve volatilidade menor que a de hoje.',
 	'setting.strategy.rich_iv_percentile.unit': '%',
+	'setting.strategy.short_premium.label': 'Vender puts e calls pela qualidade da empresa',
+	'setting.strategy.short_premium.help':
+		'Ligado: o motor vende uma put de delta 0,16 a uns 45 dias nas empresas que passam em dois terços dos critérios do screener, e uma call protegida nas que passam em um terço ou menos. Rode antes o backtest no histórico: no histórico sem o screener, a put perdeu em média.',
 	'setting.api.market_data.label': 'Preços pelas chaves de API',
 	'setting.api.market_data.help':
 		'Ligado permite que chaves de API leiam preços, gráficos e opções. Desligado deixa os dados de mercado só no site; diário e ideias continuam pela API.',

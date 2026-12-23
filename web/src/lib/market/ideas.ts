@@ -36,7 +36,9 @@ const listed: Record<EngineStructure, true> = {
 	thl: true,
 	thl_mesh: true,
 	thl_straddle: true,
-	thl_strangle: true
+	thl_strangle: true,
+	short_put: true,
+	protected_short_call: true
 };
 
 /** The structures the engine suggests, in the order of the contract. */

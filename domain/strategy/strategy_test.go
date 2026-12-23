@@ -338,25 +338,26 @@ func TestConsiderTellsWhyAStructureWasLeftOut(t *testing.T) {
 
 // richer prices the puts of an expiry, or one strike of it, at a higher
 // volatility than the share's, as when demand for protection lifts them.
-func richer(s strategy.Situation, expiry time.Time, strike float64) strategy.Situation {
+func richer(s strategy.Situation, expiry time.Time, strike, volatility float64) strategy.Situation {
 	for i, o := range s.Options {
 		if o.Kind != pricing.Put || !o.Expiry.Equal(expiry) || strike > 0 && o.Strike != strike {
 			continue
 		}
 		model := pricing.Option{Kind: pricing.Put, Spot: 40, Strike: o.Strike, Years: float64(calendar.SessionsBetween(friday, expiry)) / 252,
 			Rate: pricing.ContinuousRate(0.1365)}
-		s.Options[i].Close = model.Price(0.45)
+		s.Options[i].Close = model.Price(volatility)
+		s.Options[i].Valuation = &market.Valuation{Volatility: volatility, Greeks: model.Greeks(volatility)}
 	}
 	return s
 }
 
 // TestCreditSpreadSellsTheRichestOption: of every pair of strikes, the spread
-// sells the put priced furthest above the volatility of the share, not the
-// one nearest a fixed delta.
+// sells the put whose skew prices it above the volatility of the share, not
+// the one nearest a fixed delta.
 func TestCreditSpreadSellsTheRichestOption(t *testing.T) {
 	usual := calendar.Date(2027, 1, 22)
 	plain := find(t, strategy.Suggest(situation(chart.Uptrend, 0.9)), strategy.BullPutSpread)
-	idea := find(t, strategy.Suggest(richer(situation(chart.Uptrend, 0.9), usual, 38)), strategy.BullPutSpread)
+	idea := find(t, strategy.Suggest(richer(situation(chart.Uptrend, 0.9), usual, 38, 0.33)), strategy.BullPutSpread)
 	if plain.Legs[0].Strike == 38 || idea.Legs[0].Strike != 38 || !idea.Expiry.Equal(usual) {
 		t.Errorf("sold %v on %s, without the rich put %v", idea.Legs[0].Strike, idea.Expiry, plain.Legs[0].Strike)
 	}
@@ -366,7 +367,7 @@ func TestCreditSpreadSellsTheRichestOption(t *testing.T) {
 // sessions is kept unless another one scores clearly better.
 func TestSuggestTakesTheNextMonthWhenClearlyBetter(t *testing.T) {
 	next := calendar.Date(2027, 2, 19)
-	idea := find(t, strategy.Suggest(richer(situation(chart.Uptrend, 0.9), next, 0)), strategy.BullPutSpread)
+	idea := find(t, strategy.Suggest(richer(situation(chart.Uptrend, 0.9), next, 0, 0.45)), strategy.BullPutSpread)
 	if !idea.Expiry.Equal(next) {
 		t.Errorf("expiry = %s, want the next month", idea.Expiry)
 	}
@@ -403,6 +404,26 @@ func TestARangeTradesItsEdges(t *testing.T) {
 			if slices.Contains(got, n) {
 				t.Errorf("rank %v, bearish %v: %s in %v", tt.rank, tt.bearish, n, got)
 			}
+		}
+	}
+}
+
+// TestCreditSpreadIgnoresAStaleClose: a close far from its neighbours, as
+// when an option last traded long before the others, is not an edge.
+func TestCreditSpreadIgnoresAStaleClose(t *testing.T) {
+	usual := calendar.Date(2027, 1, 22)
+	s := situation(chart.Uptrend, 0.9)
+	for i, o := range s.Options {
+		if o.Kind == pricing.Put && o.Expiry.Equal(usual) && o.Strike == 38 {
+			// Twice the price of the model, without the volatility to match:
+			// the close of another hour.
+			s.Options[i].Close *= 2
+		}
+	}
+	idea := find(t, strategy.Suggest(s), strategy.BullPutSpread)
+	for _, l := range idea.Legs {
+		if l.Strike == 38 && idea.Expiry.Equal(usual) {
+			t.Errorf("sold the stale close: %+v", idea.Legs)
 		}
 	}
 }

@@ -330,6 +330,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/backtest/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How a structure would have done on an asset over all its stored options. Saves nothing
+         * @description The engine runs with today's rules on a session of each week (every five sessions), from the newest back to the
+         *     first session with options; a longer history takes fewer sessions, at most 250, spread over all of it. On each
+         *     session the ideas of the structure are followed as in the backtest of a past session. Weeks overlap, so the runs
+         *     are not independent. Results are per unit, without fees, slippage or taxes. For information only: it is not
+         *     investment advice. A user may ask for six a minute.
+         */
+        get: operations["backtestHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/screener": {
         parameters: {
             query?: never;
@@ -1641,10 +1665,10 @@ export interface components {
         /** @enum {string} */
         SuggestionStatus: "open" | "executed" | "ignored";
         /**
-         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md
+         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria; protected_short_call sells a call of delta 0.16 with a call of delta 0.05 bought, on one that passes a third or fewer. thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md
          * @enum {string}
          */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "custom";
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -1839,6 +1863,104 @@ export interface components {
              */
             until?: string;
             ideas: components["schemas"]["BacktestIdea"][];
+        };
+        /**
+         * @description For information only. It is not investment advice
+         * @example {
+         *       "underlying": "PETR4",
+         *       "structure": "bull_put_spread",
+         *       "from": "2022-01-03",
+         *       "to": "2026-12-18",
+         *       "step": 5,
+         *       "sessions": 248,
+         *       "runs": [
+         *         {
+         *           "date": "2026-12-11",
+         *           "expiry": "2027-01-15",
+         *           "cost": -0.7,
+         *           "capital": 2.3,
+         *           "exit": {
+         *             "date": "2026-12-18",
+         *             "value": -0.3,
+         *             "profit": 0.4,
+         *             "profit_share": 0.17,
+         *             "reason": "take_profit"
+         *           }
+         *         }
+         *       ],
+         *       "tally": {
+         *         "runs": 1,
+         *         "wins": 1,
+         *         "open": 0,
+         *         "profit": 0.4,
+         *         "returns": 1,
+         *         "average_return": 0.17,
+         *         "worst_return": 0.17,
+         *         "best_return": 0.17,
+         *         "hold": {
+         *           "runs": 0,
+         *           "wins": 0
+         *         }
+         *       }
+         *     }
+         */
+        BacktestHistory: {
+            underlying: components["schemas"]["Ticker"];
+            structure: components["schemas"]["EngineStructure"];
+            /**
+             * Format: date
+             * @description The first session with options. Absent without any
+             */
+            from?: string;
+            /**
+             * Format: date
+             * @description The last session with options before today
+             */
+            to?: string;
+            /** @description Sessions between two entries */
+            step: number;
+            /** @description Sessions analysed */
+            sessions: number;
+            /** @description Newest first */
+            runs: components["schemas"]["HistoryRun"][];
+            tally: components["schemas"]["BacktestTally"];
+        };
+        HistoryRun: {
+            /**
+             * Format: date
+             * @description The session of the entry
+             */
+            date: string;
+            /** Format: date */
+            expiry: string;
+            legs?: components["schemas"]["Leg"][];
+            /** @description Net price per unit, positive when paid and negative when received */
+            cost: number;
+            /** @description What one unit ties up. Absent when the loss has no limit */
+            capital?: number;
+            exit: components["schemas"]["BacktestExit"];
+            hold?: components["schemas"]["BacktestSettlement"];
+        };
+        /** @description The runs that ended. Those still open when the stored sessions end are only counted in open */
+        BacktestTally: {
+            runs: number;
+            /** @description Runs that ended with a profit */
+            wins: number;
+            open: number;
+            /** @description Sum of the profits per unit */
+            profit: number;
+            /** @description Runs with a capital */
+            returns: number;
+            /** @description Mean profit over the capital */
+            average_return?: number;
+            worst_return?: number;
+            best_return?: number;
+            /** @description The same runs kept to their expiry */
+            hold: {
+                runs: number;
+                wins: number;
+                average_return?: number;
+            };
         };
         BacktestIdea: {
             structure: components["schemas"]["Structure"];
@@ -2035,7 +2157,7 @@ export interface components {
          * @description A structure the engine suggests, that is, any but one built by hand
          * @enum {string}
          */
-        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle";
+        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call";
         /** @description A suggestion of the engine for an asset after the latest session, which belongs to nobody. For information only */
         MarketIdea: {
             underlying: components["schemas"]["Ticker"];
@@ -2171,6 +2293,8 @@ export interface components {
             danger?: number;
             /** @description Call backspreads only, whose profit has no limit: what one unit earns at the expiry if the price reaches the target. A Boi whose target is in its valley is not suggested */
             profit_at_target?: number;
+            /** @description short_put and protected_short_call only: the price per unit at which the options sold are bought back, 35% of the credit, so 65% of it is earned */
+            buy_back?: number;
             /** @description THLs only: at the near expiry, sell the call of the next month at the same strike while the price stays within the band (target_lower to target_upper, two standard deviations of the month) */
             roll?: boolean;
         };
@@ -3609,6 +3733,36 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    backtestHistory: {
+        parameters: {
+            query: {
+                structure: components["schemas"]["EngineStructure"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs of the structure and their sum */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestHistory"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

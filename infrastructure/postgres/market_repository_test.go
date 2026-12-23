@@ -233,6 +233,36 @@ func TestSessionsSinceLeavesOutPartialDays(t *testing.T) {
 	})
 }
 
+// TestOptionSessions lists the sessions of an asset from its first option
+// on, for a backtest over its history.
+func TestOptionSessions(t *testing.T) {
+	resetMarket(t)
+	write, read := asSystem(t, pgtest.IngestRole), asSystem(t, pgtest.AppRole)
+	var r postgres.MarketRepository
+	early := calendar.Date(2021, 1, 4)
+	write(func(ctx context.Context) error {
+		// A session of the share alone, before its options were listed.
+		day := sampleDay(early, "ABC")
+		day.Options = nil
+		for _, d := range []market.Day{day, sampleDay(thursday, "ABC"), sampleDay(friday, "ABC")} {
+			if err := r.SaveDay(ctx, d); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	read(func(ctx context.Context) error {
+		got, err := r.OptionSessions(ctx, "ABCD3")
+		if len(got) != 2 || !got[0].Equal(thursday) || !got[1].Equal(friday) {
+			t.Errorf("OptionSessions() = %v", got)
+		}
+		if none, _ := r.OptionSessions(ctx, "XFUN11"); len(none) != 0 {
+			t.Errorf("a fund without options: %v", none)
+		}
+		return err
+	})
+}
+
 func TestOptionReferences(t *testing.T) {
 	resetMarket(t)
 	write, read := asSystem(t, pgtest.IngestRole), asSystem(t, pgtest.AppRole)

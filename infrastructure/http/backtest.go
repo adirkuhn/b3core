@@ -92,3 +92,87 @@ func viewTested(t appstrategy.Tested) backtestIdeaView {
 	}
 	return view
 }
+
+// historyLimit is how many backtests over the history a user may ask for a
+// minute: each runs the engine on up to 250 sessions.
+const historyLimit = 6
+
+type backtestRunView struct {
+	Date    string           `json:"date"`
+	Expiry  string           `json:"expiry"`
+	Legs    []legView        `json:"legs"`
+	Cost    float64          `json:"cost"`
+	Capital *float64         `json:"capital,omitempty"`
+	Exit    backtestExitView `json:"exit"`
+	Hold    *settlementView  `json:"hold,omitempty"`
+}
+
+type holdTallyView struct {
+	Runs          int      `json:"runs"`
+	Wins          int      `json:"wins"`
+	AverageReturn *float64 `json:"average_return,omitempty"`
+}
+
+type tallyView struct {
+	Runs          int           `json:"runs"`
+	Wins          int           `json:"wins"`
+	Open          int           `json:"open"`
+	Profit        float64       `json:"profit"`
+	Returns       int           `json:"returns"`
+	AverageReturn *float64      `json:"average_return,omitempty"`
+	WorstReturn   *float64      `json:"worst_return,omitempty"`
+	BestReturn    *float64      `json:"best_return,omitempty"`
+	Hold          holdTallyView `json:"hold"`
+}
+
+type backtestHistoryView struct {
+	Underlying string            `json:"underlying"`
+	Structure  string            `json:"structure"`
+	From       string            `json:"from,omitempty"`
+	To         string            `json:"to,omitempty"`
+	Step       int               `json:"step"`
+	Sessions   int               `json:"sessions"`
+	Runs       []backtestRunView `json:"runs"`
+	Tally      tallyView         `json:"tally"`
+}
+
+func (d API) backtestHistory(c *gin.Context) {
+	ticker, ok := pathTicker(c)
+	if !ok {
+		return
+	}
+	structure := strategy.Structure(c.Query("structure"))
+	if !structurePattern.MatchString(string(structure)) || structure == strategy.Custom {
+		invalidParameter(c, "structure")
+		return
+	}
+	if _, reset, ok := d.Limiter.Take("backtest history of "+userOf(c).UserID.String(), historyLimit); !ok {
+		refuseBusy(c, reset)
+		return
+	}
+	found, err := d.BacktestHistory.Execute(c.Request.Context(), appstrategy.HistoryInput{User: userOf(c), Ticker: ticker, Structure: structure})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewHistory(found))
+}
+
+func viewHistory(h appstrategy.History) backtestHistoryView {
+	t := h.Tally
+	view := backtestHistoryView{Underlying: h.Ticker, Structure: string(h.Structure), Step: h.Step, Sessions: h.Sessions, Runs: []backtestRunView{},
+		Tally: tallyView{Runs: t.Runs, Wins: t.Wins, Open: t.Open, Profit: t.Profit, Returns: t.Returns, AverageReturn: t.AverageReturn,
+			WorstReturn: t.WorstReturn, BestReturn: t.BestReturn, Hold: holdTallyView(t.Hold)}}
+	if h.From != nil {
+		view.From, view.To = formatDate(*h.From), formatDate(*h.To)
+	}
+	// Newest first.
+	for i := len(h.Entries) - 1; i >= 0; i-- {
+		for _, tested := range h.Entries[i].Ideas {
+			idea := viewTested(tested)
+			view.Runs = append(view.Runs, backtestRunView{Date: formatDate(h.Entries[i].Date), Expiry: idea.Expiry, Legs: idea.Legs,
+				Cost: idea.Cost, Capital: idea.Capital, Exit: idea.Exit, Hold: idea.Hold})
+		}
+	}
+	return view
+}

@@ -39,7 +39,9 @@ func (p *pastPrices) Bars(ctx context.Context, ticker string, to time.Time, limi
 }
 
 func (p *pastPrices) OptionCloses(ctx context.Context, expiry time.Time, tickers []string, from time.Time) ([]strategy.LegClose, error) {
+	p.mu.Lock()
 	p.expiry, p.tickers = expiry, tickers
+	p.mu.Unlock()
 	d := func(day int) time.Time { return calendar.Date(2026, 12, day) }
 	return []strategy.LegClose{
 		{Ticker: "ABCDA40", Date: d(16), Close: 1.5}, {Ticker: "ABCDA40", Date: d(17), Close: 1.8},

@@ -55,6 +55,7 @@ const (
 	CheapIVPercentile = "strategy.cheap_iv_percentile"
 	RichIVRank        = "strategy.rich_iv_rank"
 	RichIVPercentile  = "strategy.rich_iv_percentile"
+	ShortPremium      = "strategy.short_premium"
 
 	ScreenMinLiquidity     = "screener.min_liquidity"
 	ScreenSessions         = "screener.liquidity_sessions"
@@ -152,6 +153,7 @@ var definitions = func() []Definition {
 		{Key: RateMinYield, Group: GroupStrategy, Kind: KindShare, Description: "Least a suggested rate trade must earn to the expiry, as a share of the capital: 0.02 is 2%", Default: "0.02"},
 		{Key: RichIVPercentile, Group: GroupStrategy, Kind: KindShare, Description: "IV Percentile from which options count as rich, if the IV Rank agrees", Default: "0.5"},
 		{Key: RichIVRank, Group: GroupStrategy, Kind: KindShare, Description: "IV Rank from which options count as rich, if the IV Percentile agrees, and are suggested to sell", Default: "0.5"},
+		{Key: ShortPremium, Group: GroupStrategy, Kind: KindSwitch, Description: "Whether the engine sells puts on good companies and protected calls on weak ones, 45 days away: on or off", Default: "off"},
 	}
 	limits := map[string][2]float64{
 		APIRequestsPerMinute: {1, 6000}, Overbought: {50, 100}, Oversold: {0, 50}, TrendADX: {0, 100},

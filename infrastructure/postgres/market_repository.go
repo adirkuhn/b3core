@@ -361,6 +361,23 @@ func (MarketRepository) RateOn(ctx context.Context, date time.Time) (market.Rate
 	return market.Rate(rate), found.Error
 }
 
+// OptionSessions returns the sessions of an asset from the first day of its
+// options to the last, oldest first.
+func (MarketRepository) OptionSessions(ctx context.Context, ticker string) ([]time.Time, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var dates []time.Time
+	err = tx.Raw(`WITH listed AS (SELECT min(first_date) AS first, max(last_date) AS last FROM options WHERE underlying = ?)
+		SELECT b.date FROM daily_bars b, listed WHERE b.ticker = ? AND b.date BETWEEN listed.first AND listed.last ORDER BY b.date`,
+		ticker, ticker).Scan(&dates).Error
+	if err != nil {
+		return nil, fmt.Errorf("option sessions: %w", err)
+	}
+	return dates, nil
+}
+
 // SessionsSince implements market.Writer. A partial day counts as missing.
 func (MarketRepository) SessionsSince(ctx context.Context, from time.Time) ([]time.Time, error) {
 	tx, err := txctx.FromContext(ctx)

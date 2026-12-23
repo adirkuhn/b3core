@@ -94,6 +94,8 @@ type Situation struct {
 	// Options are all options of the asset that were traded in the session.
 	Options []market.OptionQuote
 	Rules   Rules
+	// Quality is the screener's rating of the company, nil when unknown.
+	Quality *Quality
 }
 
 // Reason tells why a structure that fits the situation was left out.
@@ -140,7 +142,8 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 		usual[i] = usual[i].withLater(s).withLong(s)
 	}
 	debit := newMenus(s, s.Rules.DebitMinSessions, s.Rules.DebitMinSessions, farthestDebit)
-	if len(usual) == 0 && len(debit) == 0 {
+	sold := newMenus(s, premiumNearest, premiumTypical, premiumFarthest)
+	if len(usual) == 0 && len(debit) == 0 && len(sold) == 0 {
 		return nil, []Rejection{{Reason: NoExpiry}}
 	}
 	sessions := 0
@@ -163,6 +166,9 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 		menus := usual
 		if longer(structure) {
 			menus = debit
+		}
+		if premium(structure) {
+			menus = sold
 		}
 		// Every expiry of the window is tried, the next month's too, and the
 		// best score per year wins; the expiry closest to the typical one wins
@@ -229,6 +235,9 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 		if _, limited := legs.MaxProfit(); !limited {
 			idea.Plan.ProfitAtTarget = new(legs.ProfitAt(*target))
 		}
+	}
+	if premium(structure) {
+		premiumPlan(idea.Plan, legs, m.expiry)
 	}
 	if lineStructures(structure) {
 		// A THL is rolled each month while the price stays in the band.
@@ -348,7 +357,8 @@ func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup, wall
 			add(BearCallSpread)
 		}
 	}
-	return append(append(first, out...), lineStructuresFor(s, bracket, walls)...)
+	out = append(append(first, out...), lineStructuresFor(s, bracket, walls)...)
+	return append(out, premiumStructures(s, bracket)...)
 }
 
 // lineStructuresFor are the THLs, which want a fair or rich volatility: the
@@ -575,6 +585,10 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 		return m.fence()
 	case PutBackspread:
 		return m.putBackspread()
+	case ShortPut:
+		return m.shortPut()
+	case ProtectedShortCall:
+		return m.protectedShortCall()
 	case THL:
 		return m.atTheMoney()
 	case THLMesh:
@@ -651,7 +665,7 @@ func (m menu) debit(kind pricing.Kind, share float64) (Position, bool) {
 				continue
 			}
 			p := Position{leg(Buy, b), leg(Sell, o)}
-			if cost := p.Cost(); cost <= 0 || cost > share*width(p) {
+			if cost := p.Cost(); cost <= 0 || cost > share*width(p) || !m.coherent(b, o, cost) {
 				continue
 			}
 			if score := m.score(p); best == nil || better(score, bestScore, p, best, m.spot) {
@@ -660,6 +674,23 @@ func (m menu) debit(kind pricing.Kind, share float64) (Position, bool) {
 		}
 	}
 	return best, best != nil
+}
+
+// A vertical's price may differ from that of the model, with both options at
+// their mean volatility, by verticalTolerance of it and a cent: a skew moves
+// it that much, but more is the close of another hour.
+const verticalTolerance = 0.25
+
+// coherent tells whether the net price of a vertical, received for a credit
+// spread and paid for a debit one, is near that of the model. The enumeration
+// looks for the best price, so it would otherwise take stale closes.
+func (m menu) coherent(near, far market.OptionQuote, price float64) bool {
+	volatility := (near.Valuation.Volatility + far.Valuation.Volatility) / 2
+	value := func(o market.OptionQuote) float64 {
+		return pricing.Option{Kind: o.Kind, Spot: m.spot, Strike: o.Strike, Years: m.years(), Rate: m.riskFree}.Price(volatility)
+	}
+	model := value(near) - value(far)
+	return math.Abs(price-model) <= verticalTolerance*model+0.01
 }
 
 // minDebitDelta keeps out options so far from the money that they hardly move.
@@ -709,7 +740,7 @@ func (m menu) credit(kind pricing.Kind, lowest, highest float64) (Position, bool
 				continue
 			}
 			p := Position{leg(Sell, s), leg(Buy, b)}
-			if !plausible(p) {
+			if !plausible(p) || !m.coherent(s, b, -p.Cost()) {
 				continue
 			}
 			if score := m.score(p); best == nil || better(score, bestScore, p, best, m.spot) {

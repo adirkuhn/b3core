@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
+	import HistoryBacktest from '#lib/backtest/HistoryBacktest.svelte';
 	import Info from '#lib/components/Info.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
@@ -8,6 +9,7 @@
 	import { formatDay, formatPrice, formatShare, scopeName, structureName } from './format.ts';
 	import Distances from './Distances.svelte';
 	import Payoff from './Payoff.svelte';
+	import { isEngineStructure } from './ideas.ts';
 	import { fitUnits, lot } from './sizing.ts';
 
 	type Props = {
@@ -241,6 +243,10 @@
 			<dl>
 				<dt>{t('idea.exit_by')} <Info label={t('idea.exit_by')}>{t('idea.exit_by.help')}</Info></dt>
 				<dd>{formatDay(plan.exit_by)}</dd>
+				{#if plan.buy_back !== undefined}
+					<dt>{t('idea.buy_back')} <Info label={t('idea.buy_back')}>{t('idea.buy_back.help')}</Info></dt>
+					<dd>{formatPrice(plan.buy_back)}</dd>
+				{/if}
 				{#if plan.max_cost !== undefined}
 					<dt>{t('idea.max_cost')} <Info label={t('idea.max_cost')}>{t('idea.max_cost.help')}</Info></dt>
 					<dd>{formatPrice(plan.max_cost)}</dd>
@@ -407,6 +413,11 @@
 			<p class="hint">{t('idea.ignored')}</p>
 		{/if}
 	</div>
+	{#if isEngineStructure(suggestion.structure)}
+		<div class="row">
+			<HistoryBacktest ticker={suggestion.underlying} structure={suggestion.structure} />
+		</div>
+	{/if}
 	<Notice error={action.error} />
 </article>
 

@@ -633,6 +633,64 @@
 				}
 			}
 		},
+		"/api/v1/assets/{ticker}/backtest/history": {
+			"get": {
+				"tags": [
+					"strategy"
+				],
+				"operationId": "backtestHistory",
+				"summary": "How a structure would have done on an asset over all its stored options. Saves nothing",
+				"description": "The engine runs with today's rules on a session of each week (every five sessions), from the newest back to the\nfirst session with options; a longer history takes fewer sessions, at most 250, spread over all of it. On each\nsession the ideas of the structure are followed as in the backtest of a past session. Weeks overlap, so the runs\nare not independent. Results are per unit, without fees, slippage or taxes. For information only: it is not\ninvestment advice. A user may ask for six a minute.\n",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/Ticker"
+					},
+					{
+						"name": "structure",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/EngineStructure"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The runs of the structure and their sum",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BacktestHistory"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/screener": {
 			"get": {
 				"tags": [
@@ -3819,9 +3877,11 @@
 					"thl_mesh",
 					"thl_straddle",
 					"thl_strangle",
+					"short_put",
+					"protected_short_call",
 					"custom"
 				],
-				"description": "custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md"
+				"description": "custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria; protected_short_call sells a call of delta 0.16 with a call of delta 0.05 bought, on one that passes a third or fewer. thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md"
 			},
 			"Leg": {
 				"type": "object",
@@ -3991,6 +4051,11 @@
 					"profit_at_target": {
 						"type": "number",
 						"description": "Call backspreads only, whose profit has no limit: what one unit earns at the expiry if the price reaches the target. A Boi whose target is in its valley is not suggested"
+					},
+					"buy_back": {
+						"type": "number",
+						"minimum": 0,
+						"description": "short_put and protected_short_call only: the price per unit at which the options sold are bought back, 35% of the credit, so 65% of it is earned"
 					},
 					"roll": {
 						"type": "boolean",
@@ -4667,6 +4732,251 @@
 					}
 				}
 			},
+			"EngineStructure": {
+				"type": "string",
+				"description": "A structure the engine suggests, that is, any but one built by hand",
+				"enum": [
+					"bull_call_spread",
+					"bull_put_spread",
+					"bear_put_spread",
+					"bear_call_spread",
+					"iron_condor",
+					"covered_call",
+					"collar",
+					"long_straddle",
+					"rate_trade",
+					"call_backspread",
+					"sigo",
+					"broken_wing_put",
+					"equity_butterfly",
+					"covered_strangle",
+					"covered_straddle",
+					"slide",
+					"monster_slide",
+					"leveraged_fence",
+					"hexabox",
+					"booster_vertical",
+					"booster_reverse",
+					"diagonal_booster",
+					"horizontal_call_booster",
+					"horizontal_put_booster",
+					"reverse_diagonal_booster",
+					"time_slide",
+					"slide_leao",
+					"put_backspread",
+					"fence",
+					"thl",
+					"thl_mesh",
+					"thl_straddle",
+					"thl_strangle",
+					"short_put",
+					"protected_short_call"
+				]
+			},
+			"BacktestHistory": {
+				"type": "object",
+				"description": "For information only. It is not investment advice",
+				"additionalProperties": false,
+				"required": [
+					"underlying",
+					"structure",
+					"step",
+					"sessions",
+					"runs",
+					"tally"
+				],
+				"properties": {
+					"underlying": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"structure": {
+						"$ref": "#/components/schemas/EngineStructure"
+					},
+					"from": {
+						"type": "string",
+						"format": "date",
+						"description": "The first session with options. Absent without any"
+					},
+					"to": {
+						"type": "string",
+						"format": "date",
+						"description": "The last session with options before today"
+					},
+					"step": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Sessions between two entries"
+					},
+					"sessions": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Sessions analysed"
+					},
+					"runs": {
+						"type": "array",
+						"maxItems": 500,
+						"items": {
+							"$ref": "#/components/schemas/HistoryRun"
+						},
+						"description": "Newest first"
+					},
+					"tally": {
+						"$ref": "#/components/schemas/BacktestTally"
+					}
+				},
+				"examples": [
+					{
+						"underlying": "PETR4",
+						"structure": "bull_put_spread",
+						"from": "2022-01-03",
+						"to": "2026-12-18",
+						"step": 5,
+						"sessions": 248,
+						"runs": [
+							{
+								"date": "2026-12-11",
+								"expiry": "2027-01-15",
+								"cost": -0.7,
+								"capital": 2.3,
+								"exit": {
+									"date": "2026-12-18",
+									"value": -0.3,
+									"profit": 0.4,
+									"profit_share": 0.17,
+									"reason": "take_profit"
+								}
+							}
+						],
+						"tally": {
+							"runs": 1,
+							"wins": 1,
+							"open": 0,
+							"profit": 0.4,
+							"returns": 1,
+							"average_return": 0.17,
+							"worst_return": 0.17,
+							"best_return": 0.17,
+							"hold": {
+								"runs": 0,
+								"wins": 0
+							}
+						}
+					}
+				]
+			},
+			"HistoryRun": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"date",
+					"expiry",
+					"cost",
+					"exit"
+				],
+				"properties": {
+					"date": {
+						"type": "string",
+						"format": "date",
+						"description": "The session of the entry"
+					},
+					"expiry": {
+						"type": "string",
+						"format": "date"
+					},
+					"legs": {
+						"type": "array",
+						"maxItems": 8,
+						"items": {
+							"$ref": "#/components/schemas/Leg"
+						}
+					},
+					"cost": {
+						"type": "number",
+						"description": "Net price per unit, positive when paid and negative when received"
+					},
+					"capital": {
+						"type": "number",
+						"minimum": 0,
+						"description": "What one unit ties up. Absent when the loss has no limit"
+					},
+					"exit": {
+						"$ref": "#/components/schemas/BacktestExit"
+					},
+					"hold": {
+						"$ref": "#/components/schemas/BacktestSettlement"
+					}
+				}
+			},
+			"BacktestTally": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "The runs that ended. Those still open when the stored sessions end are only counted in open",
+				"required": [
+					"runs",
+					"wins",
+					"open",
+					"profit",
+					"returns",
+					"hold"
+				],
+				"properties": {
+					"runs": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"wins": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Runs that ended with a profit"
+					},
+					"open": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"profit": {
+						"type": "number",
+						"description": "Sum of the profits per unit"
+					},
+					"returns": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Runs with a capital",
+						"of which the returns are": null
+					},
+					"average_return": {
+						"type": "number",
+						"description": "Mean profit over the capital"
+					},
+					"worst_return": {
+						"type": "number"
+					},
+					"best_return": {
+						"type": "number"
+					},
+					"hold": {
+						"type": "object",
+						"additionalProperties": false,
+						"description": "The same runs kept to their expiry",
+						"required": [
+							"runs",
+							"wins"
+						],
+						"properties": {
+							"runs": {
+								"type": "integer",
+								"minimum": 0
+							},
+							"wins": {
+								"type": "integer",
+								"minimum": 0
+							},
+							"average_return": {
+								"type": "number"
+							}
+						}
+					}
+				}
+			},
 			"Criterion": {
 				"type": "string",
 				"enum": [
@@ -5292,45 +5602,6 @@
 						"in reais": null
 					}
 				}
-			},
-			"EngineStructure": {
-				"type": "string",
-				"description": "A structure the engine suggests, that is, any but one built by hand",
-				"enum": [
-					"bull_call_spread",
-					"bull_put_spread",
-					"bear_put_spread",
-					"bear_call_spread",
-					"iron_condor",
-					"covered_call",
-					"collar",
-					"long_straddle",
-					"rate_trade",
-					"call_backspread",
-					"sigo",
-					"broken_wing_put",
-					"equity_butterfly",
-					"covered_strangle",
-					"covered_straddle",
-					"slide",
-					"monster_slide",
-					"leveraged_fence",
-					"hexabox",
-					"booster_vertical",
-					"booster_reverse",
-					"diagonal_booster",
-					"horizontal_call_booster",
-					"horizontal_put_booster",
-					"reverse_diagonal_booster",
-					"time_slide",
-					"slide_leao",
-					"put_backspread",
-					"fence",
-					"thl",
-					"thl_mesh",
-					"thl_straddle",
-					"thl_strangle"
-				]
 			},
 			"MarketIdeaPage": {
 				"type": "object",

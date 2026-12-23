@@ -89,7 +89,7 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market}, ReadGamma: fakeGamma{&f.market},
 		SuggestStrategies: fakeSuggest{&f.desk}, MarketIdeas: fakeIdeas{&f.desk}, EvaluateStrategy: fakeEvaluate{&f.desk}, StrategyHistory: fakeHistory{&f.desk}, SaveStrategy: fakeSave{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
 		OpenTrade: fakeOpenTrade{&f.desk}, CloseTrade: fakeCloseTrade{&f.desk}, Trades: fakeTrades{&f.desk},
-		AdjustTrade: fakeAdjust{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk},
+		AdjustTrade: fakeAdjust{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk}, BacktestHistory: fakeBacktestHistory{&f.desk},
 		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}, Screener: fakeScreener{f}})
 	if err != nil {
 		t.Fatal(err)

@@ -108,7 +108,8 @@ func exitOn(idea Idea, p SymbolPoint) (BacktestExit, bool) {
 		return "", false
 	}
 	switch {
-	case idea.Plan.TakeProfit != nil && p.Value >= *idea.Plan.TakeProfit:
+	case idea.Plan.TakeProfit != nil && p.Value >= *idea.Plan.TakeProfit,
+		idea.Plan.BuyBack != nil && -p.Value <= *idea.Plan.BuyBack:
 		return ExitTakeProfit, true
 	case !p.Date.Before(idea.Plan.ExitBy):
 		return ExitBy, true
@@ -127,4 +128,71 @@ func capitalOf(p Position) *float64 {
 		return nil
 	}
 	return &capital
+}
+
+// Tally sums the runs of many sessions. Runs still open when the stored
+// sessions end are only counted in Open.
+type Tally struct {
+	Runs, Wins, Open int
+	// Profit is the sum of the profits per unit.
+	Profit float64
+	// Returns counts the runs with a capital, whose profit over it gives the
+	// returns: one whose loss has no limit has none.
+	Returns                                int
+	AverageReturn, WorstReturn, BestReturn *float64
+	// Hold is the same for the runs kept to their expiry.
+	Hold HoldTally
+}
+
+// HoldTally sums the runs kept to their expiry.
+type HoldTally struct {
+	Runs, Wins    int
+	AverageReturn *float64
+}
+
+// TallyOf sums runs.
+func TallyOf(runs []Run) Tally {
+	var t Tally
+	var sum, holdSum float64
+	holdReturns := 0
+	for _, r := range runs {
+		if r.Hold != nil {
+			t.Hold.Runs++
+			if r.Hold.Profit > 0 {
+				t.Hold.Wins++
+			}
+			if r.Capital != nil {
+				holdSum += r.Hold.Profit / *r.Capital
+				holdReturns++
+			}
+		}
+		if r.Exit.Reason == ExitOpen {
+			t.Open++
+			continue
+		}
+		t.Runs++
+		t.Profit += r.Exit.Profit
+		if r.Exit.Profit > 0 {
+			t.Wins++
+		}
+		if r.Capital == nil {
+			continue
+		}
+		ret := r.Exit.Profit / *r.Capital
+		sum += ret
+		t.Returns++
+		if t.WorstReturn == nil || ret < *t.WorstReturn {
+			t.WorstReturn = new(ret)
+		}
+		if t.BestReturn == nil || ret > *t.BestReturn {
+			t.BestReturn = new(ret)
+		}
+	}
+	if t.Returns > 0 {
+		t.AverageReturn = new(sum / float64(t.Returns))
+	}
+	if holdReturns > 0 {
+		t.Hold.AverageReturn = new(holdSum / float64(holdReturns))
+	}
+	return t
 }

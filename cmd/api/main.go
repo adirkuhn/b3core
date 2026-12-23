@@ -78,6 +78,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		return current, err
 	}
 	analyse := market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values)
+	screener := fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, values)
 	trades := journal.Store{Transactor: transactor, Suggestions: postgres.SuggestionRepository{}, Trades: postgres.TradeRepository{},
 		Recorder: recorder, Clock: now}
 	folio := portfolio.Deps{Transactor: transactor, Store: postgres.PortfolioRepository{}, Recorder: recorder, Clock: now}
@@ -102,10 +103,11 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		ReadGamma:    market.NewReadGamma(transactor, postgres.MarketRepository{}, postgres.MarketRepository{}),
 
 		MarketIdeas:       strategy.NewBrowseIdeas(transactor, postgres.ScenarioRepository{}),
-		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, values, recorder, now),
+		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, values, recorder, now, screener),
 		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, now),
 		StrategyHistory:   strategy.NewSymbolHistory(transactor, analyse, postgres.MarketRepository{}, now),
-		Backtest:          strategy.NewBacktest(transactor, analyse, postgres.MarketRepository{}, values, now),
+		Backtest:          strategy.NewBacktest(transactor, analyse, postgres.MarketRepository{}, values, now, screener),
+		BacktestHistory:   strategy.NewBacktestHistory(transactor, analyse, postgres.MarketRepository{}, values, now, screener),
 		SaveStrategy:      strategy.NewSave(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, recorder, now),
 		IgnoreSuggestion:  strategy.NewIgnore(transactor, postgres.SuggestionRepository{}, recorder, now),
 		Suggestions:       strategy.NewBrowse(transactor, postgres.SuggestionRepository{}),
@@ -116,7 +118,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		ReopenLeg:         journal.NewReopenLeg(trades),
 		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}, postgres.MarketRepository{}),
 
-		Screener: fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, values),
+		Screener: screener,
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
 		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),

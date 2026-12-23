@@ -357,6 +357,24 @@ const en = {
 	'backtest.reason.exit_by': 'Last session of the plan',
 	'backtest.reason.expiry': 'Expiry',
 	'backtest.reason.open': 'Still open',
+	'history_backtest.run': 'Backtest over the history',
+	'history_backtest.at_expiry': 'At the expiry',
+	'history_backtest.structure': 'Structure over the history',
+	'history_backtest.title': '{structure} on {ticker}, over the history',
+	'history_backtest.close': 'Close',
+	'history_backtest.running': 'Running the engine on each week of the history…',
+	'history_backtest.span': '{sessions} sessions analysed from {from} to {to}, one every {step} sessions.',
+	'history_backtest.wins': 'Ended with a profit',
+	'history_backtest.average': 'Average of the capital',
+	'history_backtest.worst': 'Worst',
+	'history_backtest.best': 'Best',
+	'history_backtest.held': 'Held to the expiry',
+	'history_backtest.open': '{n} still open when the stored sessions end, left out of the sums.',
+	'history_backtest.runs': 'Each entry',
+	'history_backtest.entry': 'Entry',
+	'history_backtest.none': 'The engine had no idea of this structure on this asset in the history.',
+	'history_backtest.caveat':
+		"With today's rules and today's rating of the company. The weeks overlap, so the entries are not independent. Per unit, on the closes, without fees, slippage or taxes. Past results do not guarantee future ones. Not investment advice.",
 	'backtest.caveat':
 		'Results are per unit, at the closes of each session, without fees, slippage or taxes. Past results do not promise future ones. This is not investment advice.',
 	'backtest.none': 'The engine had no ideas for this session.',
@@ -535,6 +553,8 @@ const en = {
 	'structure.thl_mesh': 'Mesh of line calendars',
 	'structure.thl_straddle': 'Financed line calendar at the money',
 	'structure.thl_strangle': 'Financed line calendar out of the money',
+	'structure.short_put': 'Short put on a good company',
+	'structure.protected_short_call': 'Protected short call on a weak company',
 	'structure.call_backspread': 'Boi (call backspread)',
 	'structure.diagonal_booster': 'Diagonal booster',
 	'structure.diagonal_booster.help':
@@ -638,6 +658,10 @@ const en = {
 		'Sells the put and the call of the month at the money to pay for part of the long call at the same strike. The put sold can be exercised on a fall.',
 	'structure.thl_strangle.help':
 		'Sells a put below and a call above the price, and buys the long call at the strike of the call sold. The put sold can be exercised on a fall.',
+	'structure.short_put.help':
+		"Sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria or more. It is bought back at 35% of the credit or 21 days before the expiry. Assigned, it buys the share below today's price: the capital is the strike less the credit.",
+	'structure.protected_short_call.help':
+		'Sells a call of delta 0.16 about 45 days away on a company that passes a third of the criteria or fewer, and buys a call of delta 0.05 above it to limit the loss. It is bought back at 35% of the credit or 21 days before the expiry.',
 	'structure.call_backspread.help':
 		'Sell one call near the money and buy two above. Gains without limit on a strong rise, keeps the credit on a fall, and loses most in the valley at the strike bought.',
 	'structure.custom.help': 'A strategy you built yourself.',
@@ -691,6 +715,9 @@ const en = {
 	'idea.protection': 'Protection',
 	'idea.protection.help': 'How far the share can fall until the expiry before the trade loses.',
 	'idea.danger': 'Valley',
+	'idea.buy_back': 'Buy back at',
+	'idea.buy_back.help':
+		'The price per unit at which the options sold are bought back: 65% of the credit earned.',
 	'idea.roll':
 		"At each expiry, sell the next month's call at the same strike while the price stays between {low} and {high}.",
 	'idea.danger.help':
@@ -1121,6 +1148,24 @@ const pt: Record<keyof typeof en, string> = {
 	'backtest.reason.exit_by': 'Último pregão do plano',
 	'backtest.reason.expiry': 'Vencimento',
 	'backtest.reason.open': 'Ainda aberta',
+	'history_backtest.run': 'Backtest no histórico',
+	'history_backtest.at_expiry': 'No vencimento',
+	'history_backtest.structure': 'Estrutura no histórico',
+	'history_backtest.title': '{structure} em {ticker}, no histórico',
+	'history_backtest.close': 'Fechar',
+	'history_backtest.running': 'Rodando o motor em cada semana do histórico…',
+	'history_backtest.span': '{sessions} pregões analisados de {from} a {to}, um a cada {step} pregões.',
+	'history_backtest.wins': 'Terminaram com lucro',
+	'history_backtest.average': 'Média do capital',
+	'history_backtest.worst': 'Pior',
+	'history_backtest.best': 'Melhor',
+	'history_backtest.held': 'Segurando até o vencimento',
+	'history_backtest.open': '{n} ainda abertas no fim dos pregões guardados, fora das somas.',
+	'history_backtest.runs': 'Cada entrada',
+	'history_backtest.entry': 'Entrada',
+	'history_backtest.none': 'O motor não teve ideias desta estrutura neste ativo no histórico.',
+	'history_backtest.caveat':
+		'Com as regras de hoje e a nota de hoje da empresa. As semanas se sobrepõem, então as entradas não são independentes. Por unidade, nos fechamentos, sem custos, slippage ou impostos. Resultados passados não garantem os futuros. Não é recomendação de investimento.',
 	'backtest.caveat':
 		'Resultados por unidade, nos fechamentos de cada pregão, sem custos, slippage ou impostos. Resultados passados não garantem os futuros. Não é recomendação de investimento.',
 	'backtest.none': 'O motor não teve ideias para este pregão.',
@@ -1296,6 +1341,8 @@ const pt: Record<keyof typeof en, string> = {
 	'structure.thl_mesh': 'Malha de THL',
 	'structure.thl_straddle': 'THL financiada no dinheiro',
 	'structure.thl_strangle': 'THL financiada fora do dinheiro',
+	'structure.short_put': 'Venda de put em empresa boa',
+	'structure.protected_short_call': 'Venda de call protegida em empresa fraca',
 	'structure.call_backspread': 'Boi (call backspread)',
 	'structure.diagonal_booster': 'Booster diagonal',
 	'structure.diagonal_booster.help':
@@ -1400,6 +1447,10 @@ const pt: Record<keyof typeof en, string> = {
 		'Vende a put e a call do mês no dinheiro para pagar parte da call longa, no mesmo strike. A put vendida pode ser exercida numa queda.',
 	'structure.thl_strangle.help':
 		'Vende uma put abaixo e uma call acima do preço, e compra a call longa no strike da call vendida. A put vendida pode ser exercida numa queda.',
+	'structure.short_put.help':
+		'Vende uma put de delta 0,16 a uns 45 dias numa empresa que passa em dois terços dos critérios do screener ou mais. Recompra quando custar 35% do crédito ou 21 dias antes do vencimento. Exercida, compra a ação abaixo do preço de hoje: o capital é o strike menos o crédito.',
+	'structure.protected_short_call.help':
+		'Vende uma call de delta 0,16 a uns 45 dias numa empresa que passa em um terço dos critérios ou menos, e compra uma call de delta 0,05 acima para limitar a perda. Recompra quando custar 35% do crédito ou 21 dias antes do vencimento.',
 	'structure.call_backspread.help':
 		'Vende uma call perto do dinheiro e compra duas acima. Ganha sem limite numa alta forte, fica com o crédito na queda e perde mais no vale, no strike comprado.',
 	'structure.custom.help': 'Uma estratégia montada por você.',
@@ -1453,6 +1504,9 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.protection': 'Proteção',
 	'idea.protection.help': 'Quanto a ação pode cair até o vencimento antes de a operação dar prejuízo.',
 	'idea.danger': 'Vale',
+	'idea.buy_back': 'Recomprar a',
+	'idea.buy_back.help':
+		'O preço por unidade em que as opções vendidas são recompradas: 65% do crédito ganho.',
 	'idea.roll':
 		'A cada vencimento, venda a call do mês seguinte no mesmo strike enquanto o preço ficar entre {low} e {high}.',
 	'idea.danger.help':

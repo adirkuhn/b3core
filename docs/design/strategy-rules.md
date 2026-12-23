@@ -156,6 +156,7 @@ have no historical rate and belong to nobody: opening the asset creates the user
 - **Score.** A candidate scores its expected profit at expiry over its maximum loss, under the log-normal distribution of the share at its own (historical) volatility. Options priced above that volatility score as sold, below it as bought. Differences under 1% of the maximum loss count as ties, which the strike nearest the money wins.
 - **Strikes.** Credit spreads try every option sold with a delta from 0.15 to 0.45 (0.10 to 0.30 for each side of an iron condor) against every option further out with a delta of at least 0.05. Debit spreads try every pair within the debit cap. The best score wins. The other structures keep their delta targets.
 - **Expiries.** Every expiry of the window is tried, up to six, which reaches the next month's. Expiries compare by score per year; another one replaces the expiry closest to the typical one only when it scores at least 5% of the maximum loss a year better.
+- **Stale closes.** The search for the best price would take closes of different hours: a put whose last trade came before a fall, sold against one that traded after it, looks like a large edge (on PETR4, a credit of 90% of the width). A vertical is kept only when its net price is within 25% and a cent of the model's, with both options at their mean volatility.
 - **Setups.** A setup adds a spread in its direction at every volatility: bought while options are cheap, sold while they are rich, both at a fair volatility. In a range at its support a bull put spread is added, at its resistance a bear call spread, while options are fair or rich; buying a spread there still needs a setup.
 - **More structures.** A put backspread (one put sold near the money, two bought below) while options are cheap in a downtrend, only when its target is past the valley, like the Boi. A fence (the share, a put bought near the money, a put sold below it and a call sold above) in a downtrend at a fair or rich volatility. An iron condor at a fair volatility in a range.
 
@@ -166,6 +167,26 @@ have no historical rate and belong to nobody: opening the asset creates the user
 - **Financed**: at the money (`thl_straddle`) also sells the put of the month at the strike; out of the money (`thl_strangle`) sells a put and a call with a delta of 0.30, the long call at the call's strike. The puts sold pay for part of the long call. In an uptrend, or in a range at its support, at a fair or rich volatility.
 - **Plan**: `roll` is set. At each near expiry the call of the next month is sold at the same strike while the price stays within two standard deviations of the month (`target_lower` to `target_upper`, log-normal). The stops are the break-evens at the near expiry.
 - Every leg needs five trades in the session, as elsewhere. On B3 that leaves the long expiry to the most traded shares, so most assets get no THL; they are rejected with `no_expiry`.
+
+## Puts and calls sold by the quality of the company
+
+- **`short_put`**: a put of delta 0.16, 21 to 42 sessions away (31 at best, about 45 days), on a company that passes two thirds or more of the screener's criteria that apply (at least four), outside a downtrend or bearish reversal.
+- **`protected_short_call`**: a call of delta 0.16 sold and one of delta 0.05 bought, on a company that passes a third or fewer, outside an uptrend or bullish reversal. A naked call has no limit to its loss, which the engine never suggests.
+- Both at a fair or rich volatility. The plan buys the options back at 35% of the credit (`buy_back`, 65% earned) or leaves on the last session at least 21 days before the expiry.
+- The capital of a put is the cash to buy the share at the strike less the credit. The margin of B3 is lower and depends on the broker, so it is not shown.
+- **Off by default** (`strategy.short_premium`). On the local history (198 assets, December 2025 to December 2026, entered once a week, every company rated good), the put won 66% of 1,924 entries but lost 1.26% of the capital on average (median +0.49%, 5th percentile −12%); held to the expiry it lost 2.16%. The protected call won 81% of 984 and earned 1.94% (held, −2.23%). The rating of the company, which should make the difference, is not in the local data: run the backtest over the history in production before turning it on.
+- The rating is today's, also in a backtest of past sessions.
+
+## Backtest over the history
+
+`GET /api/v1/assets/{ticker}/backtest/history?structure=` runs the engine, with today's rules, on a session of each week of the stored options of the asset, and follows the ideas of the structure as the backtest of a past session does. Nothing is stored and no event is recorded.
+
+- Every fifth session from the newest back to the first with options; a longer history takes a larger step, so that at most 250 sessions are analysed, spread over all of it. The last session has none after it and is left out.
+- Four sessions are analysed at once. A user may ask for six a minute.
+- The structures turned off by a setting still run: the backtest is how to decide.
+- The tally leaves out the runs still open, and counts the wins, the returns of the capital and holding to the expiry.
+- Weeks overlap, so the runs are not independent.
+- Every idea, of the asset page and of the market, has the button. The asset page also takes any structure.
 
 ## Contract and storage
 
@@ -191,4 +212,4 @@ have no historical rate and belong to nobody: opening the asset creates the user
 - Holding to the expiry is shown apart. Results are per unit and as a share of the capital: the price paid or, when more, what can be lost.
 - Prices are not adjusted, so the sessions stop before a split or similar event, and `until` names its day.
 - Not modelled: fees, slippage, taxes, and intraday touches of the levels.
-- A backtest over a range of dates would need a job and is not built.
+- A backtest over the history is above.

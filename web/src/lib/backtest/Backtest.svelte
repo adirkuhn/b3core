@@ -6,12 +6,16 @@
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { today } from '#lib/journal/legs.ts';
 	import { structureName } from '#lib/market/format.ts';
+	import { engineStructures } from '#lib/market/ideas.ts';
+	import HistoryBacktest from './HistoryBacktest.svelte';
 	import { plotHistory } from '#lib/market/history.ts';
 
 	let { ticker }: { ticker: string } = $props();
 	const action = new Action();
 	let date = $state('');
 	let result = $state<Schemas['Backtest']>();
+	let structure = $state<Schemas['EngineStructure']>('bull_put_spread');
+	const choices = engineStructures.toSorted((a, b) => structureName(a).localeCompare(structureName(b)));
 
 	const reasons = {
 		stop: 'backtest.reason.stop',
@@ -59,6 +63,17 @@
 		</div>
 		<button type="submit" disabled={action.busy}>{t('backtest.run')}</button>
 	</form>
+	<div class="row">
+		<div class="field">
+			<label for="bt-structure">{t('history_backtest.structure')}</label>
+			<select id="bt-structure" bind:value={structure}>
+				{#each choices as s (s)}
+					<option value={s}>{structureName(s)}</option>
+				{/each}
+			</select>
+		</div>
+		<HistoryBacktest {ticker} {structure} />
+	</div>
 	<Notice error={action.error} />
 
 	{#if result}

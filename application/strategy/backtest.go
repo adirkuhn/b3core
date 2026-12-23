@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/application"
+	appmarket "github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/identity"
@@ -59,12 +60,13 @@ type Backtest struct {
 	market     BacktestData
 	settings   settings.Repository
 	clock      application.Clock
+	ratings    Ratings
 }
 
-// NewBacktest wires the use case.
+// NewBacktest wires the use case. Ratings may be nil.
 func NewBacktest(transactor application.Transactor, analyser Analyser, market BacktestData, settings settings.Repository,
-	clock application.Clock) *Backtest {
-	return &Backtest{transactor, analyser, market, settings, clock}
+	clock application.Clock, ratings Ratings) *Backtest {
+	return &Backtest{transactor, analyser, market, settings, clock, ratings}
 }
 
 // Execute returns strategy.ErrNoLaterSessions for a date without sessions after it.
@@ -82,8 +84,18 @@ func (uc *Backtest) Execute(ctx context.Context, input BacktestInput) (Backteste
 	if err != nil {
 		return Backtested{}, err
 	}
+	quality, err := qualityOf(ctx, uc.ratings, input.User, analysis.Ticker)
+	if err != nil {
+		return Backtested{}, err
+	}
+	return uc.testOn(ctx, input.User, analysis, rules, quality, func(strategy.Structure) bool { return true })
+}
+
+// testOn follows the ideas of an analysis whose structure is kept.
+func (uc *Backtest) testOn(ctx context.Context, user identity.Identity, analysis appmarket.Analysis, rules strategy.Rules,
+	quality *strategy.Quality, keep func(strategy.Structure) bool) (Backtested, error) {
 	result := Backtested{Ticker: analysis.Ticker, Date: analysis.Date, Spot: analysis.Close}
-	err = uc.transactor.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) error {
+	err := uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
 		bars, err := uc.market.Bars(ctx, analysis.Ticker, calendar.SessionsAfter(analysis.Date, backtestSessions), backtestSessions+1)
 		if err != nil {
 			return fmt.Errorf("backtest: bars: %w", err)
@@ -93,11 +105,14 @@ func (uc *Backtest) Execute(ctx context.Context, input BacktestInput) (Backteste
 			return strategy.ErrNoLaterSessions
 		}
 		result.Until = until
-		ideas, err := ideasFor(ctx, uc.market, analysis, rules)
+		ideas, err := ideasFor(ctx, uc.market, analysis, rules, quality)
 		if err != nil {
 			return err
 		}
 		for _, idea := range ideas {
+			if !keep(idea.Structure) {
+				continue
+			}
 			closes, err := uc.closesOf(ctx, idea, analysis.Date)
 			if err != nil {
 				return err

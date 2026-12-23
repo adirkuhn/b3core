@@ -103,7 +103,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	update := appstrategy.NewUpdateScenarios(ingest, prices, scenarios, plain, recorder, clock)
+	update := appstrategy.NewUpdateScenarios(ingest, prices, scenarios, plain, recorder, clock, nil)
 	n, err := update.Execute(t.Context(), appmarket.ImportInput{Date: today, Origin: system})
 	if err != nil || n < 61 {
 		t.Fatalf("created and settled %d, %v", n, err)
@@ -143,7 +143,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 
 	ana, rui := seedUser(t), seedUser(t)
 	analyse := appmarket.NewAnalyseAsset(app, prices, plain)
-	suggest := appstrategy.NewSuggest(app, analyse, prices, suggestions, plain, recorder, clock)
+	suggest := appstrategy.NewSuggest(app, analyse, prices, suggestions, plain, recorder, clock, nil)
 	origin := events.Origin{ActorURI: identity.URI(ana.identity().UserID), CorrelationID: uuid.New()}
 	found, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin})
 	if err != nil || len(found) == 0 {
@@ -399,7 +399,7 @@ func TestSplitMakesScenarioUnknown(t *testing.T) {
 	owner := pgtest.ConnectAsAdmin(t)
 	exec(t, owner, "UPDATE daily_bars SET open = open / 2, high = high / 2, low = low / 2, close = close / 2, distribution = 1 WHERE date >= $1", dates[70])
 	update := appstrategy.NewUpdateScenarios(postgres.NewTransactor(openAs(t, pgtest.IngestRole)), postgres.MarketRepository{}, postgres.ScenarioRepository{},
-		postgres.NewSettingsRepository(nil), eventrecord.Recorder{}, fixedClock{dates[84]})
+		postgres.NewSettingsRepository(nil), eventrecord.Recorder{}, fixedClock{dates[84]}, nil)
 	if _, err := update.Execute(t.Context(), appmarket.ImportInput{Date: dates[84], Origin: events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}}); err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestBacktestFollowsTheIdeasOfAPastSession(t *testing.T) {
 	plain := postgres.NewSettingsRepository(nil)
 	var prices postgres.MarketRepository
 	clock := fixedClock{dates[len(dates)-1].Add(20 * time.Hour)}
-	backtest := appstrategy.NewBacktest(app, appmarket.NewAnalyseAsset(app, prices, plain), prices, plain, clock)
+	backtest := appstrategy.NewBacktest(app, appmarket.NewAnalyseAsset(app, prices, plain), prices, plain, clock, nil)
 	user := seedUser(t).identity()
 
 	got, err := backtest.Execute(t.Context(), appstrategy.BacktestInput{User: user, Ticker: "ABCD4", Date: dates[70]})

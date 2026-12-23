@@ -40,6 +40,7 @@ type fakeDesk struct {
 	closeLeg   appjournal.CloseLegInput
 	reopen     appjournal.ReopenLegInput
 	backtest   appstrategy.BacktestInput
+	history    appstrategy.HistoryInput
 	filter     strategy.Filter
 	ideas      strategy.IdeaFilter
 	tradeState *bool
@@ -212,6 +213,16 @@ func (f fakeBacktest) Execute(_ context.Context, in appstrategy.BacktestInput) (
 		Ideas: []appstrategy.Tested{{Idea: idea, Run: run}, {Idea: idea, Run: held}}}, f.err
 }
 
+type fakeBacktestHistory struct{ *fakeDesk }
+
+func (f fakeBacktestHistory) Execute(_ context.Context, in appstrategy.HistoryInput) (appstrategy.History, error) {
+	f.history = in
+	b, _ := fakeBacktest{f.fakeDesk}.Execute(context.Background(), appstrategy.BacktestInput{Ticker: in.Ticker})
+	runs := []strategy.Run{b.Ideas[0].Run, b.Ideas[1].Run}
+	return appstrategy.History{Ticker: in.Ticker, Structure: in.Structure, From: &friday, To: &january, Step: 5, Sessions: 2,
+		Entries: []appstrategy.Entry{{Date: friday, Ideas: b.Ideas}}, Tally: strategy.TallyOf(runs)}, f.err
+}
+
 type fakeAdjust struct{ *fakeDesk }
 
 func (f fakeAdjust) Execute(_ context.Context, in appjournal.AdjustTradeInput) (journal.Trade, error) {
@@ -328,6 +339,10 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"GET", "/assets/ABCD4/backtest?date=2026-12-18", "", strategy.ErrNoLaterSessions, 400, "NO_LATER_SESSIONS"},
 		{"GET", "/assets/ABCD4/backtest?date=2026-12-18", "", market.ErrAssetNotFound, 404, "NOT_FOUND"},
 		{"GET", "/assets/ABCD4/backtest", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/assets/ABCD4/backtest/history?structure=bull_put_spread", "", nil, 200, ""},
+		{"GET", "/assets/ABCD4/backtest/history?structure=bull_put_spread", "", market.ErrAssetNotFound, 404, "NOT_FOUND"},
+		{"GET", "/assets/ABCD4/backtest/history?structure=custom", "", nil, 400, "INVALID_PARAMETER"},
+		{"GET", "/assets/ABCD4/backtest/history", "", nil, 400, "INVALID_PARAMETER"},
 		{"GET", "/assets/ABCD4/backtest?date=x", "", nil, 400, "INVALID_PARAMETER"},
 		{"POST", "/suggestions/" + entityID + "/trade", legEntry, nil, 201, ""},
 		{"POST", "/suggestions/" + entityID + "/trade", legEntry, journal.ErrInvalidLegs, 400, "INVALID_LEGS"},
@@ -437,6 +452,11 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 		!f.desk.backtest.Date.Equal(calendar.Date(2026, 12, 17)) || !strings.Contains(body, `"reason":"target"`) ||
 		!strings.Contains(body, `"profit_share":`) || !strings.Contains(body, `"until":"2027-01-15"`) || strings.Count(body, `"hold":`) != 1 {
 		t.Errorf("backtest %+v: %s", f.desk.backtest, body)
+	}
+	if body := do("GET", "/assets/ABCD4/backtest/history?structure=bull_put_spread", ""); f.desk.history.User != user ||
+		f.desk.history.Ticker != "ABCD4" || f.desk.history.Structure != strategy.BullPutSpread || strings.Count(body, `"date":"2026-12-18","expiry"`) != 2 ||
+		!strings.Contains(body, `"tally":{"runs":2,"wins":2,"open":0,"profit":1.2,"returns":1`) || !strings.Contains(body, `"from":"2026-12-18"`) {
+		t.Errorf("history %+v: %s", f.desk.history, body)
 	}
 	body := do("GET", "/suggestions?limit=1&status=open&cursor="+entityID, "")
 	if f.desk.user != user || f.desk.filter.Limit != 2 || f.desk.filter.Status != strategy.Open || f.desk.filter.Before.UUID.String() != entityID ||

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,20 +38,30 @@ func (a analyser) Execute(ctx context.Context, ticker string, _ time.Time) (appm
 
 type inTenant struct{}
 
-type transactor struct{ tenants []uuid.UUID }
+type transactor struct {
+	mu      sync.Mutex
+	tenants []uuid.UUID
+}
 
 func (t *transactor) WithTenant(ctx context.Context, tenantID uuid.UUID, fn func(ctx context.Context) error) error {
+	t.mu.Lock()
 	t.tenants = append(t.tenants, tenantID)
+	t.mu.Unlock()
 	return fn(context.WithValue(ctx, inTenant{}, true))
 }
 
-type marketData struct{ asked []string }
+type marketData struct {
+	mu    sync.Mutex
+	asked []string
+}
 
 func (m *marketData) OptionsOn(ctx context.Context, ticker string, date time.Time) ([]market.OptionQuote, error) {
 	if ctx.Value(inTenant{}) == nil {
 		return nil, errors.New("options are read in a tenant transaction")
 	}
+	m.mu.Lock()
 	m.asked = append(m.asked, ticker+" "+date.Format(time.DateOnly))
+	m.mu.Unlock()
 	expiry := calendar.Date(2027, 1, 15)
 	return []market.OptionQuote{
 		{Ticker: "ABCDA40", Underlying: ticker, Expiry: expiry, Kind: pricing.Call, Strike: 40, Close: 2},
@@ -117,7 +128,7 @@ func TestOutdatedPricesBuildNothing(t *testing.T) {
 		Execute(t.Context(), appstrategy.EvaluateInput{User: user, Ticker: "ABCD4", Orders: orders})
 	_, saved := appstrategy.NewSave(&transactor{}, old, &marketData{}, nil, nil, clock{}).
 		Execute(t.Context(), appstrategy.SaveInput{User: user, Ticker: "ABCD4", Orders: orders})
-	_, suggested := appstrategy.NewSuggest(&transactor{}, old, &marketData{}, nil, nil, nil, clock{}).
+	_, suggested := appstrategy.NewSuggest(&transactor{}, old, &marketData{}, nil, nil, nil, clock{}, nil).
 		Execute(t.Context(), appstrategy.SuggestInput{User: user, Ticker: "ABCD4"})
 	for name, err := range map[string]error{"evaluate": evaluated, "save": saved, "suggest": suggested} {
 		if !errors.Is(err, market.ErrOutdatedPrices) {

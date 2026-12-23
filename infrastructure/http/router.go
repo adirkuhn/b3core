@@ -121,6 +121,10 @@ type (
 	Backtest interface {
 		Execute(ctx context.Context, input appstrategy.BacktestInput) (appstrategy.Backtested, error)
 	}
+	// BacktestHistory reruns the engine over the history of an asset.
+	BacktestHistory interface {
+		Execute(ctx context.Context, input appstrategy.HistoryInput) (appstrategy.History, error)
+	}
 	// AdjustTrade corrects the entry of an open trade.
 	AdjustTrade interface {
 		Execute(ctx context.Context, input appjournal.AdjustTradeInput) (journal.Trade, error)
@@ -257,6 +261,7 @@ type API struct {
 	CloseTrade        CloseTrade
 	AdjustTrade       AdjustTrade
 	Backtest          Backtest
+	BacktestHistory   BacktestHistory
 	CloseLeg          CloseLeg
 	ReopenLeg         ReopenLeg
 	Trades            Trades
@@ -328,6 +333,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.POST("/assets/:ticker/strategies/evaluate", d.evaluateStrategy)
 	prices.POST("/assets/:ticker/strategies/history", d.strategyHistory)
 	prices.GET("/assets/:ticker/backtest", d.backtest)
+	prices.GET("/assets/:ticker/backtest/history", d.backtestHistory)
 	prices.GET("/assets/:ticker/fundamentals", d.getFundamentals)
 	prices.GET("/screener", d.screenShares)
 	prices.POST("/assets/:ticker/strategies", d.saveStrategy)

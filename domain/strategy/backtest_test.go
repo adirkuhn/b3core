@@ -105,3 +105,47 @@ func TestSimulateTakesOnlyTargetsBeyondTheEntry(t *testing.T) {
 		t.Errorf("exit = %+v", run.Exit)
 	}
 }
+
+func TestTallyOfRuns(t *testing.T) {
+	run := func(profit float64, capital float64, reason strategy.BacktestExit, hold *float64) strategy.Run {
+		r := strategy.Run{Exit: strategy.Leaving{Settlement: strategy.Settlement{Profit: profit}, Reason: reason}}
+		if capital > 0 {
+			r.Capital = &capital
+		}
+		if hold != nil {
+			r.Hold = &strategy.Settlement{Profit: *hold}
+		}
+		return r
+	}
+	got := strategy.TallyOf([]strategy.Run{
+		run(1, 4, strategy.ExitTakeProfit, new(2.0)),
+		run(-2, 4, strategy.ExitStop, new(-4.0)),
+		run(0.5, 2, strategy.ExitBy, nil),
+		run(3, 0, strategy.ExitTarget, nil), // no limit to its loss: no return
+		run(9, 4, strategy.ExitOpen, nil),   // still open: left out
+	})
+	if got.Runs != 4 || got.Wins != 3 || got.Open != 1 || !near(got.Profit, 2.5) {
+		t.Errorf("tally = %+v", got)
+	}
+	// Returns are of the capital: 0.25, -0.5 and 0.25.
+	if got.Returns != 3 || !near(*got.AverageReturn, 0) || !near(*got.WorstReturn, -0.5) || !near(*got.BestReturn, 0.25) {
+		t.Errorf("returns = %+v", got)
+	}
+	if got.Hold.Runs != 2 || got.Hold.Wins != 1 || !near(*got.Hold.AverageReturn, -0.25) {
+		t.Errorf("hold = %+v", got.Hold)
+	}
+	if empty := strategy.TallyOf(nil); empty.AverageReturn != nil || empty.Hold.AverageReturn != nil {
+		t.Errorf("empty = %+v", empty)
+	}
+}
+
+func TestSimulateBuysBackASoldPut(t *testing.T) {
+	entry := calendar.Date(2027, 2, 1)
+	idea := strategy.Idea{Structure: strategy.ShortPut, Expiry: calendar.Date(2027, 3, 19),
+		Legs:   strategy.Position{{Side: strategy.Sell, Instrument: strategy.Put, Ticker: "ABCDO36", Strike: 36, Price: 1, Quantity: 1}},
+		Levels: strategy.Levels{Entry: 40}, Plan: &strategy.Plan{ExitBy: calendar.Date(2027, 2, 26), BuyBack: new(0.35)}}
+	run := strategy.Simulate(idea, entry, points([2]float64{-1, 40}, [2]float64{-0.6, 41}, [2]float64{-0.3, 42}))
+	if run.Exit.Reason != strategy.ExitTakeProfit || run.Exit.Date.Day() != 3 || !near(run.Exit.Profit, 0.7) {
+		t.Errorf("exit = %+v", run.Exit)
+	}
+}

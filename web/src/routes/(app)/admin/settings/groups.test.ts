@@ -64,7 +64,8 @@ it('has a name and a help for every known setting and group, in both languages',
 		'strategy.max_debit_share',
 		'strategy.rate_min_yield',
 		'strategy.rich_iv_percentile',
-		'strategy.rich_iv_rank'
+		'strategy.rich_iv_rank',
+		'strategy.short_premium'
 	];
 	const groups = ['history', 'schedule', 'quotes', 'chart', 'strategy', 'api', 'site', 'other'];
 	for (const lang of [messages.en, messages.pt] as Record<string, string>[]) {
