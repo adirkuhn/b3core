@@ -69,10 +69,30 @@ it('opens with the money for the chosen units', async () => {
 	expect(amount('Largest loss')).toBe('R$460.00');
 });
 
+it('records the legs as the idea priced them, with what was changed', async () => {
+	const sent = answerWith(201, trade);
+	render(SuggestionCard, { suggestion });
+	await fireEvent.click(screen.getByRole('button', { name: 'I executed this' }));
+	await fireEvent.input(screen.getByLabelText('Day'), { target: { value: '2026-12-18' } });
+	await fireEvent.input(screen.getByLabelText('Price of ABCDM380'), { target: { value: '1.1' } });
+	await fireEvent.input(screen.getByLabelText('Quantity of ABCDM350'), { target: { value: '200' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Record trade' }));
+	expect(await screen.findByText(/Executed/)).toBeTruthy();
+	expect(sent[0]?.body).toEqual({
+		quantity: 100,
+		day: '2026-12-18',
+		legs: [
+			{ ticker: 'ABCDM380', side: 'sell', quantity: 100, price: 1.1 },
+			{ ticker: 'ABCDM350', side: 'buy', quantity: 200, price: 0.3 }
+		]
+	});
+});
+
 it('records an executed credit with a negative price', async () => {
 	const sent = answerWith(201, trade);
 	render(SuggestionCard, { suggestion });
 	await fireEvent.click(screen.getByRole('button', { name: 'I executed this' }));
+	await fireEvent.click(screen.getByLabelText('Net price only'));
 	await fireEvent.input(screen.getByLabelText('Day'), { target: { value: '2026-12-18' } });
 	await fireEvent.click(screen.getByRole('button', { name: 'Record trade' }));
 	expect(await screen.findByText(/Executed/)).toBeTruthy();
@@ -117,4 +137,109 @@ it('shows a loss once, without a double negative', () => {
 	const closed = { exit_price: -0.9, closed_on: '2026-12-21', exit_reason: 'stop', profit: -20 } as const;
 	render(Trade, { trade: { ...trade, ...closed } });
 	expect(screen.getByText(/lost/).textContent).not.toContain('-');
+});
+
+const byLeg: Schemas['Trade'] = {
+	...trade,
+	notes: '',
+	legs: [
+		{
+			position: 1,
+			side: 'sell',
+			instrument: 'put',
+			ticker: 'ABCDM380',
+			strike: 38,
+			expiry: '2026-01-16',
+			quantity: 100,
+			entry_price: 1,
+			dust: false,
+			last_price: 0.6,
+			last_day: '2026-01-16'
+		},
+		{
+			position: 2,
+			side: 'buy',
+			instrument: 'put',
+			ticker: 'ABCDM350',
+			strike: 35,
+			expiry: '2026-01-16',
+			quantity: 100,
+			entry_price: 0.3,
+			exit_price: 0.1,
+			exit_day: '2026-01-10',
+			dust: false
+		}
+	],
+	realised_profit: -20,
+	open_profit: 40
+};
+
+it('shows each leg with its last close and the results apart', () => {
+	render(Trade, { trade: byLeg });
+	expect(screen.getByText(/40.00 open/)).toBeTruthy();
+	expect(screen.getByText(/20.00 realised/)).toBeTruthy();
+	expect(screen.getByText(/delayed/i)).toBeTruthy();
+	expect(screen.queryByRole('button', { name: 'Close trade' })).toBeNull();
+});
+
+it('closes a leg at a price', async () => {
+	const sent = answerWith(200, byLeg);
+	render(Trade, { trade: byLeg });
+	await fireEvent.click(screen.getByRole('button', { name: 'Close ABCDM380' }));
+	await fireEvent.input(screen.getByLabelText('Exit price'), { target: { value: '0.05' } });
+	await fireEvent.input(screen.getByLabelText('Day'), { target: { value: '2026-12-21' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Record the exit' }));
+	await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
+	expect(sent[0]).toEqual({
+		method: 'POST',
+		path: '/api/v1/trades/t1/legs/1/exit',
+		body: { price: 0.05, day: '2026-12-21', reason: 'target' }
+	});
+});
+
+it('records dust from the expiry on, and undoes an exit', async () => {
+	const sent = answerWith(200, byLeg);
+	render(Trade, { trade: byLeg });
+	await fireEvent.click(screen.getByRole('button', { name: 'ABCDM380 expired worthless' }));
+	await waitFor(() => expect(invalidateAll).toHaveBeenCalledTimes(1));
+	await fireEvent.click(screen.getByRole('button', { name: 'Undo the exit of ABCDM350' }));
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[0]).toEqual({ method: 'POST', path: '/api/v1/trades/t1/legs/1/exit', body: { dust: true } });
+	expect(sent[1]).toEqual({ method: 'DELETE', path: '/api/v1/trades/t1/legs/2/exit', body: undefined });
+	render(Trade, {
+		trade: { ...byLeg, id: 't2', legs: byLeg.legs?.map((l) => ({ ...l, expiry: '2999-01-15' })) }
+	});
+	expect(screen.getAllByRole('button', { name: /expired worthless/ })).toHaveLength(1);
+});
+
+it('corrects the entry of each leg', async () => {
+	const sent = answerWith(200, byLeg);
+	render(Trade, { trade: byLeg });
+	await fireEvent.click(screen.getByRole('button', { name: 'Edit entry' }));
+	await fireEvent.input(screen.getByLabelText('Entry price of ABCDM380'), { target: { value: '1.05' } });
+	await fireEvent.input(screen.getByLabelText('Quantity of ABCDM350'), { target: { value: '300' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+	await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
+	expect(sent[0]).toEqual({
+		method: 'PUT',
+		path: '/api/v1/trades/t1',
+		body: {
+			quantity: 100,
+			day: '2026-12-18',
+			legs: [
+				{ quantity: 100, price: 1.05 },
+				{ quantity: 300, price: 0.3 }
+			]
+		}
+	});
+});
+
+it('corrects the net price of a trade without legs', async () => {
+	const sent = answerWith(200, trade);
+	render(Trade, { trade });
+	await fireEvent.click(screen.getByRole('button', { name: 'Edit entry' }));
+	await fireEvent.input(screen.getByLabelText('Net price per unit'), { target: { value: '0.8' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+	await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
+	expect(sent[0]?.body).toEqual({ quantity: 100, price: -0.8, day: '2026-12-18', notes: '<b>x</b>' });
 });

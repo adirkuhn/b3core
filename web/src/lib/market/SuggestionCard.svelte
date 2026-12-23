@@ -31,6 +31,9 @@
 	let typedPrice = $state<number>();
 	let day = $state(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }));
 	let notes = $state('');
+	/** Each leg at its traded quantity and price, filled from the idea. */
+	let legs = $state<{ ticker: string; side: 'buy' | 'sell'; quantity: number; price: number }[]>([]);
+	let netOnly = $state(false);
 	const received = $derived(suggestion.cost < 0);
 	const price = $derived(typedPrice ?? Number(Math.abs(suggestion.cost).toFixed(2)));
 	const path = $derived({ id: suggestion.id });
@@ -76,10 +79,22 @@
 			decided = 'ignored';
 		});
 
+	function startExecuting() {
+		legs = sized.map((l) => ({
+			ticker: l.ticker,
+			side: l.side,
+			quantity: l.quantity,
+			price: Number(l.price.toFixed(4))
+		}));
+		executing = true;
+	}
+
 	function execute(event: SubmitEvent) {
 		event.preventDefault();
 		return action.run(async () => {
-			const body = { quantity, price: received ? -price : price, day, ...(notes && { notes }) };
+			const body = netOnly
+				? { quantity, price: received ? -price : price, day, ...(notes && { notes }) }
+				: { quantity, day, ...(notes && { notes }), legs: legs.map((l) => ({ ...l })) };
 			await call(api.POST('/api/v1/suggestions/{id}/trade', { params: { path }, body }));
 			decided = 'executed';
 			executing = false;
@@ -293,20 +308,69 @@
 		{#if status === 'open'}
 			{#if executing}
 				<form class="stack" onsubmit={execute}>
+					<label class="check">
+						<input type="checkbox" bind:checked={netOnly} />
+						{t('idea.net_only')}
+					</label>
+					{#if !netOnly}
+						<table class="legs">
+							<caption>{t('idea.legs_traded')}</caption>
+							<thead>
+								<tr>
+									<th scope="col">{t('idea.leg')}</th>
+									<th scope="col">{t('idea.leg_quantity')}</th>
+									<th scope="col">{t('idea.leg_price')}</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each legs as leg, i (i)}
+									<tr>
+										<th scope="row">{t(`idea.side_${leg.side}`)} {leg.ticker}</th>
+										<td>
+											<input
+												type="number"
+												min="1"
+												max="100000000"
+												step="1"
+												required
+												aria-label={t('idea.quantity_of', { ticker: leg.ticker })}
+												bind:value={leg.quantity}
+											/>
+										</td>
+										<td>
+											<input
+												type="number"
+												min="0"
+												max="1000000"
+												step="0.0001"
+												required
+												aria-label={t('idea.price_of', { ticker: leg.ticker })}
+												bind:value={leg.price}
+											/>
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					{/if}
 					<div class="row">
-						<div class="field">
-							<label for="p-{suggestion.id}">{t(received ? 'idea.price_received' : 'idea.price_paid')}</label>
-							<input
-								id="p-{suggestion.id}"
-								type="number"
-								min="0"
-								max="1000000"
-								step="0.01"
-								required
-								value={price}
-								oninput={(e) => (typedPrice = e.currentTarget.valueAsNumber)}
-							/>
-						</div>
+						{#if netOnly}
+							<div class="field">
+								<label for="p-{suggestion.id}">
+									{t(received ? 'idea.price_received' : 'idea.price_paid')}
+								</label>
+								<input
+									id="p-{suggestion.id}"
+									type="number"
+									min="0"
+									max="1000000"
+									step="0.01"
+									required
+									value={price}
+									oninput={(e) => (typedPrice = e.currentTarget.valueAsNumber)}
+								/>
+							</div>
+						{/if}
 						<div class="field">
 							<label for="d-{suggestion.id}">{t('idea.day')}</label>
 							<input id="d-{suggestion.id}" type="date" min={suggestion.date} required bind:value={day} />
@@ -323,7 +387,7 @@
 				</form>
 			{:else}
 				<div class="row">
-					<button type="button" class="main" onclick={() => (executing = true)}>
+					<button type="button" class="main" onclick={startExecuting}>
 						{t('idea.executed_it')}
 					</button>
 					<button type="button" onclick={ignore} disabled={action.busy}>{t('idea.ignore')}</button>
@@ -339,6 +403,30 @@
 </article>
 
 <style>
+	.legs {
+		width: 100%;
+		border-collapse: collapse;
+	}
+	.legs caption {
+		text-align: left;
+		color: var(--muted);
+		padding-bottom: 0.25rem;
+	}
+	.legs th,
+	.legs td {
+		padding: 0.25rem 0.5rem 0.25rem 0;
+		text-align: left;
+		font-weight: normal;
+	}
+	.legs input {
+		width: 100%;
+		min-width: 6rem;
+	}
+	.check {
+		display: flex;
+		gap: 0.5rem;
+		align-items: center;
+	}
 	article {
 		display: flex;
 		flex-direction: column;

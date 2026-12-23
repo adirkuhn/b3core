@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/strategy"
@@ -61,6 +62,62 @@ func (TradeRepository) Add(ctx context.Context, tenantID uuid.UUID, t journal.Tr
 	if err != nil {
 		return fmt.Errorf("add trade: %w", err)
 	}
+	for _, l := range t.Legs {
+		err := tx.Exec(`INSERT INTO trade_legs (tenant_id, trade_id, position, side, instrument, ticker, strike, expiry, quantity, entry_price)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			tenantID, t.ID, l.Position, l.Side, l.Instrument, l.Ticker, l.Strike, l.Expiry, l.Quantity, l.Entry).Error
+		if err != nil {
+			return fmt.Errorf("add trade leg: %w", err)
+		}
+	}
+	return nil
+}
+
+type tradeLegRow struct {
+	TradeID    uuid.UUID
+	Position   int
+	Side       string
+	Instrument string
+	Ticker     string
+	Strike     float64
+	Expiry     time.Time
+	Quantity   int64
+	EntryPrice int64
+	ExitPrice  *int64
+	ExitDay    *time.Time
+	Dust       bool
+}
+
+func (r tradeLegRow) toDomain() journal.Leg {
+	l := journal.Leg{Position: r.Position, Side: strategy.Side(r.Side), Instrument: strategy.Instrument(r.Instrument), Ticker: r.Ticker,
+		Strike: r.Strike, Expiry: r.Expiry, Quantity: r.Quantity, Entry: journal.Price(r.EntryPrice)}
+	if r.ExitDay != nil {
+		l.Exit = &journal.LegExit{Price: journal.Price(*r.ExitPrice), Day: *r.ExitDay, Dust: r.Dust}
+	}
+	return l
+}
+
+// withLegs reads the legs of the trades in one query.
+func withLegs(tx *gorm.DB, trades []journal.Trade) error {
+	if len(trades) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(trades))
+	for i, t := range trades {
+		ids[i] = t.ID
+	}
+	var rows []tradeLegRow
+	if err := tx.Raw(`SELECT trade_id, position, side, instrument, ticker, strike, expiry, quantity, entry_price, exit_price, exit_day, dust
+		FROM trade_legs WHERE trade_id IN ? ORDER BY trade_id, position`, ids).Scan(&rows).Error; err != nil {
+		return fmt.Errorf("trade legs: %w", err)
+	}
+	byTrade := map[uuid.UUID][]journal.Leg{}
+	for _, r := range rows {
+		byTrade[r.TradeID] = append(byTrade[r.TradeID], r.toDomain())
+	}
+	for i := range trades {
+		trades[i].Legs = byTrade[trades[i].ID]
+	}
 	return nil
 }
 
@@ -85,21 +142,70 @@ func (TradeRepository) List(ctx context.Context, userID uuid.UUID, f journal.Fil
 	for i, r := range rows {
 		trades[i] = r.toDomain()
 	}
-	return trades, nil
+	return trades, withLegs(tx, trades)
 }
 
 // Find implements journal.Trades.
 func (TradeRepository) Find(ctx context.Context, userID, id uuid.UUID) (journal.Trade, error) {
+	return findTrade(ctx, userID, id, "")
+}
+
+// FindForUpdate implements journal.Trades.
+func (TradeRepository) FindForUpdate(ctx context.Context, userID, id uuid.UUID) (journal.Trade, error) {
+	return findTrade(ctx, userID, id, " FOR UPDATE OF t")
+}
+
+func findTrade(ctx context.Context, userID, id uuid.UUID, lock string) (journal.Trade, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
 		return journal.Trade{}, err
 	}
 	var row tradeRow
-	found := tx.Raw(selectTrades+"AND t.id = ?", userID, id).Scan(&row)
-	if found.Error == nil && found.RowsAffected == 0 {
+	found := tx.Raw(selectTrades+"AND t.id = ?"+lock, userID, id).Scan(&row)
+	if found.Error != nil {
+		return journal.Trade{}, found.Error
+	}
+	if found.RowsAffected == 0 {
 		return journal.Trade{}, journal.ErrNotFound
 	}
-	return row.toDomain(), found.Error
+	trades := []journal.Trade{row.toDomain()}
+	return trades[0], withLegs(tx, trades)
+}
+
+// Save implements journal.Trades.
+func (TradeRepository) Save(ctx context.Context, t journal.Trade) error {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	var price *float64
+	var day *time.Time
+	var reason *journal.Reason
+	if t.Exit != nil {
+		price, day, reason = &t.Exit.Price, &t.Exit.Day, &t.Exit.Reason
+	}
+	saved := tx.Exec(`UPDATE trades SET quantity = ?, entry_price = ?, opened_on = ?, notes = ?, exit_price = ?, closed_on = ?, exit_reason = ?
+		WHERE user_id = ? AND id = ?`, t.Quantity, t.EntryPrice, t.OpenedOn, t.Notes, price, day, reason, t.UserID, t.ID)
+	if saved.Error != nil {
+		return fmt.Errorf("save trade: %w", saved.Error)
+	}
+	if saved.RowsAffected == 0 {
+		return journal.ErrNotFound
+	}
+	for _, l := range t.Legs {
+		var exitPrice *journal.Price
+		var exitDay *time.Time
+		dust := false
+		if l.Exit != nil {
+			exitPrice, exitDay, dust = &l.Exit.Price, &l.Exit.Day, l.Exit.Dust
+		}
+		err := tx.Exec(`UPDATE trade_legs SET quantity = ?, entry_price = ?, exit_price = ?, exit_day = ?, dust = ?
+			WHERE trade_id = ? AND position = ?`, l.Quantity, l.Entry, exitPrice, exitDay, dust, t.ID, l.Position).Error
+		if err != nil {
+			return fmt.Errorf("save trade leg: %w", err)
+		}
+	}
+	return nil
 }
 
 // SaveExit implements journal.Trades.

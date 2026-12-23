@@ -106,33 +106,83 @@ func payloadOf(t journal.Trade) events.TradePayload {
 	return events.TradePayload{TradeID: t.ID, SuggestionID: t.SuggestionID}
 }
 
+// Marks reads the last closes of what the open legs hold.
+type Marks interface {
+	// LastCloses leaves out the contracts without a close.
+	LastCloses(ctx context.Context, contracts []journal.Contract) (map[journal.Contract]journal.Mark, error)
+}
+
+// Marked is a trade with the last closes of its open legs.
+type Marked struct {
+	journal.Trade
+	Marks map[journal.Contract]journal.Mark
+}
+
 // Browse reads the journal of a user.
 type Browse struct {
 	transactor application.Transactor
 	trades     journal.Trades
+	marks      Marks
 }
 
 // NewBrowse wires the use case.
-func NewBrowse(transactor application.Transactor, trades journal.Trades) *Browse {
-	return &Browse{transactor, trades}
+func NewBrowse(transactor application.Transactor, trades journal.Trades, marks Marks) *Browse {
+	return &Browse{transactor, trades, marks}
 }
 
 // List returns a page of trades.
-func (uc *Browse) List(ctx context.Context, user identity.Identity, filter journal.Filter) (found []journal.Trade, err error) {
-	err = uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
-		found, err = uc.trades.List(ctx, user.UserID, filter)
+func (uc *Browse) List(ctx context.Context, user identity.Identity, filter journal.Filter) (found []Marked, err error) {
+	err = uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
+		trades, err := uc.trades.List(ctx, user.UserID, filter)
+		if err != nil {
+			return err
+		}
+		found, err = uc.mark(ctx, trades)
 		return err
 	})
 	return found, err
 }
 
 // Find returns one trade or ErrNotFound.
-func (uc *Browse) Find(ctx context.Context, user identity.Identity, id uuid.UUID) (found journal.Trade, err error) {
-	err = uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
-		found, err = uc.trades.Find(ctx, user.UserID, id)
+func (uc *Browse) Find(ctx context.Context, user identity.Identity, id uuid.UUID) (found Marked, err error) {
+	err = uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
+		trade, err := uc.trades.Find(ctx, user.UserID, id)
+		if err != nil {
+			return err
+		}
+		marked, err := uc.mark(ctx, []journal.Trade{trade})
+		if err == nil {
+			found = marked[0]
+		}
 		return err
 	})
 	return found, err
+}
+
+// mark reads the closes of all the open legs at once.
+func (uc *Browse) mark(ctx context.Context, trades []journal.Trade) ([]Marked, error) {
+	var contracts []journal.Contract
+	for _, t := range trades {
+		contracts = append(contracts, t.Contracts()...)
+	}
+	marks := map[journal.Contract]journal.Mark{}
+	if len(contracts) > 0 {
+		var err error
+		if marks, err = uc.marks.LastCloses(ctx, contracts); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]Marked, len(trades))
+	for i, t := range trades {
+		mine := map[journal.Contract]journal.Mark{}
+		for _, c := range t.Contracts() {
+			if m, ok := marks[c]; ok {
+				mine[c] = m
+			}
+		}
+		out[i] = Marked{Trade: t, Marks: mine}
+	}
+	return out, nil
 }
 
 // Summary sums up the decisions and closed trades.

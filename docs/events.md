@@ -114,9 +114,21 @@ A platform admin asked to run a job.
 | `job` | string | The name of the job |
 | `reference_date` | string | The day that the job is about, as YYYY-MM-DD |
 
+## `journal.trade.adjusted`
+
+A user corrected the quantities, prices, day or notes of an open trade.
+
+- Subject: `b3lab.events.journal.trade.adjusted`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `trade_id` | uuid | The trade |
+| `suggestion_id` | uuid | The suggestion that was executed |
+
 ## `journal.trade.closed`
 
-A user closed a trade.
+A user closed a trade, or the last open leg of a trade.
 
 - Subject: `b3lab.events.journal.trade.closed`
 - Schema version: 1
@@ -125,6 +137,32 @@ A user closed a trade.
 |---|---|---|
 | `trade_id` | uuid | The trade |
 | `suggestion_id` | uuid | The suggestion that was executed |
+
+## `journal.trade.leg_closed`
+
+A user closed a leg of a trade, at a price or as expired worthless.
+
+- Subject: `b3lab.events.journal.trade.leg_closed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `trade_id` | uuid | The trade |
+| `suggestion_id` | uuid | The suggestion that was executed |
+| `position` | integer | The leg, counted from one in the order of the suggestion |
+
+## `journal.trade.leg_reopened`
+
+A user undid the exit of a leg, which reopens its trade.
+
+- Subject: `b3lab.events.journal.trade.leg_reopened`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `trade_id` | uuid | The trade |
+| `suggestion_id` | uuid | The suggestion that was executed |
+| `position` | integer | The leg, counted from one in the order of the suggestion |
 
 ## `journal.trade.opened`
 

@@ -21,6 +21,13 @@ type TradePayload struct {
 	SuggestionID uuid.UUID `json:"suggestion_id" doc:"The suggestion that was executed"`
 }
 
+// TradeLegPayload identifies a leg of a trade.
+type TradeLegPayload struct {
+	TradeID      uuid.UUID `json:"trade_id" doc:"The trade"`
+	SuggestionID uuid.UUID `json:"suggestion_id" doc:"The suggestion that was executed"`
+	Position     int       `json:"position" doc:"The leg, counted from one in the order of the suggestion"`
+}
+
 // ScenariosPayload summarises an update.
 type ScenariosPayload struct {
 	Created int `json:"created" doc:"Number of new scenarios"`
@@ -46,7 +53,19 @@ var (
 	})
 	tradeClosed = define(Definition{
 		Type: "journal.trade.closed", SchemaVersion: 1,
-		Description: "A user closed a trade.", Payload: TradePayload{},
+		Description: "A user closed a trade, or the last open leg of a trade.", Payload: TradePayload{},
+	})
+	tradeAdjusted = define(Definition{
+		Type: "journal.trade.adjusted", SchemaVersion: 1,
+		Description: "A user corrected the quantities, prices, day or notes of an open trade.", Payload: TradePayload{},
+	})
+	tradeLegClosed = define(Definition{
+		Type: "journal.trade.leg_closed", SchemaVersion: 1,
+		Description: "A user closed a leg of a trade, at a price or as expired worthless.", Payload: TradeLegPayload{},
+	})
+	tradeLegReopened = define(Definition{
+		Type: "journal.trade.leg_reopened", SchemaVersion: 1,
+		Description: "A user undid the exit of a leg, which reopens its trade.", Payload: TradeLegPayload{},
 	})
 )
 
@@ -73,4 +92,19 @@ func NewTradeOpened(tenantID uuid.UUID, p TradePayload, origin Origin, at time.T
 // NewTradeClosed reports the end of a trade.
 func NewTradeClosed(tenantID uuid.UUID, p TradePayload, origin Origin, at time.Time) (Event, error) {
 	return newEvent(tradeClosed, tenantID, urn.New("trade", p.TradeID), origin, at, p)
+}
+
+// NewTradeAdjusted reports a corrected entry.
+func NewTradeAdjusted(tenantID uuid.UUID, p TradePayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(tradeAdjusted, tenantID, urn.New("trade", p.TradeID), origin, at, p)
+}
+
+// NewTradeLegClosed reports the exit of a leg.
+func NewTradeLegClosed(tenantID uuid.UUID, p TradeLegPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(tradeLegClosed, tenantID, urn.New("trade", p.TradeID), origin, at, p)
+}
+
+// NewTradeLegReopened reports an undone exit.
+func NewTradeLegReopened(tenantID uuid.UUID, p TradeLegPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(tradeLegReopened, tenantID, urn.New("trade", p.TradeID), origin, at, p)
 }

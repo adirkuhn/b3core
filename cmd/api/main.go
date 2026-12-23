@@ -105,7 +105,10 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		Suggestions:       strategy.NewBrowse(transactor, postgres.SuggestionRepository{}),
 		OpenTrade:         journal.NewOpenTrade(trades),
 		CloseTrade:        journal.NewCloseTrade(trades),
-		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}),
+		AdjustTrade:       journal.NewAdjustTrade(trades),
+		CloseLeg:          journal.NewCloseLeg(trades),
+		ReopenLeg:         journal.NewReopenLeg(trades),
+		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}, postgres.MarketRepository{}),
 	})
 	if err != nil {
 		return err

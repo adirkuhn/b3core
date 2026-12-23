@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -190,11 +191,43 @@ func (d API) ignoreSuggestion(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// tradeEntry has either the net price per unit or the legs.
 type tradeEntry struct {
+	Quantity int64           `json:"quantity" validate:"min=1,max=100000000"`
+	Price    *float64        `json:"price" validate:"required_without=Legs,omitnil,min=-1000000,max=1000000"`
+	Day      string          `json:"day" validate:"required,datetime=2006-01-02"`
+	Notes    string          `json:"notes" validate:"max=1000"`
+	Legs     []legEntryInput `json:"legs" validate:"omitempty,min=1,max=8,dive"`
+}
+
+type legEntryInput struct {
+	Ticker   string   `json:"ticker" validate:"min=4,max=12,alphanum,uppercase"`
+	Side     string   `json:"side" validate:"oneof=buy sell"`
 	Quantity int64    `json:"quantity" validate:"min=1,max=100000000"`
-	Price    *float64 `json:"price" validate:"required,min=-1000000,max=1000000"`
-	Day      string   `json:"day" validate:"required,datetime=2006-01-02"`
-	Notes    string   `json:"notes" validate:"max=1000"`
+	Price    *float64 `json:"price" validate:"required,min=0,max=1000000"`
+}
+
+// tradeAdjustment corrects an open trade: legs for a trade with legs, and
+// the net price for one without.
+type tradeAdjustment struct {
+	Quantity int64           `json:"quantity" validate:"min=1,max=100000000"`
+	Price    *float64        `json:"price" validate:"required_without=Legs,omitnil,min=-1000000,max=1000000"`
+	Day      string          `json:"day" validate:"required,datetime=2006-01-02"`
+	Notes    string          `json:"notes" validate:"max=1000"`
+	Legs     []legAdjustment `json:"legs" validate:"omitempty,min=1,max=8,dive"`
+}
+
+type legAdjustment struct {
+	Quantity int64    `json:"quantity" validate:"min=1,max=100000000"`
+	Price    *float64 `json:"price" validate:"required,min=0,max=1000000"`
+}
+
+// legExitInput closes a leg at a price, or as expired worthless.
+type legExitInput struct {
+	Price  *float64 `json:"price" validate:"required_without=Dust,omitnil,min=0,max=1000000"`
+	Day    string   `json:"day" validate:"required_without=Dust,omitempty,datetime=2006-01-02"`
+	Dust   bool     `json:"dust"`
+	Reason string   `json:"reason" validate:"omitempty,oneof=target stop expiry manual"`
 }
 
 type tradeExit struct {
@@ -219,6 +252,26 @@ type tradeView struct {
 	Profit       *float64  `json:"profit,omitempty"`
 	Notes        string    `json:"notes"`
 	CreatedAt    time.Time `json:"created_at"`
+	// Legs and the profits are set for trades entered leg by leg.
+	Legs           []tradeLegView `json:"legs,omitempty"`
+	RealisedProfit *float64       `json:"realised_profit,omitempty"`
+	OpenProfit     *float64       `json:"open_profit,omitempty"`
+}
+
+type tradeLegView struct {
+	Position   int      `json:"position"`
+	Side       string   `json:"side"`
+	Instrument string   `json:"instrument"`
+	Ticker     string   `json:"ticker"`
+	Strike     *float64 `json:"strike,omitempty"`
+	Expiry     string   `json:"expiry"`
+	Quantity   int64    `json:"quantity"`
+	EntryPrice float64  `json:"entry_price"`
+	ExitPrice  *float64 `json:"exit_price,omitempty"`
+	ExitDay    string   `json:"exit_day,omitempty"`
+	Dust       bool     `json:"dust"`
+	LastPrice  *float64 `json:"last_price,omitempty"`
+	LastDay    string   `json:"last_day,omitempty"`
 }
 
 type resultView struct {
@@ -232,6 +285,33 @@ type summaryView struct {
 	Executed int          `json:"executed"`
 	Ignored  int          `json:"ignored"`
 	Results  []resultView `json:"results"`
+}
+
+// viewMarked adds the legs with their last closes.
+func viewMarked(m appjournal.Marked) tradeView {
+	view := viewTrade(m.Trade)
+	if len(m.Legs) == 0 {
+		return view
+	}
+	for _, l := range m.Legs {
+		lv := tradeLegView{Position: l.Position, Side: string(l.Side), Instrument: string(l.Instrument), Ticker: l.Ticker,
+			Expiry: formatDate(l.Expiry), Quantity: l.Quantity, EntryPrice: l.Entry.Reais()}
+		if l.Instrument != strategy.Stock {
+			lv.Strike = &l.Strike
+		}
+		if l.Exit != nil {
+			lv.ExitPrice, lv.ExitDay, lv.Dust = new(l.Exit.Price.Reais()), formatDate(l.Exit.Day), l.Exit.Dust
+		} else if mark, ok := m.Marks[l.Contract()]; ok {
+			lv.LastPrice, lv.LastDay = new(mark.Price.Reais()), formatDate(mark.Day)
+		}
+		view.Legs = append(view.Legs, lv)
+	}
+	value := m.Value(m.Marks)
+	view.RealisedProfit = new(value.Realised.Reais())
+	if value.Open != nil {
+		view.OpenProfit = new(value.Open.Reais())
+	}
+	return view
 }
 
 func viewTrade(t journal.Trade) tradeView {
@@ -253,13 +333,101 @@ func (d API) openTrade(c *gin.Context) {
 		return
 	}
 	day, _ := time.Parse(time.DateOnly, body.Day) // decode has checked it
-	trade, err := d.OpenTrade.Execute(c.Request.Context(), appjournal.OpenTradeInput{User: userOf(c), SuggestionID: id, Origin: originOf(c),
-		Entry: journal.Entry{Quantity: body.Quantity, Price: *body.Price, Day: day, Notes: body.Notes}})
+	entry := journal.Entry{Quantity: body.Quantity, Day: day, Notes: body.Notes}
+	if body.Price != nil {
+		entry.Price = *body.Price
+	}
+	for _, l := range body.Legs {
+		price, _ := journal.PriceOf(*l.Price) // decode has checked it
+		entry.Legs = append(entry.Legs, journal.LegEntry{Ticker: l.Ticker, Side: strategy.Side(l.Side), Quantity: l.Quantity, Price: price})
+	}
+	trade, err := d.OpenTrade.Execute(c.Request.Context(), appjournal.OpenTradeInput{User: userOf(c), SuggestionID: id, Origin: originOf(c), Entry: entry})
 	if err != nil {
 		d.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, viewTrade(trade))
+	c.JSON(http.StatusCreated, viewMarked(appjournal.Marked{Trade: trade}))
+}
+
+func (d API) adjustTrade(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var body tradeAdjustment
+	if !decode(c, &body) {
+		return
+	}
+	day, _ := time.Parse(time.DateOnly, body.Day) // decode has checked it
+	a := journal.Adjustment{Quantity: body.Quantity, Day: day, Notes: body.Notes}
+	if body.Price != nil {
+		a.Price = *body.Price
+	}
+	for _, l := range body.Legs {
+		price, _ := journal.PriceOf(*l.Price) // decode has checked it
+		a.Legs = append(a.Legs, journal.LegAdjustment{Quantity: l.Quantity, Price: price})
+	}
+	trade, err := d.AdjustTrade.Execute(c.Request.Context(), appjournal.AdjustTradeInput{User: userOf(c), TradeID: id, Adjustment: a, Origin: originOf(c)})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewMarked(appjournal.Marked{Trade: trade}))
+}
+
+// pathLeg reads the trade and the position of its leg.
+func pathLeg(c *gin.Context) (uuid.UUID, int, bool) {
+	id, ok := pathID(c)
+	if !ok {
+		return uuid.Nil, 0, false
+	}
+	position, err := strconv.Atoi(c.Param("position"))
+	if err != nil || position < 1 || position > 8 {
+		invalidParameter(c, "position")
+		return uuid.Nil, 0, false
+	}
+	return id, position, true
+}
+
+func (d API) closeLeg(c *gin.Context) {
+	id, position, ok := pathLeg(c)
+	if !ok {
+		return
+	}
+	var body legExitInput
+	if !decode(c, &body) {
+		return
+	}
+	input := appjournal.CloseLegInput{User: userOf(c), TradeID: id, Position: position, Origin: originOf(c),
+		Exit: journal.LegExit{Dust: body.Dust}, Reason: journal.Reason(body.Reason)}
+	if input.Reason == "" {
+		input.Reason = journal.Manual
+	}
+	if body.Dust {
+		input.Reason = journal.Expiry
+	} else {
+		input.Exit.Price, _ = journal.PriceOf(*body.Price)      // decode has checked it
+		input.Exit.Day, _ = time.Parse(time.DateOnly, body.Day) // decode has checked it
+	}
+	trade, err := d.CloseLeg.Execute(c.Request.Context(), input)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewMarked(appjournal.Marked{Trade: trade}))
+}
+
+func (d API) reopenLeg(c *gin.Context) {
+	id, position, ok := pathLeg(c)
+	if !ok {
+		return
+	}
+	trade, err := d.ReopenLeg.Execute(c.Request.Context(), appjournal.ReopenLegInput{User: userOf(c), TradeID: id, Position: position, Origin: originOf(c)})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewMarked(appjournal.Marked{Trade: trade}))
 }
 
 func (d API) closeTrade(c *gin.Context) {
@@ -278,7 +446,7 @@ func (d API) closeTrade(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, viewTrade(trade))
+	c.JSON(http.StatusOK, viewMarked(appjournal.Marked{Trade: trade}))
 }
 
 func (d API) listTrades(c *gin.Context) {
@@ -299,8 +467,8 @@ func (d API) listTrades(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
-	found, next := cutPage(found, limit, func(t journal.Trade) uuid.UUID { return t.ID })
-	c.JSON(http.StatusOK, list[tradeView]{Items: mapped(found, viewTrade), NextCursor: next})
+	found, next := cutPage(found, limit, func(t appjournal.Marked) uuid.UUID { return t.ID })
+	c.JSON(http.StatusOK, list[tradeView]{Items: mapped(found, viewMarked), NextCursor: next})
 }
 
 func (d API) getTrade(c *gin.Context) {
@@ -313,7 +481,7 @@ func (d API) getTrade(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, viewTrade(found))
+	c.JSON(http.StatusOK, viewMarked(found))
 }
 
 func (d API) summariseTrades(c *gin.Context) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	appjournal "github.com/adirkuhn/b3core/application/journal"
 	appmarket "github.com/adirkuhn/b3core/application/market"
@@ -175,7 +176,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 
 	browse := appstrategy.NewBrowse(app, suggestions)
 	store := appjournal.Store{Transactor: app, Suggestions: suggestions, Trades: trades, Recorder: recorder, Clock: clock}
-	open, closeTrade, diary := appjournal.NewOpenTrade(store), appjournal.NewCloseTrade(store), appjournal.NewBrowse(app, trades)
+	open, closeTrade, diary := appjournal.NewOpenTrade(store), appjournal.NewCloseTrade(store), appjournal.NewBrowse(app, trades, prices)
 	entry := journal.Entry{Quantity: 100, Price: 1.5, Day: today, Notes: "it's a ? test"}
 
 	// Nobody else sees or changes it, not even a colleague of the same tenant.
@@ -257,6 +258,107 @@ func TestFromScenariosToJournal(t *testing.T) {
 		Entry: journal.Entry{Quantity: int64(custom.Units), Price: cost, Day: today}, Origin: origin})
 	if err != nil || handmade.Structure != strategy.Custom || handmade.Quantity != 200 {
 		t.Errorf("custom trade = %+v, %v", handmade, err)
+	}
+
+	// A suggestion entered leg by leg, marked, corrected and closed leg by leg.
+	idea := found[1]
+	legs := make([]journal.LegEntry, len(idea.Legs))
+	for i, l := range idea.Legs {
+		price, _ := journal.PriceOf(l.Price)
+		legs[i] = journal.LegEntry{Ticker: l.Ticker, Side: l.Side, Quantity: 100 * int64(l.Quantity), Price: price}
+	}
+	byLeg, err := open.Execute(t.Context(), appjournal.OpenTradeInput{User: ana.identity(), SuggestionID: idea.ID,
+		Entry: journal.Entry{Quantity: 100, Day: today, Legs: legs}, Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked, err := diary.Find(t.Context(), ana.identity(), byLeg.ID)
+	if err != nil || len(marked.Legs) != len(legs) || len(marked.Marks) == 0 || marked.Value(marked.Marks).Open == nil {
+		t.Fatalf("marked = %+v, %v", marked, err)
+	}
+	if back := marked.Trade; !back.CreatedAt.Equal(byLeg.CreatedAt) {
+		t.Errorf("created at %v, want %v", back.CreatedAt, byLeg.CreatedAt)
+	} else if back.CreatedAt = byLeg.CreatedAt; !reflect.DeepEqual(back, byLeg) {
+		t.Errorf("read back = %+v, want %+v", marked.Trade, byLeg)
+	}
+	adjustments := make([]journal.LegAdjustment, len(legs))
+	for i, l := range legs {
+		adjustments[i] = journal.LegAdjustment{Quantity: 2 * l.Quantity, Price: l.Price + 100}
+	}
+	adjust := appjournal.AdjustTradeInput{User: ana.identity(), TradeID: byLeg.ID, Origin: origin,
+		Adjustment: journal.Adjustment{Quantity: 200, Day: today, Notes: "fills", Legs: adjustments}}
+	for name, other := range map[string]identity.Identity{"other tenant": rui.identity(), "colleague": colleague} {
+		wrong := adjust
+		wrong.User = other
+		if _, err := appjournal.NewAdjustTrade(store).Execute(t.Context(), wrong); !errors.Is(err, journal.ErrNotFound) {
+			t.Errorf("%s adjusts the trade: %v", name, err)
+		}
+		if _, err := appjournal.NewCloseLeg(store).Execute(t.Context(), appjournal.CloseLegInput{User: other, TradeID: byLeg.ID, Position: 1,
+			Exit: journal.LegExit{Day: today}, Reason: journal.Manual, Origin: origin}); !errors.Is(err, journal.ErrNotFound) {
+			t.Errorf("%s closes a leg: %v", name, err)
+		}
+	}
+	if _, err := appjournal.NewAdjustTrade(store).Execute(t.Context(), adjust); err != nil {
+		t.Fatal(err)
+	}
+	for i := range legs {
+		if _, err := appjournal.NewCloseLeg(store).Execute(t.Context(), appjournal.CloseLegInput{User: ana.identity(), TradeID: byLeg.ID, Position: i + 1,
+			Exit: journal.LegExit{Price: 5000, Day: today}, Reason: journal.Target, Origin: origin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed, err := diary.Find(t.Context(), ana.identity(), byLeg.ID)
+	if err != nil || closed.Exit == nil || closed.Exit.Reason != journal.Target || closed.Quantity != 200 || closed.Notes != "fills" || closed.Legs[0].Quantity != 2*legs[0].Quantity {
+		t.Fatalf("closed = %+v, %v", closed, err)
+	}
+	if _, err := appjournal.NewReopenLeg(store).Execute(t.Context(), appjournal.ReopenLegInput{User: ana.identity(), TradeID: byLeg.ID, Position: 1, Origin: origin}); err != nil {
+		t.Fatal(err)
+	}
+	if reopened, err := diary.Find(t.Context(), ana.identity(), byLeg.ID); err != nil || reopened.Exit != nil || reopened.Legs[0].Exit != nil || reopened.Legs[1].Exit == nil {
+		t.Errorf("reopened = %+v, %v", reopened, err)
+	}
+}
+
+func TestTradeLegsBelongToTheirTenant(t *testing.T) {
+	owner := pgtest.ConnectAsAdmin(t)
+	a, b := seedUser(t), seedUser(t)
+	exec(t, owner, `INSERT INTO assets (ticker, isin, name, class, kind) VALUES ('LEGS4', 'BRLEGS', 'LEGS', 'PN', 'stock') ON CONFLICT DO NOTHING`)
+	legOf := func(u seededUser) (trade string) {
+		suggestion := uuid.NewString()
+		trade = uuid.NewString()
+		exec(t, owner, `INSERT INTO suggestions (id, tenant_id, user_id, underlying, structure, regime, iv_bracket, season, date, expiry, legs, levels, prob_chart, prob_theoretical)
+			VALUES ($1, $2, $3, 'LEGS4', 'bull_put_spread', 'range', 'low', 'none', '2026-12-18', '2027-01-15', '[]', '{"entry":40}', 0.5, 0.5)`,
+			suggestion, u.tenant, u.id)
+		exec(t, owner, `INSERT INTO trades (id, tenant_id, user_id, suggestion_id, quantity, entry_price, opened_on) VALUES ($1, $2, $3, $4, 1, 1, '2026-12-18')`,
+			trade, u.tenant, u.id, suggestion)
+		exec(t, owner, `INSERT INTO trade_legs (tenant_id, trade_id, position, side, instrument, ticker, strike, expiry, quantity, entry_price)
+			VALUES ($1, $2, 1, 'buy', 'put', 'ABCDM280', 28, '2027-01-15', 100, 4500)`, u.tenant, trade)
+		return trade
+	}
+	legOf(a)
+	tradeB := legOf(b)
+	app := connectAs(t, pgtest.AppRole)
+	asTenant(t, app, a.tenant, func(tx pgx.Tx) {
+		if n := count(t, tx, "SELECT count(*) FROM trade_legs"); n != 1 {
+			t.Errorf("visible legs = %d, want only the tenant's own", n)
+		}
+		if n := exec(t, tx, "UPDATE trade_legs SET quantity = 1 WHERE trade_id = $1", tradeB); n != 0 {
+			t.Errorf("legs of the other tenant updated = %d", n)
+		}
+	})
+	asTenant(t, app, a.tenant, func(tx pgx.Tx) {
+		_, err := tx.Exec(t.Context(), `INSERT INTO trade_legs (tenant_id, trade_id, position, side, instrument, ticker, expiry, quantity, entry_price)
+			VALUES ($1, $2, 2, 'buy', 'put', 'ABCDM280', '2027-01-15', 1, 1)`, b.tenant, tradeB)
+		assertCode(t, err, insufficientPrivilege)
+	})
+	asTenant(t, app, a.tenant, func(tx pgx.Tx) {
+		// The trade of the other tenant cannot get a leg in this one.
+		_, err := tx.Exec(t.Context(), `INSERT INTO trade_legs (tenant_id, trade_id, position, side, instrument, ticker, expiry, quantity, entry_price)
+			VALUES ($1, $2, 2, 'buy', 'put', 'ABCDM280', '2027-01-15', 1, 1)`, a.tenant, tradeB)
+		assertCode(t, err, "23503")
+	})
+	if n := count(t, app, "SELECT count(*) FROM trade_legs"); n != 0 {
+		t.Errorf("legs without a tenant = %d", n)
 	}
 }
 

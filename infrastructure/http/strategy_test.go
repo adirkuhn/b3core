@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,9 @@ type fakeDesk struct {
 	save       appstrategy.SaveInput
 	open       appjournal.OpenTradeInput
 	close      appjournal.CloseTradeInput
+	adjust     appjournal.AdjustTradeInput
+	closeLeg   appjournal.CloseLegInput
+	reopen     appjournal.ReopenLegInput
 	filter     strategy.Filter
 	tradeState *bool
 }
@@ -57,6 +61,19 @@ func sampleTrade(closed bool) journal.Trade {
 		t.Exit = &journal.Exit{Price: -0.2, Day: friday, Reason: journal.Target}
 	}
 	return t
+}
+
+// legTrade is a bull put spread entered leg by leg, with its bought put
+// closed and its sold put marked.
+func legTrade() appjournal.Marked {
+	t := sampleTrade(false)
+	t.EntryPrice = -0.8
+	t.Legs = []journal.Leg{
+		{Position: 1, Side: strategy.Sell, Instrument: strategy.Put, Ticker: "ABCDM300", Strike: 30, Expiry: january, Quantity: 100, Entry: 12500},
+		{Position: 2, Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM280", Strike: 28, Expiry: january, Quantity: 100, Entry: 4500,
+			Exit: &journal.LegExit{Price: 1000, Day: friday}},
+	}
+	return appjournal.Marked{Trade: t, Marks: map[journal.Contract]journal.Mark{{Ticker: "ABCDM300", Expiry: january}: {Price: 9000, Day: friday}}}
 }
 
 type fakeSuggest struct{ *fakeDesk }
@@ -148,15 +165,36 @@ func (f fakeCloseTrade) Execute(_ context.Context, in appjournal.CloseTradeInput
 	return sampleTrade(true), f.err
 }
 
+type fakeAdjust struct{ *fakeDesk }
+
+func (f fakeAdjust) Execute(_ context.Context, in appjournal.AdjustTradeInput) (journal.Trade, error) {
+	f.adjust = in
+	return legTrade().Trade, f.err
+}
+
+type fakeCloseLeg struct{ *fakeDesk }
+
+func (f fakeCloseLeg) Execute(_ context.Context, in appjournal.CloseLegInput) (journal.Trade, error) {
+	f.closeLeg = in
+	return legTrade().Trade, f.err
+}
+
+type fakeReopen struct{ *fakeDesk }
+
+func (f fakeReopen) Execute(_ context.Context, in appjournal.ReopenLegInput) (journal.Trade, error) {
+	f.reopen = in
+	return legTrade().Trade, f.err
+}
+
 type fakeTrades struct{ *fakeDesk }
 
-func (f fakeTrades) List(_ context.Context, user identity.Identity, filter journal.Filter) ([]journal.Trade, error) {
+func (f fakeTrades) List(_ context.Context, user identity.Identity, filter journal.Filter) ([]appjournal.Marked, error) {
 	f.user, f.tradeState = user, filter.Closed
-	return []journal.Trade{sampleTrade(true), sampleTrade(false)}, f.err
+	return []appjournal.Marked{{Trade: sampleTrade(true)}, {Trade: sampleTrade(false)}, legTrade()}, f.err
 }
-func (f fakeTrades) Find(_ context.Context, user identity.Identity, _ uuid.UUID) (journal.Trade, error) {
+func (f fakeTrades) Find(_ context.Context, user identity.Identity, _ uuid.UUID) (appjournal.Marked, error) {
 	f.user = user
-	return sampleTrade(false), f.err
+	return legTrade(), f.err
 }
 func (f fakeTrades) Summary(_ context.Context, user identity.Identity) (journal.Summary, error) {
 	f.user = user
@@ -167,6 +205,11 @@ const (
 	order = `{"legs":[{"side":"buy","ticker":"ABCDA400","quantity":100},{"side":"sell","ticker":"ABCD4","quantity":100}]}`
 	entry = `{"quantity":100,"price":-0.5,"day":"2026-12-18","notes":"x"}`
 	exit  = `{"price":-0.2,"day":"2026-12-18","reason":"target"}`
+	// legEntry enters a bull put spread leg by leg.
+	legEntry = `{"quantity":100,"day":"2026-12-18","legs":[{"ticker":"ABCDM300","side":"sell","quantity":100,"price":1.25},` +
+		`{"ticker":"ABCDM280","side":"buy","quantity":100,"price":0.45}]}`
+	adjustment = `{"quantity":100,"day":"2026-12-18","notes":"y","legs":[{"quantity":200,"price":1.3},{"quantity":200,"price":0.4}]}`
+	legExit    = `{"price":0.1,"day":"2026-12-18","reason":"stop"}`
 )
 
 func TestStrategyResponsesMatchTheContract(t *testing.T) {
@@ -229,6 +272,24 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"POST", "/trades/" + entityID + "/close", exit, journal.ErrClosed, 409, "ALREADY_CLOSED"},
 		{"POST", "/trades/" + entityID + "/close", `{"price":1,"day":"2026-12-18","reason":"x"}`, nil, 400, "VALIDATION_FAILED"},
 		{"GET", "/trades", "", errors.New("secret cause"), 500, "INTERNAL_ERROR"},
+		{"POST", "/suggestions/" + entityID + "/trade", legEntry, nil, 201, ""},
+		{"POST", "/suggestions/" + entityID + "/trade", legEntry, journal.ErrInvalidLegs, 400, "INVALID_LEGS"},
+		{"POST", "/suggestions/" + entityID + "/trade", `{"quantity":1,"day":"2026-12-18","legs":[{"ticker":"ABCDM300","side":"sell","quantity":1,"price":-1}]}`, nil, 400, "VALIDATION_FAILED"},
+		{"PUT", "/trades/" + entityID, adjustment, nil, 200, ""},
+		{"PUT", "/trades/" + entityID, adjustment, journal.ErrClosed, 409, "ALREADY_CLOSED"},
+		{"PUT", "/trades/" + entityID, adjustment, journal.ErrNotFound, 404, "NOT_FOUND"},
+		{"PUT", "/trades/" + entityID, `{"quantity":1,"day":"2026-12-18"}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/trades/" + entityID + "/legs/2/exit", legExit, nil, 200, ""},
+		{"POST", "/trades/" + entityID + "/legs/2/exit", `{"dust":true}`, nil, 200, ""},
+		{"POST", "/trades/" + entityID + "/legs/2/exit", `{"dust":true}`, journal.ErrInvalidDay, 400, "VALIDATION_FAILED"},
+		{"POST", "/trades/" + entityID + "/legs/2/exit", legExit, journal.ErrLegClosed, 409, "ALREADY_CLOSED"},
+		{"POST", "/trades/" + entityID + "/legs/8/exit", legExit, journal.ErrLegNotFound, 404, "NOT_FOUND"},
+		{"POST", "/trades/" + entityID + "/legs/x/exit", legExit, nil, 400, "INVALID_PARAMETER"},
+		{"POST", "/trades/" + entityID + "/legs/9/exit", legExit, nil, 400, "INVALID_PARAMETER"},
+		{"POST", "/trades/" + entityID + "/legs/2/exit", `{"day":"2026-12-18"}`, nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/trades/" + entityID + "/close", exit, journal.ErrHasLegs, 409, "CLOSED_BY_LEG"},
+		{"DELETE", "/trades/" + entityID + "/legs/2/exit", "", nil, 200, ""},
+		{"DELETE", "/trades/" + entityID + "/legs/1/exit", "", journal.ErrLegOpen, 409, "LEG_OPEN"},
 	} {
 		t.Run(tt.method+" "+tt.path+" "+tt.code, func(t *testing.T) {
 			for _, login := range []bool{true, false} {
@@ -281,8 +342,35 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 		t.Errorf("save = %+v", s)
 	}
 	do("POST", "/suggestions/"+entityID+"/trade", entry)
-	if o := f.desk.open; o.User != user || o.SuggestionID.String() != entityID || o.Entry != (journal.Entry{Quantity: 100, Price: -0.5, Day: friday, Notes: "x"}) {
+	if o := f.desk.open; o.User != user || o.SuggestionID.String() != entityID || !reflect.DeepEqual(o.Entry, journal.Entry{Quantity: 100, Price: -0.5, Day: friday, Notes: "x"}) {
 		t.Errorf("open = %+v", o)
+	}
+	do("POST", "/suggestions/"+entityID+"/trade", legEntry)
+	wantLegs := []journal.LegEntry{{Ticker: "ABCDM300", Side: strategy.Sell, Quantity: 100, Price: 12500}, {Ticker: "ABCDM280", Side: strategy.Buy, Quantity: 100, Price: 4500}}
+	if o := f.desk.open; !reflect.DeepEqual(o.Entry.Legs, wantLegs) || o.Entry.Quantity != 100 {
+		t.Errorf("open with legs = %+v", o)
+	}
+	do("PUT", "/trades/"+entityID, adjustment)
+	wantAdjustment := journal.Adjustment{Quantity: 100, Day: friday, Notes: "y", Legs: []journal.LegAdjustment{{Quantity: 200, Price: 13000}, {Quantity: 200, Price: 4000}}}
+	if a := f.desk.adjust; a.User != user || a.TradeID.String() != entityID || !reflect.DeepEqual(a.Adjustment, wantAdjustment) || a.Origin.ActorURI != identity.URI(user.UserID) {
+		t.Errorf("adjust = %+v", a)
+	}
+	do("POST", "/trades/"+entityID+"/legs/2/exit", legExit)
+	if c := f.desk.closeLeg; c.User != user || c.Position != 2 || c.Exit != (journal.LegExit{Price: 1000, Day: friday}) || c.Reason != journal.Stop {
+		t.Errorf("close leg = %+v", c)
+	}
+	do("POST", "/trades/"+entityID+"/legs/1/exit", `{"dust":true}`)
+	if c := f.desk.closeLeg; c.Position != 1 || !c.Exit.Dust || c.Reason != journal.Expiry {
+		t.Errorf("dust = %+v", c)
+	}
+	do("DELETE", "/trades/"+entityID+"/legs/2/exit", "")
+	if r := f.desk.reopen; r.User != user || r.Position != 2 || r.TradeID.String() != entityID {
+		t.Errorf("reopen = %+v", r)
+	}
+	// Realised: 100 × (0.10 − 0.45) = −35. Open at the mark: −100 × (0.90 − 1.25) = 35.
+	if body := do("GET", "/trades/"+entityID, ""); !strings.Contains(body, `"realised_profit":-35`) || !strings.Contains(body, `"open_profit":35`) ||
+		!strings.Contains(body, `"last_price":0.9`) || !strings.Contains(body, `"exit_price":0.1`) {
+		t.Errorf("trade with legs: %s", body)
 	}
 	do("POST", "/trades/"+entityID+"/close", exit)
 	if c := f.desk.close; c.User != user || c.TradeID.String() != entityID || c.Exit != (journal.Exit{Price: -0.2, Day: friday, Reason: journal.Target}) {

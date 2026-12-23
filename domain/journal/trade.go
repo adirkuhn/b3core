@@ -69,7 +69,9 @@ type Trade struct {
 	EntryPrice   float64
 	OpenedOn     time.Time
 	// Exit is nil while the trade is open.
-	Exit      *Exit
+	Exit *Exit
+	// Legs are empty in trades entered by their net price only.
+	Legs      []Leg
 	Notes     string
 	CreatedAt time.Time
 }
@@ -85,12 +87,14 @@ func (t Trade) Profit() (float64, bool) {
 	return (t.Exit.Price - t.EntryPrice) * float64(t.Quantity), true
 }
 
-// Entry is what a user enters for a new trade.
+// Entry is what a user enters for a new trade: either the net price per
+// unit or one entry per leg of the suggestion, in its order.
 type Entry struct {
 	Quantity int64
 	Price    float64
 	Day      time.Time
 	Notes    string
+	Legs     []LegEntry
 }
 
 // OpenTrade creates a trade from a suggestion.
@@ -98,17 +102,25 @@ func OpenTrade(s strategy.Suggestion, entry Entry, today, now time.Time) (Trade,
 	switch {
 	case entry.Quantity < 1 || entry.Quantity > MaxQuantity:
 		return Trade{}, ErrInvalidQuantity
-	case !validPrice(entry.Price):
+	case len(entry.Legs) == 0 && !validPrice(entry.Price):
 		return Trade{}, ErrInvalidPrice
 	case entry.Day.Before(s.Date) || entry.Day.After(today) || entry.Day.After(s.Expiry):
 		return Trade{}, ErrInvalidDay
 	case utf8.RuneCountInString(entry.Notes) > MaxNotes:
 		return Trade{}, ErrNotesTooLong
 	}
-	return Trade{
+	t := Trade{
 		ID: uuid.Must(uuid.NewV7()), UserID: s.UserID, SuggestionID: s.ID, Underlying: s.Underlying, Structure: s.Key.Structure,
 		ExpiresOn: s.Expiry, Quantity: entry.Quantity, EntryPrice: entry.Price, OpenedOn: entry.Day, Notes: entry.Notes, CreatedAt: now,
-	}, nil
+	}
+	if len(entry.Legs) > 0 {
+		legs, err := legsOf(s, entry.Legs)
+		if err != nil {
+			return Trade{}, err
+		}
+		t.Legs, t.EntryPrice = legs, perUnit(legs, func(l Leg) Price { return l.Entry }, entry.Quantity)
+	}
+	return t, nil
 }
 
 // Close ends the trade.
@@ -116,6 +128,8 @@ func (t *Trade) Close(exit Exit, today time.Time) error {
 	switch {
 	case t.Exit != nil:
 		return ErrClosed
+	case len(t.Legs) > 0:
+		return ErrHasLegs
 	case !validPrice(exit.Price):
 		return ErrInvalidPrice
 	case exit.Day.Before(t.OpenedOn) || exit.Day.After(today):
@@ -158,7 +172,11 @@ type Trades interface {
 	List(ctx context.Context, userID uuid.UUID, filter Filter) ([]Trade, error)
 	// Find returns ErrNotFound for trades of other users, too.
 	Find(ctx context.Context, userID, id uuid.UUID) (Trade, error)
+	// FindForUpdate is Find that locks the trade until the transaction ends.
+	FindForUpdate(ctx context.Context, userID, id uuid.UUID) (Trade, error)
 	// SaveExit returns ErrClosed when another request closed the trade first.
 	SaveExit(ctx context.Context, trade Trade) error
+	// Save stores the entry, the legs and the exit of a trade found for update.
+	Save(ctx context.Context, trade Trade) error
 	Summary(ctx context.Context, userID uuid.UUID) (Summary, error)
 }

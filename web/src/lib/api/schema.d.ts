@@ -417,9 +417,34 @@ export interface paths {
         };
         /** Show one of your trades */
         get: operations["getTrade"];
-        put?: never;
+        /**
+         * Correct the quantities, prices, day or notes of an open trade
+         * @description A trade entered leg by leg takes one change per leg, in its order; one entered by its net price takes the price.
+         */
+        put: operations["adjustTrade"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trades/{id}/legs/{position}/exit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the exit of a leg, or that the option expired worthless
+         * @description A dust exit is worth nothing on the expiry of the option and can be recorded only from that day on. Closing the last open leg closes the trade with the given reason, or expiry for dust.
+         */
+        post: operations["closeTradeLeg"];
+        /** Undo the exit of a leg, which reopens its trade */
+        delete: operations["reopenTradeLeg"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1808,14 +1833,135 @@ export interface components {
             /** @description Absent on the last page */
             next_cursor?: string;
         };
+        /**
+         * @description Either the net price per unit or one entry per leg of the suggestion, in its order.
+         * @example {
+         *       "quantity": 100,
+         *       "day": "2026-12-18",
+         *       "legs": [
+         *         {
+         *           "ticker": "PETRM300",
+         *           "side": "sell",
+         *           "quantity": 100,
+         *           "price": 1.25
+         *         },
+         *         {
+         *           "ticker": "PETRM280",
+         *           "side": "buy",
+         *           "quantity": 100,
+         *           "price": 0.45
+         *         }
+         *       ]
+         *     }
+         */
         TradeEntry: {
-            /** @example 100 */
+            /**
+             * @description Units of the position
+             * @example 100
+             */
             quantity: number;
-            /** @description Net price per unit, positive when paid and negative when received */
-            price: number;
+            /** @description Net price per unit, positive when paid and negative when received. Required without legs */
+            price?: number;
             /** Format: date */
             day: string;
             notes?: string;
+            legs?: components["schemas"]["LegEntry"][];
+        };
+        LegEntry: {
+            /** @description As in the suggestion */
+            ticker: string;
+            /** @enum {string} */
+            side: "buy" | "sell";
+            /**
+             * @description Shares or options traded
+             * @example 100
+             */
+            quantity: number;
+            price: components["schemas"]["LegPrice"];
+        };
+        /**
+         * @description Price of one share or option, kept to four decimals. The side tells whether it was paid or received
+         * @example 1.25
+         */
+        LegPrice: number;
+        /**
+         * @example {
+         *       "quantity": 100,
+         *       "day": "2026-12-18",
+         *       "legs": [
+         *         {
+         *           "quantity": 200,
+         *           "price": 1.3
+         *         },
+         *         {
+         *           "quantity": 200,
+         *           "price": 0.4
+         *         }
+         *       ]
+         *     }
+         */
+        TradeAdjustment: {
+            /**
+             * @description Units of the position
+             * @example 100
+             */
+            quantity: number;
+            /** @description Net price per unit, for a trade without legs */
+            price?: number;
+            /** Format: date */
+            day: string;
+            notes?: string;
+            legs?: components["schemas"]["LegAdjustment"][];
+        };
+        LegAdjustment: {
+            /** @example 100 */
+            quantity: number;
+            price: components["schemas"]["LegPrice"];
+        };
+        /**
+         * @description A price and a day, or dust for an option that expired worthless ("virou pó").
+         * @example {
+         *       "price": 0.1,
+         *       "day": "2026-12-18",
+         *       "reason": "stop"
+         *     }
+         */
+        LegExit: {
+            price?: components["schemas"]["LegPrice"];
+            /** Format: date */
+            day?: string;
+            /** @description True when the option expired worthless; price and day are then not needed */
+            dust?: boolean;
+            reason?: components["schemas"]["ExitReason"];
+        };
+        TradeLeg: {
+            position: number;
+            /** @enum {string} */
+            side: "buy" | "sell";
+            /** @enum {string} */
+            instrument: "stock" | "call" | "put";
+            ticker: components["schemas"]["Ticker"];
+            /** @description Absent for a share */
+            strike?: number;
+            /**
+             * Format: date
+             * @description Of the option
+             */
+            expiry: string;
+            quantity: number;
+            entry_price: components["schemas"]["LegPrice"];
+            exit_price?: components["schemas"]["LegPrice"];
+            /** Format: date */
+            exit_day?: string;
+            /** @description Expired worthless */
+            dust: boolean;
+            /** @description Last stored close of an open leg; delayed */
+            last_price?: number;
+            /**
+             * Format: date
+             * @description Session of last_price
+             */
+            last_day?: string;
         };
         /** @enum {string} */
         ExitReason: "target" | "stop" | "expiry" | "manual";
@@ -1852,6 +1998,12 @@ export interface components {
             notes: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Absent for trades entered by their net price */
+            legs?: components["schemas"]["TradeLeg"][];
+            /** @description Of the closed legs */
+            realised_profit?: number;
+            /** @description Of the open legs at their last closes. Absent when one has no close */
+            open_profit?: number;
         };
         TradePage: {
             items: components["schemas"]["Trade"][];
@@ -2141,6 +2293,8 @@ export interface components {
     };
     parameters: {
         ID: string;
+        /** @description The leg, counted from one in the order of the suggestion */
+        LegPosition: number;
         SuggestionStatusFilter: components["schemas"]["SuggestionStatus"];
         TradeStateFilter: "open" | "closed";
         /** @description Start of the ticker or a part of the name */
@@ -2842,6 +2996,102 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adjustTrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeAdjustment"];
+            };
+        };
+        responses: {
+            /** @description The corrected trade */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeTradeLeg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                /** @description The leg, counted from one in the order of the suggestion */
+                position: components["parameters"]["LegPosition"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegExit"];
+            };
+        };
+        responses: {
+            /** @description The trade with the closed leg */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    reopenTradeLeg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                /** @description The leg, counted from one in the order of the suggestion */
+                position: components["parameters"]["LegPosition"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trade with the leg open again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

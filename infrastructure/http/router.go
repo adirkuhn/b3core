@@ -110,10 +110,22 @@ type (
 	CloseTrade interface {
 		Execute(ctx context.Context, input appjournal.CloseTradeInput) (journal.Trade, error)
 	}
+	// AdjustTrade corrects the entry of an open trade.
+	AdjustTrade interface {
+		Execute(ctx context.Context, input appjournal.AdjustTradeInput) (journal.Trade, error)
+	}
+	// CloseLeg records the exit of a leg.
+	CloseLeg interface {
+		Execute(ctx context.Context, input appjournal.CloseLegInput) (journal.Trade, error)
+	}
+	// ReopenLeg undoes the exit of a leg.
+	ReopenLeg interface {
+		Execute(ctx context.Context, input appjournal.ReopenLegInput) (journal.Trade, error)
+	}
 	// Trades reads the journal of a user.
 	Trades interface {
-		List(ctx context.Context, user identity.Identity, filter journal.Filter) ([]journal.Trade, error)
-		Find(ctx context.Context, user identity.Identity, id uuid.UUID) (journal.Trade, error)
+		List(ctx context.Context, user identity.Identity, filter journal.Filter) ([]appjournal.Marked, error)
+		Find(ctx context.Context, user identity.Identity, id uuid.UUID) (appjournal.Marked, error)
 		Summary(ctx context.Context, user identity.Identity) (journal.Summary, error)
 	}
 	// AuthenticateKey finds the user of an API key.
@@ -212,6 +224,9 @@ type API struct {
 	Suggestions       Suggestions
 	OpenTrade         OpenTrade
 	CloseTrade        CloseTrade
+	AdjustTrade       AdjustTrade
+	CloseLeg          CloseLeg
+	ReopenLeg         ReopenLeg
 	Trades            Trades
 }
 
@@ -283,6 +298,9 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/trades/summary", d.summariseTrades)
 	private.GET("/trades/:id", d.getTrade)
 	private.POST("/trades/:id/close", d.closeTrade)
+	private.PUT("/trades/:id", d.adjustTrade)
+	private.POST("/trades/:id/legs/:position/exit", d.closeLeg)
+	private.DELETE("/trades/:id/legs/:position/exit", d.reopenLeg)
 	private.GET("/calendar/:date", getCalendarDay)
 	return router, nil
 }

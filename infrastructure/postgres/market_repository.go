@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/strategy"
@@ -586,4 +587,70 @@ func (MarketRepository) Option(ctx context.Context, ticker string, expiry time.T
 		return market.OptionQuote{}, market.ErrOptionNotFound
 	}
 	return row.toDomain(), found.Error
+}
+
+// LastCloses implements journal marks: the last close of each share and of
+// each option of an expiry, leaving out those that never traded.
+func (MarketRepository) LastCloses(ctx context.Context, contracts []journal.Contract) (map[journal.Contract]journal.Mark, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type closeRow struct {
+		Ticker string
+		Date   time.Time
+		Close  float64
+	}
+	byExpiry := map[time.Time][]journal.Contract{}
+	var shares []string
+	for _, c := range contracts {
+		if c.Expiry.IsZero() {
+			shares = append(shares, c.Ticker)
+		} else {
+			byExpiry[c.Expiry] = append(byExpiry[c.Expiry], c)
+		}
+	}
+	marks := map[journal.Contract]journal.Mark{}
+	put := func(rows []closeRow, contract func(ticker string) []journal.Contract) {
+		for _, r := range rows {
+			price, ok := journal.PriceOf(r.Close)
+			if !ok {
+				continue
+			}
+			for _, c := range contract(r.Ticker) {
+				marks[c] = journal.Mark{Price: price, Day: r.Date}
+			}
+		}
+	}
+	if len(shares) > 0 {
+		var rows []closeRow
+		if err := tx.Raw(`SELECT DISTINCT ON (ticker) ticker, date, close FROM daily_bars WHERE ticker IN ? ORDER BY ticker, date DESC`,
+			shares).Scan(&rows).Error; err != nil {
+			return nil, fmt.Errorf("last closes of shares: %w", err)
+		}
+		put(rows, func(ticker string) []journal.Contract { return []journal.Contract{{Ticker: ticker}} })
+	}
+	for expiry, group := range byExpiry {
+		tickers := make([]string, len(group))
+		for i, c := range group {
+			tickers[i] = c.Ticker
+		}
+		var rows []closeRow
+		if err := tx.Raw(`SELECT DISTINCT ON (o.ticker) o.ticker, p.date, p.close / 10000.0::float8 AS close
+			FROM options o JOIN option_prices p ON p.option_id = o.id
+			WHERE o.expiry = ? AND o.ticker IN ? AND p.close IS NOT NULL ORDER BY o.ticker, p.date DESC`,
+			expiry, tickers).Scan(&rows).Error; err != nil {
+			return nil, fmt.Errorf("last closes of options: %w", err)
+		}
+		put(rows, func(ticker string) []journal.Contract {
+			var out []journal.Contract
+			for _, c := range group {
+				if c.Ticker == ticker {
+					out = append(out, c)
+				}
+			}
+			return out
+		})
+	}
+	return marks, nil
 }
