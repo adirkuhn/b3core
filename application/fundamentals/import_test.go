@@ -3,6 +3,7 @@ package fundamentals_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -31,9 +32,11 @@ func (clock) Now() time.Time { return calendar.Date(2026, 12, 23) }
 type source struct {
 	published map[string]string // archive → stamp
 	read      []string
+	asked     []string
 }
 
 func (s *source) Stamp(_ context.Context, a appfundamentals.Archive) (string, error) {
+	s.asked = append(s.asked, a.Name())
 	stamp, ok := s.published[a.Name()]
 	if !ok {
 		return "", fundamentals.ErrNotPublished
@@ -97,7 +100,8 @@ func TestImportReadsOnlyChangedArchives(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The register first, so that statements meet their companies.
-	if want := []string{"fca_cia_aberta_2026", "dfp_cia_aberta_2025", "itr_cia_aberta_2026"}; !slices.Equal(src.read, want) {
+	// Then the newest statements first, so that the screener works early.
+	if want := []string{"fca_cia_aberta_2026", "itr_cia_aberta_2026", "dfp_cia_aberta_2025"}; !slices.Equal(src.read, want) {
 		t.Errorf("read = %v, want %v", src.read, want)
 	}
 	if n != 1+2+2 || len(st.events) != 3 || st.events[0] != "market.fundamentals.imported" {
@@ -122,5 +126,27 @@ func TestImportFallsBackToTheRegisterOfLastYear(t *testing.T) {
 	}
 	if !slices.Equal(src.read, []string{"fca_cia_aberta_2025"}) {
 		t.Errorf("read = %v", src.read)
+	}
+}
+
+// TestImportReadsTheWholeHistory: the open data of the CVM starts with the
+// DFP of 2010 and the ITR of 2011, and only the newest register is read,
+// because an old one would replace the names and tickers of today.
+func TestImportReadsTheWholeHistory(t *testing.T) {
+	src := &source{published: map[string]string{"fca_cia_aberta_2026": "a"}}
+	st := &store{stamps: map[string]string{}}
+	if _, err := appfundamentals.NewImport(transactor{}, src, st, st, clock{}).Execute(context.Background(),
+		market.ImportInput{Date: calendar.Date(2026, 12, 23), Origin: system()}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"fca_cia_aberta_2026"}
+	for y := 2026; y >= 2010; y-- {
+		want = append(want, fmt.Sprintf("dfp_cia_aberta_%d", y))
+		if y >= 2011 {
+			want = append(want, fmt.Sprintf("itr_cia_aberta_%d", y))
+		}
+	}
+	if !slices.Equal(src.asked, want) {
+		t.Errorf("asked = %v\nwant %v", src.asked, want)
 	}
 }

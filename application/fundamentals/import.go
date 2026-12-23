@@ -52,9 +52,12 @@ type Store interface {
 	SetStamp(ctx context.Context, name, stamp string) error
 }
 
-// yearlyArchives covers the growth over five years, whose first year comes
-// with the statements of the year after it.
-const yearlyArchives = 6
+// The first archives of the open data of the CVM. The DFP of 2010 also holds
+// the figures of 2009.
+const (
+	FirstYearly    = 2010
+	FirstQuarterly = 2011
+)
 
 // Import stores the archives of the CVM that changed since the last run.
 type Import struct {
@@ -71,8 +74,11 @@ func NewImport(tx application.Transactor, source Source, store Store, recorder e
 }
 
 // Execute reads the register of the year of the date, or of the year
-// before while it is not published, then the yearly statements of six years
-// and the quarterly ones of two. It returns the number of records stored.
+// before while it is not published, then every yearly and quarterly archive
+// from that year back to the first, the newest first, so that the screener
+// works early in a long first run. Only the newest register is read: an old
+// one would replace the names and tickers of today. Archives unchanged since
+// the last run are not read again. It returns the number of records stored.
 func (uc *Import) Execute(ctx context.Context, input market.ImportInput) (int, error) {
 	var stamps map[string]string
 	if err := uc.tx.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
@@ -92,10 +98,12 @@ func (uc *Import) Execute(ctx context.Context, input market.ImportInput) (int, e
 	}
 	total += register
 	var archives []Archive
-	for y := year; y > year-yearlyArchives-1; y-- {
+	for y := year; y >= FirstYearly; y-- {
 		archives = append(archives, Archive{Yearly, y})
+		if y >= FirstQuarterly {
+			archives = append(archives, Archive{Quarterly, y})
+		}
 	}
-	archives = append(archives, Archive{Quarterly, year}, Archive{Quarterly, year - 1})
 	for _, a := range archives {
 		n, err := uc.archive(ctx, a, stamps, input.Origin)
 		total += n

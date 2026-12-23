@@ -305,7 +305,8 @@ type fundamentalsView struct {
 	Thresholds thresholdsView             `json:"thresholds"`
 }
 
-// maxPeriods bounds the periods of a response: seven years of filings.
+// maxPeriods bounds the periods of a response: the yearly and quarterly
+// filings since 2009, with room to spare.
 const maxPeriods = 500
 
 func (d API) getFundamentals(c *gin.Context) {

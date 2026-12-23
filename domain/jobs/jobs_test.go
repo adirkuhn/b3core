@@ -139,6 +139,10 @@ func TestHistoryStart(t *testing.T) {
 
 // A year of prices with options takes longer than the other jobs.
 func TestTimeout(t *testing.T) {
+	// The first fundamentals run reads every archive since 2010, about 600 MB.
+	if jobs.Timeout(jobs.Fundamentals) < time.Hour || jobs.Timeout(jobs.Fundamentals) >= jobs.StaleAfter {
+		t.Errorf("fundamentals timeout %v", jobs.Timeout(jobs.Fundamentals))
+	}
 	if jobs.Timeout(jobs.DailyPrices) != 10*time.Minute || jobs.Timeout(jobs.YearlyPrices) != time.Hour {
 		t.Errorf("timeouts %v and %v", jobs.Timeout(jobs.DailyPrices), jobs.Timeout(jobs.YearlyPrices))
 	}

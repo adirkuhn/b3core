@@ -103,7 +103,9 @@ func Timeout(job Name) time.Duration {
 	case YearlyPrices:
 		return time.Hour // a year with its options
 	case Fundamentals:
-		return 30 * time.Minute // nine archives of up to 30 MiB
+		// The first run reads every archive since 2010, about 600 MB. Each is
+		// saved on its own, so a retry goes on where the last attempt stopped.
+		return time.Hour
 	}
 	return 10 * time.Minute
 }

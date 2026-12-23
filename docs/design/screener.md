@@ -6,11 +6,11 @@ The screener checks liquid shares against six criteria and ranks them. The data 
 
 The `fundamentals` job reads the archives of `dados.cvm.gov.br`:
 
-- **FCA** of the year, or of the year before: the register of active companies, their sector and the tickers of their shares on the exchange.
-- **DFP** of the year and the six years before: the yearly statements.
-- **ITR** of the year and the year before: the quarterly statements.
+- **FCA** of the year, or of the year before: the register of active companies, their sector and the tickers of their shares on the exchange. Only the newest is read, because an old one would replace the names and tickers of today.
+- **DFP** of every year from 2010, the first in the open data, which also holds 2009: the yearly statements.
+- **ITR** of every year from 2011: the quarterly statements.
 
-It runs on Fridays at the time of the rates job, and an admin can run it by hand. A HEAD request gives each archive a stamp from its `Last-Modified` and `Content-Length`. Archives with the stamp of the last run are skipped. Each archive is saved in its own transaction with the `market.fundamentals.imported` event.
+The newest archives are read first, so that the screener works early in the first run, which reads about 600 MB in an hour at most; a retry goes on where it stopped. The composition of the capital exists only from 2020, so older years have no official share count. The job refuses a date before last year. It runs on Fridays at the time of the rates job, and an admin can run it by hand. A HEAD request gives each archive a stamp from its `Last-Modified` and `Content-Length`. Archives with the stamp of the last run are skipped. Each archive is saved in its own transaction with the `market.fundamentals.imported` event.
 
 Only consolidated statements are read: DRE, DVA, BPA, BPP and the composition of the capital. A filed period replaces a stored one only when its filing is as new or newer (`filed_for`, then `version`), so a restatement in a later DFP wins over the original. The tables (`companies`, `company_tickers`, `company_flows`, `company_balances`, `company_capital`, `cvm_archives`) hold public data and have no RLS, like the market tables. The app role may only read them.
 
