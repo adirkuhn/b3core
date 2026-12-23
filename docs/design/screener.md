@@ -16,6 +16,10 @@ Only consolidated statements are read: DRE, DVA, BPA, BPP and the composition of
 
 Amounts are kept in whole reais. The CVM files state their scale (`MIL` or `UNIDADE`). Profit per share is never scaled. Some companies state their share count in thousands; the count is corrected when profit divided by EPS agrees with the count times a thousand.
 
+## Dividends
+
+The dividend yield uses the interest on equity and dividends of the DVA (7.08.04.01 and 7.08.04.02): what the company declared for the fiscal year, from the same CVM files. The user chose this over the corporate actions of B3, which tell what was paid and when, but need data from the B3 site.
+
 ## Criteria
 
 The figures are the last twelve months: the last full year, or the year to date plus the last year minus the same months of that year.
@@ -49,4 +53,3 @@ The thresholds and the liquidity gate are settings of the `screener` group. Each
 ## Not built
 
 - Ceiling prices (Bazin, Graham, Lynch, DCF) with a margin of safety.
-- Dividends paid, from the B3 corporate actions. The DVA gives the dividends declared for the fiscal year.
