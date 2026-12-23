@@ -20,12 +20,21 @@ type legView struct {
 	Strike     float64 `json:"strike,omitempty"`
 	Price      float64 `json:"price"`
 	Quantity   int     `json:"quantity,omitempty"`
+	Expiry     string  `json:"expiry,omitempty"`
+}
+
+type payoffPointView struct {
+	Price  float64 `json:"price"`
+	Profit float64 `json:"profit"`
 }
 
 func viewLegs(legs strategy.Position) []legView {
 	views := make([]legView, len(legs))
 	for i, l := range legs {
-		views[i] = legView{string(l.Side), string(l.Instrument), l.Ticker, l.Strike, l.Price, l.Quantity}
+		views[i] = legView{Side: string(l.Side), Instrument: string(l.Instrument), Ticker: l.Ticker, Strike: l.Strike, Price: l.Price, Quantity: l.Quantity}
+		if l.Later != nil {
+			views[i].Expiry = formatDate(l.Later.Expiry)
+		}
 	}
 	return views
 }
@@ -72,28 +81,29 @@ func viewReturns(r *strategy.Returns) *returnsView {
 }
 
 type suggestionView struct {
-	ID              uuid.UUID    `json:"id"`
-	URI             string       `json:"uri"`
-	Underlying      string       `json:"underlying"`
-	Date            string       `json:"date"`
-	Structure       string       `json:"structure"`
-	Regime          string       `json:"regime"`
-	Bracket         string       `json:"iv_bracket"`
-	Season          string       `json:"season"`
-	Expiry          string       `json:"expiry"`
-	Legs            []legView    `json:"legs"`
-	Cost            float64      `json:"cost"`
-	MaxProfit       *float64     `json:"max_profit,omitempty"`
-	MaxLoss         *float64     `json:"max_loss,omitempty"`
-	Breakevens      []float64    `json:"breakevens"`
-	Levels          levelsView   `json:"levels"`
-	ProbChart       float64      `json:"prob_chart"`
-	ProbTheoretical float64      `json:"prob_theoretical"`
-	ProbHistorical  *historyView `json:"prob_historical,omitempty"`
-	Plan            *planView    `json:"plan,omitempty"`
-	Returns         *returnsView `json:"returns,omitempty"`
-	Status          string       `json:"status"`
-	CreatedAt       time.Time    `json:"created_at"`
+	ID              uuid.UUID         `json:"id"`
+	URI             string            `json:"uri"`
+	Underlying      string            `json:"underlying"`
+	Date            string            `json:"date"`
+	Structure       string            `json:"structure"`
+	Regime          string            `json:"regime"`
+	Bracket         string            `json:"iv_bracket"`
+	Season          string            `json:"season"`
+	Expiry          string            `json:"expiry"`
+	Legs            []legView         `json:"legs"`
+	Payoff          []payoffPointView `json:"payoff,omitempty"`
+	Cost            float64           `json:"cost"`
+	MaxProfit       *float64          `json:"max_profit,omitempty"`
+	MaxLoss         *float64          `json:"max_loss,omitempty"`
+	Breakevens      []float64         `json:"breakevens"`
+	Levels          levelsView        `json:"levels"`
+	ProbChart       float64           `json:"prob_chart"`
+	ProbTheoretical float64           `json:"prob_theoretical"`
+	ProbHistorical  *historyView      `json:"prob_historical,omitempty"`
+	Plan            *planView         `json:"plan,omitempty"`
+	Returns         *returnsView      `json:"returns,omitempty"`
+	Status          string            `json:"status"`
+	CreatedAt       time.Time         `json:"created_at"`
 }
 
 func viewSuggestion(s strategy.Suggestion) suggestionView {
@@ -109,6 +119,9 @@ func viewSuggestion(s strategy.Suggestion) suggestionView {
 	}
 	if profit, limited := s.Legs.MaxProfit(); limited {
 		view.MaxProfit = &profit
+	}
+	for _, c := range s.Legs.Curve() {
+		view.Payoff = append(view.Payoff, payoffPointView{Price: c.Price, Profit: c.Profit})
 	}
 	if p := s.Plan; p != nil {
 		view.Plan = &planView{ExitBy: formatDate(p.ExitBy), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,

@@ -37,6 +37,7 @@
 	const history = $derived(suggestion.prob_historical);
 	const units = $derived(quantity >= 1 ? quantity : 1);
 	const sized = $derived(suggestion.legs.map((l) => ({ ...l, quantity: units * (l.quantity ?? 1) })));
+	const curve = $derived(suggestion.payoff?.map((p) => ({ price: p.price, profit: p.profit * units })));
 	const levels = $derived(suggestion.levels);
 	const targets = $derived([levels.target_lower, levels.target_upper].filter((n) => n !== undefined));
 	const stops = $derived([levels.stop_lower, levels.stop_upper].filter((n) => n !== undefined));
@@ -182,10 +183,12 @@
 						strike: formatPrice(leg.strike)
 					})}{/if}
 				{t('idea.at', { price: formatPrice(leg.price) })}
+				{#if leg.expiry}{t('idea.later', { day: formatDay(leg.expiry) })}{/if}
 			</li>
 		{/each}
 	</ul>
-	<Payoff legs={sized} spot={suggestion.levels.entry} {marks} height={200} />
+	<Payoff legs={sized} spot={suggestion.levels.entry} {marks} height={200} {curve} />
+	{#if curve}<p class="hint">{t('idea.curve')}</p>{/if}
 	<dl>
 		<dt>{t('idea.breakeven')}</dt>
 		<dd>

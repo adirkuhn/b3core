@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
-import { payoffPoints, priceRange, profitAt } from './payoff.ts';
+import { curveAt, curveWithin, payoffPoints, priceRange, profitAt } from './payoff.ts';
 
 const leg = (
 	side: 'buy' | 'sell',
@@ -40,5 +40,26 @@ describe('payoff', () => {
 		expect(low).toBeGreaterThanOrEqual(0);
 		// A target or stop far away is drawn too.
 		expect(priceRange(spread, 41, [30])[0]).toBeLessThan(30);
+	});
+});
+
+describe('a curve from the server', () => {
+	const curve = [
+		{ price: 10, profit: -1 },
+		{ price: 20, profit: 1 },
+		{ price: 30, profit: 0 }
+	];
+	it('reads between its points, and keeps its ends beyond them', () => {
+		expect(curveAt(curve, 15)).toBeCloseTo(0);
+		expect(curveAt(curve, 25)).toBeCloseTo(0.5);
+		expect(curveAt(curve, 5)).toBe(-1);
+		expect(curveAt(curve, 40)).toBe(0);
+	});
+	it('keeps the points inside a range, with its ends', () => {
+		expect(curveWithin(curve, [12, 25])).toEqual([
+			{ price: 12, profit: expect.closeTo(-0.6) },
+			{ price: 20, profit: 1 },
+			{ price: 25, profit: 0.5 }
+		]);
 	});
 });

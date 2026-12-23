@@ -2846,10 +2846,33 @@
 					"legs": {
 						"type": "array",
 						"minItems": 1,
-						"maxItems": 4,
-						"description": "The engine suggests two legs or more; a strategy built by hand may have one",
+						"maxItems": 8,
+						"description": "The engine suggests two legs or more",
+						"up to seven; a strategy built by hand has at most four": null,
 						"items": {
 							"$ref": "#/components/schemas/Leg"
+						}
+					},
+					"payoff": {
+						"type": "array",
+						"maxItems": 200,
+						"description": "Only when a leg expires later: the result per unit at the expiry, in the pricing model, which is not straight\nbetween strikes. Without it the legs describe the result\n",
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"price",
+								"profit"
+							],
+							"properties": {
+								"price": {
+									"type": "number",
+									"minimum": 0
+								},
+								"profit": {
+									"type": "number"
+								}
+							}
 						}
 					},
 					"cost": {
@@ -2932,6 +2955,12 @@
 					"hexabox",
 					"booster_vertical",
 					"booster_reverse",
+					"diagonal_booster",
+					"horizontal_call_booster",
+					"horizontal_put_booster",
+					"reverse_diagonal_booster",
+					"time_slide",
+					"slide_leao",
 					"custom"
 				],
 				"description": "custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md"
@@ -2979,6 +3008,12 @@
 						"maximum": 100000000,
 						"description": "Units. Suggestions are priced per unit",
 						"so their legs have one": null
+					},
+					"expiry": {
+						"type": "string",
+						"format": "date",
+						"description": "Only on an option that expires after the expiry of its strategy. At that expiry it is valued in the pricing model",
+						"not at its intrinsic value": null
 					}
 				}
 			},

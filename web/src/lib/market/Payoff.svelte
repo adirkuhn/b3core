@@ -2,11 +2,18 @@
 	import type { Schemas } from '#lib/api/client.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatMoney, formatPrice } from '#lib/i18n/format.ts';
-	import { payoffPoints, priceRange, profitAt } from './payoff.ts';
+	import { curveAt, curveWithin, payoffPoints, priceRange, profitAt, type PayoffPoint } from './payoff.ts';
 
 	type Mark = { price: number; label: string; kind?: 'target' | 'stop' | 'danger' };
-	type Props = { legs: Schemas['Leg'][]; spot: number; marks?: Mark[]; height?: number };
-	let { legs, spot, marks = [], height = 260 }: Props = $props();
+	type Props = {
+		legs: Schemas['Leg'][];
+		spot: number;
+		marks?: Mark[];
+		height?: number;
+		/** The result sent by the server when legs expire later, in reais. */
+		curve?: PayoffPoint[] | undefined;
+	};
+	let { legs, spot, marks = [], height = 260, curve }: Props = $props();
 
 	const id = $props.id();
 	let width = $state(640);
@@ -19,7 +26,7 @@
 			marks.map((m) => m.price)
 		)
 	);
-	const points = $derived(payoffPoints(legs, range));
+	const points = $derived(curve ? curveWithin(curve, range) : payoffPoints(legs, range));
 	const profits = $derived(points.map((p) => p.profit));
 	const top = $derived(Math.max(...profits, 0));
 	const bottom = $derived(Math.min(...profits, 0));
@@ -30,7 +37,7 @@
 	const line = $derived(points.map((p) => `${x(p.price)},${y(p.profit)}`).join(' '));
 	const area = $derived(`${x(range[0])},${y(0)} ${line} ${x(range[1])},${y(0)}`);
 	const ticks = $derived(Array.from({ length: 5 }, (_, i) => range[0] + ((range[1] - range[0]) * i) / 4));
-	const hovered = $derived(hover === undefined ? 0 : profitAt(legs, hover));
+	const hovered = $derived(hover === undefined ? 0 : curve ? curveAt(curve, hover) : profitAt(legs, hover));
 	const shown = $derived(marks.filter((m) => m.price > range[0] && m.price < range[1]));
 
 	function move(event: PointerEvent) {

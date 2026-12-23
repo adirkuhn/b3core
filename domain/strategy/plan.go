@@ -82,7 +82,8 @@ func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) P
 		p.ExitBy = calendar.SessionsBefore(expiry, debitExitSessions)
 		p.Danger = new(legs[1].Strike)
 	case Sigo, BrokenWingPut, EquityButterfly, CoveredStrangle, CoveredStraddle, Slide, LeveragedFence, Hexabox,
-		BoosterVertical, BoosterReverse:
+		BoosterVertical, BoosterReverse, DiagonalBooster, HorizontalCallBooster, HorizontalPutBooster,
+		ReverseDiagonalBooster, TimeSlide, SlideLeao:
 		// Several legs are unwound together before the expiry, so that none is
 		// exercised alone and the fees of exercise are not paid.
 		p.ExitBy = calendar.SessionsBefore(expiry, debitExitSessions)

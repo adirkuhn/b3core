@@ -24,6 +24,7 @@ import (
 var (
 	friday  = calendar.Date(2026, 12, 18)
 	january = calendar.Date(2027, 1, 15)
+	march   = calendar.Date(2027, 3, 19)
 )
 
 type fakeMarket struct {

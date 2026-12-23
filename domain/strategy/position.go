@@ -39,6 +39,19 @@ type Leg struct {
 	// Quantity is one in suggestions, which are priced per unit, except for
 	// ratios such as the two calls bought in a call backspread.
 	Quantity int
+	// Later is set on an option that expires after the position's expiry.
+	Later *Later
+}
+
+// Later describes an option that outlives the expiry of its position: at
+// that expiry it is still worth its price in the pricing model.
+type Later struct {
+	Expiry time.Time
+	// Years is the time it still has at the expiry of the position.
+	Years      float64
+	Volatility float64
+	// Rate is continuously compounded.
+	Rate float64
 }
 
 // sign is the units held: negative when sold.
@@ -51,6 +64,13 @@ func (l Leg) sign() float64 {
 
 // valueAt returns what one bought unit is worth at expiry.
 func (l Leg) valueAt(spot float64) float64 {
+	if l.Later != nil && l.Instrument != Stock && spot > 0 {
+		kind := pricing.Call
+		if l.Instrument == Put {
+			kind = pricing.Put
+		}
+		return pricing.Option{Kind: kind, Spot: spot, Strike: l.Strike, Years: l.Later.Years, Rate: l.Later.Rate}.Price(l.Later.Volatility)
+	}
 	switch l.Instrument {
 	case Call:
 		return math.Max(spot-l.Strike, 0)
@@ -61,8 +81,39 @@ func (l Leg) valueAt(spot float64) float64 {
 	}
 }
 
-// Position is a set of legs that expire on the same day.
+// Position is a set of legs measured at one expiry. Legs that expire later
+// carry Later.
 type Position []Leg
+
+// curved tells a position whose result is no longer straight between its
+// strikes, because some legs still have time value.
+func (p Position) curved() bool {
+	for _, l := range p {
+		if l.Later != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// gridSteps is how finely a curved position is sampled.
+const gridSteps = 800
+
+// samples are the prices at which a position is measured: its corners and,
+// when curved, a fine grid up to three times its highest strike.
+func (p Position) samples() []float64 {
+	corners := p.corners()
+	if !p.curved() {
+		return corners
+	}
+	top := 3 * corners[len(corners)-1]
+	out := slices.Clone(corners)
+	for i := 1; i <= gridSteps; i++ {
+		out = append(out, top*float64(i)/gridSteps)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
 
 // Cost is the net price of the position. It is negative when money is received.
 func (p Position) Cost() float64 {
@@ -108,7 +159,7 @@ func (p Position) corners() []float64 {
 // MaxProfit returns false when the profit has no limit.
 func (p Position) MaxProfit() (float64, bool) {
 	best := math.Inf(-1)
-	for _, corner := range p.corners() {
+	for _, corner := range p.samples() {
 		best = math.Max(best, p.ProfitAt(corner))
 	}
 	return best, p.slopeAbove() <= 0
@@ -117,7 +168,7 @@ func (p Position) MaxProfit() (float64, bool) {
 // MaxLoss returns the loss as a positive number, or false when it has no limit.
 func (p Position) MaxLoss() (float64, bool) {
 	worst := math.Inf(1)
-	for _, corner := range p.corners() {
+	for _, corner := range p.samples() {
 		worst = math.Min(worst, p.ProfitAt(corner))
 	}
 	return -worst, p.slopeAbove() >= 0
@@ -125,6 +176,9 @@ func (p Position) MaxLoss() (float64, bool) {
 
 // Breakevens returns the prices at which the result changes sign.
 func (p Position) Breakevens() []float64 {
+	if p.curved() {
+		return p.curvedBreakevens()
+	}
 	var found []float64
 	corners := p.corners()
 	for i, low := range corners {
@@ -141,6 +195,61 @@ func (p Position) Breakevens() []float64 {
 		if at := low - from/slope; at > low && at <= high {
 			found = append(found, at)
 		}
+	}
+	return found
+}
+
+// CurvePoint is the result of a position at a price of the share.
+type CurvePoint struct {
+	Price  float64
+	Profit float64
+}
+
+// curvePoints is how many points describe a curved position.
+const curvePoints = 161
+
+// Curve describes the result of a position with later legs, from a quarter
+// of its lowest strike to twice its highest, through every strike, where
+// the result turns. It is nil for a position whose result is straight
+// between strikes, which its legs describe.
+func (p Position) Curve() []CurvePoint {
+	if !p.curved() {
+		return nil
+	}
+	corners := p.corners()
+	low, high := corners[min(1, len(corners)-1)]/4, 2*corners[len(corners)-1]
+	prices := slices.DeleteFunc(slices.Clone(corners), func(c float64) bool { return c < low })
+	for i := range curvePoints {
+		prices = append(prices, low+(high-low)*float64(i)/(curvePoints-1))
+	}
+	slices.Sort(prices)
+	prices = slices.Compact(prices)
+	out := make([]CurvePoint, len(prices))
+	for i, price := range prices {
+		out[i] = CurvePoint{Price: price, Profit: p.ProfitAt(price)}
+	}
+	return out
+}
+
+// curvedBreakevens finds the changes of sign between samples, by bisection.
+func (p Position) curvedBreakevens() []float64 {
+	var found []float64
+	samples := p.samples()
+	for i := 1; i < len(samples); i++ {
+		low, high := samples[i-1], samples[i]
+		a, b := p.ProfitAt(low), p.ProfitAt(high)
+		if a == 0 || math.Signbit(a) == math.Signbit(b) {
+			continue
+		}
+		for range 60 {
+			middle := (low + high) / 2
+			if math.Signbit(p.ProfitAt(middle)) == math.Signbit(a) {
+				low = middle
+			} else {
+				high = middle
+			}
+		}
+		found = append(found, (low+high)/2)
 	}
 	return found
 }

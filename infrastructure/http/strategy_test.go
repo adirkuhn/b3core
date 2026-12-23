@@ -114,7 +114,20 @@ func (f fakeSuggestions) List(_ context.Context, user identity.Identity, filter 
 	unknown.History = nil
 	unknown.Legs = unknown.Legs[:1]
 	unknown.Legs = append(unknown.Legs, strategy.Leg{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDA440", Strike: 44, Price: 0.5, Quantity: 1})
-	return []strategy.Suggestion{unknown, sampleSuggestion()}, f.err
+	return []strategy.Suggestion{unknown, sampleSuggestion(), twoExpiries()}, f.err
+}
+
+// twoExpiries has seven legs, one of which expires later.
+func twoExpiries() strategy.Suggestion {
+	s := sampleSuggestion()
+	s.Key.Structure, s.Idea.Structure = strategy.Hexabox, strategy.Hexabox
+	s.Legs = nil
+	for i := range 6 {
+		s.Legs = append(s.Legs, strategy.Leg{Side: strategy.Sell, Instrument: strategy.Put, Ticker: "ABCDX38", Strike: float64(30 + i), Price: 0.1, Quantity: 1})
+	}
+	s.Legs = append(s.Legs, strategy.Leg{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDY41", Strike: 41, Price: 2, Quantity: 7,
+		Later: &strategy.Later{Expiry: march, Years: 0.1, Volatility: 0.3, Rate: 0.128}})
+	return s
 }
 func (f fakeSuggestions) Find(_ context.Context, user identity.Identity, _ uuid.UUID) (strategy.Suggestion, error) {
 	f.user = user
@@ -193,6 +206,7 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"POST", "/assets/ABCD4/strategies", order, strategy.ErrTooManyStrategies, 409, "TOO_MANY_STRATEGIES"},
 		{"POST", "/assets/ABCD4/strategies", `{"legs":[]}`, nil, 400, "VALIDATION_FAILED"},
 		{"GET", "/suggestions?limit=1&status=open", "", nil, 200, ""},
+		{"GET", "/suggestions?limit=5", "", nil, 200, ""},
 		{"GET", "/suggestions?status=x", "", nil, 400, "INVALID_PARAMETER"},
 		{"GET", "/suggestions?cursor=x", "", nil, 400, "INVALID_PARAMETER"},
 		{"GET", "/suggestions/" + entityID, "", nil, 200, ""},
@@ -278,6 +292,11 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	if f.desk.user != user || f.desk.filter.Limit != 2 || f.desk.filter.Status != strategy.Open || f.desk.filter.Before.UUID.String() != entityID ||
 		!strings.Contains(body, "next_cursor") || !strings.Contains(body, `"max_profit":2.5`) || strings.Contains(body, "prob_historical") {
 		t.Errorf("filter = %+v, body = %s", f.desk.filter, body)
+	}
+	// A leg that expires later says when, and the curve describes the result.
+	if body := do("GET", "/suggestions?limit=5", ""); !strings.Contains(body, `"expiry":"2027-03-19"`) ||
+		strings.Count(body, `"payoff":[{"price":`) != 1 {
+		t.Errorf("two expiries: %s", body)
 	}
 	if body := do("GET", "/suggestions/"+entityID, ""); strings.Contains(body, "max_profit") || !strings.Contains(body, `"rate":0.25`) {
 		t.Errorf("a straddle has no limit: %s", body)

@@ -1433,7 +1433,7 @@ export interface components {
          * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md
          * @enum {string}
          */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "custom";
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -1445,6 +1445,11 @@ export interface components {
             price: number;
             /** @description Units. Suggestions are priced per unit */
             quantity?: number;
+            /**
+             * Format: date
+             * @description Only on an option that expires after the expiry of its strategy. At that expiry it is valued in the pricing model
+             */
+            expiry?: string;
         };
         /**
          * @description A leg as you ask for it. Its price is the last trade of the session
@@ -1700,8 +1705,16 @@ export interface components {
             season: "carnival" | "year_end" | "copom_week" | "expiry_week" | "ordinary";
             /** Format: date */
             expiry: string;
-            /** @description The engine suggests two legs or more; a strategy built by hand may have one */
+            /** @description The engine suggests two legs or more */
             legs: components["schemas"]["Leg"][];
+            /**
+             * @description Only when a leg expires later: the result per unit at the expiry, in the pricing model, which is not straight
+             *     between strikes. Without it the legs describe the result
+             */
+            payoff?: {
+                price: number;
+                profit: number;
+            }[];
             /** @description Net price per unit, negative when received */
             cost: number;
             /** @description Per unit. Absent when it has no limit */

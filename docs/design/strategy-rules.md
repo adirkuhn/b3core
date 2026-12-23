@@ -81,7 +81,24 @@ Differences from the videos, so that no suggestion can lose without limit:
 - The Hexabox's call slide sells a call above another without cover, so a far call is bought against a rally.
 - The leveraged fence's video shows no cover for its call sold; it gets the same far call as the Monster Slide.
 
-The structures with two expiries (diagonal, horizontal and diagonal reverse boosters, temporal slide) need a pricing of the long leg at the first expiry and come in a later batch.
+The structures with two expiries follow below.
+
+## Two expiries (batch 4)
+
+Options of the near expiry (the usual menu) are sold against options of a later one: the expiry closest to 21 sessions after the near one, at least 10 and at most 130 later. A leg of the later expiry carries `Later` (its expiry, the years it still has at the near expiry, its implied volatility and the rate). At the near expiry it is valued with Black-Scholes, not at its intrinsic value, so the result is curved between strikes: maximum, minimum and break-evens are measured on a grid of 800 prices up to three times the highest strike, and break-evens are refined by bisection. The API sends such a suggestion's result as `payoff` points (161 plus the strikes), which the card draws and labels as estimated; each later leg has its `expiry`.
+
+| Structure | Legs | Money rule |
+|---|---|---|
+| Diagonal booster | hold the share; sell 2 near calls at the money; buy 1 later call at least a gap lower | the options cost at most `strategy.max_debit_share` of the distance between strikes |
+| Horizontal booster with calls | hold the share; sell 2 near calls at the money; buy 1 later call at the same strike | a credit for the options |
+| Horizontal booster with puts | sell 2 near puts at the money; buy 1 later put at the same strike | a credit |
+| Reverse diagonal booster | sell 2 near puts at the money; buy the deepest later put at least a gap higher that they pay for | zero cost or a credit |
+| Time slide | buy the first later put in the money; sell the next near put a gap lower and another at or below the support | a debit of at most `strategy.max_debit_share` of the distance from the put bought to the lowest |
+| Slide Leão | buy the first later put in the money, sell the next later put a gap lower; sell a near put a gap below that and the price, at or below the support | zero cost or a credit |
+
+A horizontal booster uses the strike nearest to the money (delta within 0.12 of one half) that trades in both expiries.
+
+When, as the user chose on 2026-12-23 after the videos: only while options are rich, since the near legs are sold (textbooks buy calendars while volatility is cheap, for their vega). And only at a level: the call versions (diagonal and horizontal with calls) within one ATR of the resistance or the call wall, the put versions within one ATR of the support or the put wall. Uptrend: diagonal, reverse diagonal, time slide, Slide Leão. Range: both horizontals. Each is unwound 5 sessions before the near expiry.
 
 ## Gamma levels and the location of a setup
 
@@ -102,6 +119,7 @@ The builder draws the strategy like a custom symbol: the net price of one unit i
 
 ## Contract and storage
 
+- Batch 4: `Structure` gains the six two-expiry names; `Leg` gains `expiry` and `Suggestion` gains `payoff`. `Suggestion.legs` allows eight, since the Hexabox has seven.
 - Batch 3: `Structure` gains the eleven names above. Each has a name and an explanation on the card, in both languages.
 - Batch 2: `VolatilityRank` gains `percentile`, `Analysis` gains `iv_reading`, `Structure` gains `call_backspread`, `Plan` gains `danger` and `profit_at_target` (stored in the plan JSON column, so no migration). Four settings in the strategy group set the thresholds.
 

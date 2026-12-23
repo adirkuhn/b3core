@@ -494,6 +494,26 @@ const en = {
 	'idea.expires': 'expires {day}',
 	'structure.rate_trade': 'Rate trade',
 	'structure.call_backspread': 'Boi (call backspread)',
+	'structure.diagonal_booster': 'Diagonal booster',
+	'structure.diagonal_booster.help':
+		'Hold the share, sell two calls at the money and buy one call of a later expiry a little in the money, for almost nothing. Earns more than a covered call on a sideways or rising price; when the near calls expire the later one is still worth something. Suggested near a ceiling while options are rich.',
+	'structure.horizontal_call_booster': 'Horizontal booster with calls',
+	'structure.horizontal_call_booster.help':
+		'Hold the share, sell two calls at the money and buy one of a later expiry at the same strike, for a credit. Gains most if the price stays at the strike; the later call covers the second call sold. Suggested near a ceiling while options are rich.',
+	'structure.horizontal_put_booster': 'Horizontal booster with puts',
+	'structure.horizontal_put_booster.help':
+		'Sell two puts at the money and buy one of a later expiry at the same strike, for a credit. Gains most if the price stays at the strike; on a fall you may buy the share, with the later put still held. Suggested near a floor while options are rich.',
+	'structure.reverse_diagonal_booster': 'Reverse diagonal booster',
+	'structure.reverse_diagonal_booster.help':
+		'Sell two puts at the money and buy one of a later expiry in the money that they pay for. Gains most if the price stays at the strike sold; below it you buy the share at a lower effective price. Suggested near a floor while options are rich.',
+	'structure.time_slide': 'Time slide',
+	'structure.time_slide.help':
+		'A slide whose bought put expires later: buy it in the money, sell a near put next to it and another at the support. Earns more than a slide when the price moves sideways, since the later put keeps its value. Suggested near a floor while options are rich.',
+	'structure.slide_leao': 'Slide Leão',
+	'structure.slide_leao.help':
+		'Buy a put spread of a later expiry in the money and sell a near put below it, at the support, that pays for it. If the near put expires worthless you keep the spread for free; on a fall it gains. Suggested near a floor while options are rich.',
+	'idea.later': '(expires {day})',
+	'idea.curve': 'Estimated at the first expiry: legs that expire later are valued in the pricing model.',
 	'gamma.title': 'Open options',
 	'gamma.what':
 		'Where the open options of this asset may hold or push its price. Dealers who sold options hedge with shares: around the walls they tend to sell rallies and buy falls. Counted from the open contracts of the last session, of every expiry.',
@@ -1171,6 +1191,26 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.expires': 'vence em {day}',
 	'structure.rate_trade': 'Operação de taxa',
 	'structure.call_backspread': 'Boi (call backspread)',
+	'structure.diagonal_booster': 'Booster diagonal',
+	'structure.diagonal_booster.help':
+		'Tem a ação, vende duas calls no dinheiro e compra uma call de vencimento posterior um pouco dentro do dinheiro, quase sem custo. Ganha mais que a venda coberta com preço de lado ou em alta; quando as calls próximas vencem, a posterior ainda vale algo. Sugerido perto de um teto com opções caras.',
+	'structure.horizontal_call_booster': 'Booster horizontal com calls',
+	'structure.horizontal_call_booster.help':
+		'Tem a ação, vende duas calls no dinheiro e compra uma de vencimento posterior no mesmo strike, com crédito. Ganha mais se o preço ficar no strike; a call posterior cobre a segunda call vendida. Sugerido perto de um teto com opções caras.',
+	'structure.horizontal_put_booster': 'Booster horizontal com puts',
+	'structure.horizontal_put_booster.help':
+		'Vende duas puts no dinheiro e compra uma de vencimento posterior no mesmo strike, com crédito. Ganha mais se o preço ficar no strike; na queda pode comprar a ação, mantendo a put posterior. Sugerido perto de um piso com opções caras.',
+	'structure.reverse_diagonal_booster': 'Booster diagonal reverso',
+	'structure.reverse_diagonal_booster.help':
+		'Vende duas puts no dinheiro e compra uma de vencimento posterior dentro do dinheiro, paga por elas. Ganha mais se o preço ficar no strike vendido; abaixo dele compra a ação a um preço efetivo menor. Sugerido perto de um piso com opções caras.',
+	'structure.time_slide': 'Slide temporal',
+	'structure.time_slide.help':
+		'Um slide cuja put comprada vence depois: compra-a dentro do dinheiro, vende uma put próxima ao lado e outra no suporte. Ganha mais que o slide com o preço de lado, porque a put posterior mantém valor. Sugerido perto de um piso com opções caras.',
+	'structure.slide_leao': 'Slide Leão',
+	'structure.slide_leao.help':
+		'Compra uma trava de puts de vencimento posterior dentro do dinheiro e vende uma put próxima abaixo dela, no suporte, que a paga. Se a put próxima virar pó, a trava fica de graça; na queda ela ganha. Sugerido perto de um piso com opções caras.',
+	'idea.later': '(vence {day})',
+	'idea.curve': 'Estimado no primeiro vencimento: pernas que vencem depois são avaliadas no modelo de preço.',
 	'gamma.title': 'Opções em aberto',
 	'gamma.what':
 		'Onde as opções em aberto deste ativo podem segurar ou empurrar o preço. Quem vendeu opções se protege com ações: perto das paredes tende a vender nas altas e comprar nas quedas. Contado pelos contratos em aberto do último pregão, de todos os vencimentos.',

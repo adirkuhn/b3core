@@ -99,13 +99,18 @@ type Situation struct {
 // Suggest returns the positions that fit, if any.
 func Suggest(s Situation) []Idea {
 	usual, ok1 := newMenu(s, nearestExpiry, typicalExpiry, farthestExpiry)
+	usual = usual.withLater(s)
 	debit, ok2 := newMenu(s, s.Rules.DebitMinSessions, s.Rules.DebitMinSessions, farthestDebit)
 	if !ok1 && !ok2 {
 		return nil
 	}
-	trigger := located(s, setupOf(s))
+	walls := wallsOf(s)
+	trigger := located(s, walls, setupOf(s))
 	var ideas []Idea
 	for _, structure := range structuresFor(s, usual.sessions, trigger) {
+		if twoExpiries(structure) && !atLevel(s, walls, callSide(structure)) {
+			continue
+		}
 		m, ok := usual, ok1
 		if longer(structure) {
 			m, ok = debit, ok2
@@ -173,27 +178,44 @@ func setupOf(s Situation) *chart.Setup {
 // located keeps a setup only where it means something: within an ATR of a
 // level it can turn at. Below the price that is the support or the put
 // wall, above it the resistance or the call wall.
-func located(s Situation, setup *chart.Setup) *chart.Setup {
-	if setup == nil || s.Chart.Indicators.ATR == nil {
+func located(s Situation, walls *market.Gamma, setup *chart.Setup) *chart.Setup {
+	if setup == nil || !atLevel(s, walls, setup.Direction == chart.Bearish) {
 		return nil
 	}
+	return setup
+}
+
+// wallsOf reads the walls of the open options, nil without open interest.
+func wallsOf(s Situation) *market.Gamma {
+	if g, ok := market.GammaOf(s.Spot, s.Date, s.Selic, s.Options); ok {
+		return &g
+	}
+	return nil
+}
+
+// atLevel tells whether the price is within an ATR of a floor, the support
+// or the put wall, or with ceiling of the resistance or the call wall.
+func atLevel(s Situation, walls *market.Gamma, ceiling bool) bool {
+	if s.Chart.Indicators.ATR == nil {
+		return false
+	}
 	levels := []float64{s.Chart.Support}
-	if setup.Direction == chart.Bearish {
+	if ceiling {
 		levels = []float64{s.Chart.Resistance}
 	}
-	if g, ok := market.GammaOf(s.Spot, s.Date, s.Selic, s.Options); ok {
-		if setup.Direction == chart.Bearish {
-			levels = append(levels, g.CallWall)
+	if walls != nil {
+		if ceiling {
+			levels = append(levels, walls.CallWall)
 		} else {
-			levels = append(levels, g.PutWall)
+			levels = append(levels, walls.PutWall)
 		}
 	}
 	for _, level := range levels {
 		if math.Abs(s.Spot-level) <= *s.Chart.Indicators.ATR {
-			return setup
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 // triggered is the debit spread that a setup calls for.
@@ -224,7 +246,8 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 		case Low:
 			return []Structure{BullCallSpread, CallBackspread, MonsterSlide, RateTrade}
 		case High:
-			return []Structure{BullPutSpread, CoveredCall, Sigo, Slide, CoveredStrangle, BoosterVertical, BoosterReverse, RateTrade}
+			return []Structure{BullPutSpread, CoveredCall, Sigo, Slide, CoveredStrangle, BoosterVertical, BoosterReverse,
+				DiagonalBooster, ReverseDiagonalBooster, TimeSlide, SlideLeao, RateTrade}
 		default:
 			return []Structure{Collar, RateTrade}
 		}
@@ -240,7 +263,8 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 	default:
 		switch {
 		case bracket == High:
-			return []Structure{IronCondor, CoveredCall, EquityButterfly, CoveredStraddle, Hexabox, RateTrade}
+			return []Structure{IronCondor, CoveredCall, EquityButterfly, CoveredStraddle, Hexabox, HorizontalCallBooster,
+				HorizontalPutBooster, RateTrade}
 		case bracket == Low && s.Calendar.CopomKnown && s.Calendar.SessionsToCopom < sessionsToExpiry:
 			return []Structure{LongStraddle, RateTrade}
 		default:
@@ -267,12 +291,16 @@ type menu struct {
 	spot     float64
 	stock    Leg
 	options  []market.OptionQuote
+	// rate is the risk-free rate, continuously compounded.
+	riskFree float64
+	// later is the menu of a later expiry, for structures with two.
+	later *menu
 }
 
 // newMenu takes the expiry from nearest to farthest sessions away that is
 // closest to typical.
 func newMenu(s Situation, nearest, typical, farthest int) (menu, bool) {
-	m := menu{spot: s.Spot}
+	m := menu{spot: s.Spot, riskFree: pricing.ContinuousRate(s.Selic)}
 	distance := math.MaxInt
 	for _, o := range s.Options {
 		if o.Valuation == nil || o.Trades < minTrades {
@@ -367,6 +395,18 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 		return m.boosterVertical(rules.MaxDebitShare)
 	case BoosterReverse:
 		return m.boosterReverse()
+	case DiagonalBooster:
+		return m.diagonalBooster(rules.MaxDebitShare)
+	case HorizontalCallBooster:
+		return m.horizontalBooster(pricing.Call)
+	case HorizontalPutBooster:
+		return m.horizontalBooster(pricing.Put)
+	case ReverseDiagonalBooster:
+		return m.reverseDiagonal()
+	case TimeSlide:
+		return m.timeSlide(s.Chart.Support, rules.MaxDebitShare)
+	case SlideLeao:
+		return m.slideLeao(s.Chart.Support)
 	case LongStraddle:
 		call, ok1 := m.find(Buy, pricing.Call, 0.50, 0, highest)
 		put, ok2 := m.find(Buy, pricing.Put, 0.50, math.Nextafter(call.Strike, 0), math.Nextafter(call.Strike, highest))
@@ -479,7 +519,7 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 	}
 	switch structure {
 	case BullCallSpread, BullPutSpread, CoveredCall, CallBackspread, Sigo, Slide, CoveredStrangle, BoosterVertical,
-		BoosterReverse, MonsterSlide:
+		BoosterReverse, MonsterSlide, DiagonalBooster, ReverseDiagonalBooster, TimeSlide, SlideLeao:
 		if d := s.Spot - s.Chart.Support; d > 0 {
 			risk = math.Min(risk, math.Max(d, noise))
 		}
@@ -502,7 +542,7 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 		if b := legs.Breakevens(); len(b) == 2 {
 			l.TargetLower, l.TargetUpper = &b[0], &b[1]
 		}
-	case EquityButterfly, CoveredStraddle, Hexabox:
+	case EquityButterfly, CoveredStraddle, Hexabox, HorizontalCallBooster, HorizontalPutBooster:
 		// Sideways structures lose outside their break-evens.
 		if b := legs.Breakevens(); len(b) > 0 {
 			l.StopLower = &b[0]
