@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -29,9 +30,29 @@ func yearFile(trailerCount int, days ...string) []byte {
 	return []byte(strings.Join(lines, "\r\n") + "\r\n")
 }
 
+// passes reads the same bytes on each pass.
+func passes(data []byte) func(func(io.Reader) error) error {
+	return func(read func(io.Reader) error) error { return read(bytes.NewReader(data)) }
+}
+
+// TestParseYearGathersEachSession: the annual files of B3 are not ordered by
+// date, and the records of a day come in several blocks.
+func TestParseYearGathersEachSession(t *testing.T) {
+	var dates []string
+	var options []int
+	err := b3.ParseYear(passes(yearFile(-1, "20260302", "20260105", "20260302", "20260105", "20260106")), 2026, func(day market.Day) error {
+		dates = append(dates, day.Date.Format(time.DateOnly))
+		options = append(options, len(day.Options))
+		return nil
+	})
+	if err != nil || strings.Join(dates, " ") != "2026-01-05 2026-01-06 2026-03-02" || fmt.Sprint(options) != "[2 1 2]" {
+		t.Errorf("ParseYear() = %v, days %v, options %v", err, dates, options)
+	}
+}
+
 func TestParseYearPassesEachSession(t *testing.T) {
 	var dates []string
-	err := b3.ParseYear(bytes.NewReader(yearFile(-1, "20261217", "20261218", "20261221")), 2026, func(day market.Day) error {
+	err := b3.ParseYear(passes(yearFile(-1, "20261217", "20261218", "20261221")), 2026, func(day market.Day) error {
 		dates = append(dates, day.Date.Format(time.DateOnly))
 		if len(day.Assets) != 1 || len(day.Options) != 1 || !day.Options[0].Date.Equal(day.Date) || !day.Assets[0].Date.Equal(day.Date) {
 			t.Errorf("day %+v", day)
@@ -50,7 +71,7 @@ func TestParseYearLeavesOutRecordsOfTheOldForm(t *testing.T) {
 	old := strings.Replace(string(yearFile(-1, "19980102")), "ABCD4       ", "PET 2       ", 1)
 	old = strings.Replace(old, "0000000004000", "0000000000000", 1) // the option has no strike
 	days := 0
-	err := b3.ParseYear(strings.NewReader(old), 1998, func(day market.Day) error {
+	err := b3.ParseYear(passes([]byte(old)), 1998, func(day market.Day) error {
 		days++
 		if len(day.Assets) != 0 || len(day.Options) != 0 {
 			t.Errorf("kept %+v", day)
@@ -67,19 +88,21 @@ func TestParseYearLeavesOutRecordsOfTheOldForm(t *testing.T) {
 
 func TestParseYearRejectsDamagedFiles(t *testing.T) {
 	for name, data := range map[string][]byte{
-		"out of order": yearFile(-1, "20261218", "20261217"),
-		"other year":   yearFile(-1, "20251230", "20261217"),
+		"other year":   yearFile(-1, "20261217", "20251230"),
+		"short record": bytes.Replace(yearFile(-1, "20260105", "20261217"), []byte("ABCD4       "), []byte("ABCD4"), 2),
 		"wrong count":  yearFile(5, "20261217", "20261218"),
 		"no records":   yearFile(-1),
 		"no trailer":   yearFile(-1, "20261217")[:247*3],
 	} {
-		if err := b3.ParseYear(bytes.NewReader(data), 2026, func(market.Day) error { return nil }); err == nil {
-			t.Errorf("%s: accepted", name)
+		// Nothing is passed on before the whole file was checked.
+		calls := 0
+		if err := b3.ParseYear(passes(data), 2026, func(market.Day) error { calls++; return nil }); err == nil || calls > 0 {
+			t.Errorf("%s: accepted, %d days passed on", name, calls)
 		}
 	}
 	stop := errors.New("stop")
 	calls := 0
-	err := b3.ParseYear(bytes.NewReader(yearFile(-1, "20261217", "20261218")), 2026, func(market.Day) error { calls++; return stop })
+	err := b3.ParseYear(passes(yearFile(-1, "20261217", "20261218")), 2026, func(market.Day) error { calls++; return stop })
 	if !errors.Is(err, stop) || calls != 1 {
 		t.Errorf("error of the caller: %v after %d calls", err, calls)
 	}

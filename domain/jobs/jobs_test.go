@@ -105,6 +105,11 @@ func TestCheckDate(t *testing.T) {
 		{jobs.Intraday, today, nil},
 		{jobs.Fundamentals, calendar.Date(2026, 12, 13), nil},
 		{jobs.Fundamentals, today.AddDate(0, 0, 1), jobs.ErrInvalidDate},
+		{jobs.Fundamentals, calendar.Date(2025, 1, 1), nil},
+		// The import reads the statements of the year of the date and the five
+		// before it: an old date fills nothing the screener uses.
+		{jobs.Fundamentals, calendar.Date(2024, 12, 31), jobs.ErrInvalidDate},
+		{jobs.Fundamentals, calendar.Date(2010, 1, 1), jobs.ErrInvalidDate},
 		{jobs.Intraday, calendar.Date(2026, 12, 13), jobs.ErrInvalidDate},
 		{"nope", today, jobs.ErrUnknownJob},
 	} {

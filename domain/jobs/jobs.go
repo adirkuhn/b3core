@@ -198,7 +198,11 @@ func CheckDate(job Name, date, today time.Time) error {
 	case YearlyPrices:
 		// A year is read once it is over, and stands for its first day.
 		valid = date.Month() == time.January && date.Day() == 1 && date.Year() >= FirstSession.Year() && date.Year() < today.Year()
-	case Rates, Scenarios, Fundamentals:
+	case Fundamentals:
+		// The import reads the year of the date and the ones before it, so a
+		// date before last year fills nothing the screener uses.
+		valid = valid && date.Year() >= today.Year()-1
+	case Rates, Scenarios:
 	default:
 		return ErrUnknownJob
 	}

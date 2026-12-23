@@ -59,6 +59,33 @@ var sample = []row{
 	{bdi: "74", ticker: "IBOVA170", market: "070", name: "IBOVE", class: "IBO/", close: 88500, points: 170000_000000, expiry: "20270113", isin: "BRIBOVINDM18", factor: 100},
 }
 
+// TestParseLeavesOutAFewInvalidTickers: B3 once wrote an option as
+// "AZZAM50,5". One such record must not cost the whole day.
+func TestParseLeavesOutAFewInvalidTickers(t *testing.T) {
+	odd := row{bdi: "82", ticker: "AZZAM50,5", market: "080", name: "AZZA", class: "ON", close: 120, strike: 5050, expiry: "20270115", isin: "BRAZZAACNOR9"}
+	rows := []row{sample[0]}
+	for range 25 {
+		rows = append(rows, sample[7])
+	}
+	day, err := b3.Parse(bytes.NewReader(file(append(rows, odd)...)))
+	if err != nil || len(day.Assets) != 1 || len(day.Options) != 25 {
+		t.Fatalf("day = %d assets, %d options, %v", len(day.Assets), len(day.Options), err)
+	}
+	// Many of them mean another layout or a damaged file.
+	for range 11 {
+		rows = append(rows, odd)
+	}
+	for range 300 {
+		rows = append(rows, sample[7])
+	}
+	if _, err := b3.Parse(bytes.NewReader(file(rows...))); err == nil {
+		t.Error("eleven invalid tickers accepted")
+	}
+	if _, err := b3.Parse(bytes.NewReader(file(sample[0], odd))); err == nil {
+		t.Error("half the records with an invalid ticker accepted")
+	}
+}
+
 func TestParse(t *testing.T) {
 	rows := append([]row(nil), sample...)
 	rows = append(rows[:1], rows[2:]...) // without the invalid ticker

@@ -50,12 +50,22 @@ func holidays(year int) []time.Time {
 		e.AddDate(0, 0, 60), // Corpus Christi
 		Date(year, time.January, 1), Date(year, time.April, 21), Date(year, time.May, 1), Date(year, time.September, 7),
 		Date(year, time.October, 12), Date(year, time.November, 2), Date(year, time.November, 15),
-		Date(year, time.December, 24), Date(year, time.December, 25), Date(year, time.December, 31),
+		Date(year, time.December, 24), Date(year, time.December, 25), lastWeekday(year),
 	}
 	if year >= 2024 {
 		days = append(days, Date(year, time.November, 20))
 	}
 	return days
+}
+
+// lastWeekday is the last day of the year from Monday to Friday, on which
+// B3 does not trade.
+func lastWeekday(year int) time.Time {
+	d := Date(year, time.December, 31)
+	for isWeekend(d) {
+		d = d.AddDate(0, 0, -1)
+	}
+	return d
 }
 
 // isHoliday reports a holiday of B3, which may fall on a weekend.

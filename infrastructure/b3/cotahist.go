@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -62,30 +63,109 @@ func Parse(r io.Reader) (market.Day, error) {
 }
 
 // ParseYear reads the annual COTAHIST file of a year and passes each session
-// to each, in order, so that a year never has to fit in memory. It stops at
-// the first error, and rejects records of another year or out of order.
-// Records in the form of the years before 1998 are left out: an asset then
-// had a code like "PET 2", which no ticker of today continues.
-func ParseYear(r io.Reader, year int, each func(market.Day) error) error {
-	return parseDays(r, true, func(day market.Day) error {
-		if day.Date.Year() != year {
-			return fmt.Errorf("%w: records of %s in the file of %d", errDamaged, day.Date.Format(time.DateOnly), year)
+// to each, in order of date. B3 does not order the file by date, and the
+// records of a day come in several blocks, so read gives the file once per
+// month that has records: a month, not the year, has to fit in memory. The
+// first pass checks the whole file, so that nothing is passed on from a
+// damaged one. Records in the form of the years before 1998 are left out: an
+// asset then had a code like "PET 2", which no ticker of today continues.
+func ParseYear(read func(func(io.Reader) error) error, year int, each func(market.Day) error) error {
+	var months [13]bool
+	check := func(n int, date time.Time, r *record) error {
+		if date.Year() != year {
+			return fmt.Errorf("%w: records of %s in the file of %d", errDamaged, date.Format(time.DateOnly), year)
 		}
-		return each(day)
-	})
+		months[date.Month()] = true
+		var scratch market.Day
+		r.addTo(&scratch)
+		return r.failure(n)
+	}
+	if err := read(func(r io.Reader) error { return scan(r, true, nil, check) }); err != nil {
+		return err
+	}
+	for month := time.January; month <= time.December; month++ {
+		if !months[month] {
+			continue
+		}
+		days := map[time.Time]*market.Day{}
+		inMonth := func(date time.Time) bool { return date.Month() == month }
+		gather := func(n int, date time.Time, r *record) error {
+			day, ok := days[date]
+			if !ok {
+				day = &market.Day{Date: date}
+				days[date] = day
+			}
+			r.addTo(day)
+			return r.failure(n)
+		}
+		if err := read(func(r io.Reader) error { return scan(r, true, inMonth, gather) }); err != nil {
+			return err
+		}
+		for _, date := range slices.SortedFunc(maps.Keys(days), time.Time.Compare) {
+			if err := each(*days[date]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // parseDays reads a COTAHIST file whose records are ordered by day and passes
 // each day to each once its records end. The trailer must count the records.
 // An old file leaves out the records that cannot be read as today's.
 func parseDays(r io.Reader, old bool, each func(market.Day) error) error {
+	var day market.Day
+	records, invalid := 0, 0
+	err := scan(r, old, nil, func(n int, date time.Time, r *record) error {
+		records++
+		if !date.Equal(day.Date) {
+			if !day.Date.IsZero() {
+				if !date.After(day.Date) {
+					return fmt.Errorf("%w: record %d: records out of order", errDamaged, n+1)
+				}
+				if err := each(day); err != nil {
+					return err
+				}
+			}
+			day = market.Day{Date: date}
+		}
+		r.addTo(&day)
+		if r.invalid {
+			invalid++
+		}
+		return r.failure(n)
+	})
+	if err != nil {
+		return err
+	}
+	// A file of today leaves out a few odd tickers, but not many.
+	if !old && invalid > 0 && (invalid > maxInvalidTickers || invalid*20 >= records) {
+		return fmt.Errorf("%w: %d of %d records have an invalid ticker", errDamaged, invalid, records)
+	}
+	return each(day)
+}
+
+// maxInvalidTickers is how many records with an invalid ticker a file of one
+// day may leave out, such as the option "AZZAM50,5" of 2025-11-14.
+const maxInvalidTickers = 10
+
+// scan checks the header, the length of each record and the trailer of a
+// COTAHIST file, and passes each record with its date to add. A record whose
+// date keep rejects, read from its bytes, is counted but not decoded. add is
+// called before the trailer is read.
+func scan(r io.Reader, old bool, keep func(time.Time) bool, add func(n int, date time.Time, r *record) error) error {
 	lines := bufio.NewScanner(r)
 	if !lines.Scan() || !strings.HasPrefix(lines.Text(), "00COTAHIST") {
 		return fmt.Errorf("%w: no header", errDamaged)
 	}
-	var day market.Day
 	for n := 0; lines.Scan(); n++ {
-		line := decode(lines.Bytes())
+		raw := lines.Bytes()
+		if keep != nil && len(raw) >= 10 && string(raw[:2]) == "01" {
+			if date, err := time.Parse(compactDate, string(raw[2:10])); err == nil && !keep(date) {
+				continue
+			}
+		}
+		line := decode(raw)
 		if len(line) != recordLength {
 			return fmt.Errorf("%w: record %d has %d columns", errDamaged, n+1, len(line))
 		}
@@ -96,22 +176,14 @@ func parseDays(r io.Reader, old bool, each func(market.Day) error) error {
 			if n == 0 || total != int64(n) && total != int64(n)+2 || record.err != nil {
 				return fmt.Errorf("%w: trailer does not match %d records", errDamaged, n)
 			}
-			return each(day)
+			return nil
 		}
-		if date := record.date(3, 10); record.err == nil && !date.Equal(day.Date) {
-			if n > 0 {
-				if !date.After(day.Date) {
-					return fmt.Errorf("%w: record %d: records out of order", errDamaged, n+1)
-				}
-				if err := each(day); err != nil {
-					return err
-				}
-			}
-			day = market.Day{Date: date}
+		date := record.date(3, 10)
+		if err := record.failure(n); err != nil {
+			return err
 		}
-		record.addTo(&day)
-		if record.err != nil {
-			return fmt.Errorf("%w: record %d: %w", errDamaged, n+1, record.err)
+		if err := add(n, date, &record); err != nil {
+			return err
 		}
 	}
 	return errors.Join(fmt.Errorf("%w: no trailer", errDamaged), lines.Err())
@@ -137,6 +209,16 @@ type record struct {
 	err     error
 	// old leaves out the records that a file of today would not have.
 	old bool
+	// invalid marks a record left out for its ticker.
+	invalid bool
+}
+
+// failure is the error of the record, as record n of the file.
+func (r *record) failure(n int) error {
+	if r.err != nil {
+		return fmt.Errorf("%w: record %d: %w", errDamaged, n+1, r.err)
+	}
+	return nil
 }
 
 func (r *record) text(from, to int) string {
@@ -168,9 +250,7 @@ func (r *record) addTo(day *market.Day) {
 	}
 	ticker, isin := r.text(13, 24), r.text(231, 242)
 	if !validTicker.MatchString(ticker) {
-		if !r.old {
-			r.err = errors.New("invalid ticker")
-		}
+		r.invalid = true
 		return
 	}
 	// Prices of an index are in points, whatever the factor says.

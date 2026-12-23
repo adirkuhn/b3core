@@ -361,14 +361,20 @@ func (MarketRepository) RateOn(ctx context.Context, date time.Time) (market.Rate
 	return market.Rate(rate), found.Error
 }
 
-// SessionsSince implements market.Writer.
+// SessionsSince implements market.Writer. A partial day counts as missing.
 func (MarketRepository) SessionsSince(ctx context.Context, from time.Time) ([]time.Time, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var dates []time.Time
-	return dates, tx.Raw("SELECT DISTINCT date FROM daily_bars WHERE date >= ?", from).Scan(&dates).Error
+	// A day with less than a fifth of the usual assets of its year is a
+	// partial save, which the next import completes.
+	return dates, tx.Raw(`WITH days AS (SELECT date, count(*) AS assets FROM daily_bars WHERE date >= ? GROUP BY date),
+			usual AS (SELECT date_part('year', date) AS year, percentile_cont(0.5) WITHIN GROUP (ORDER BY assets) AS assets
+				FROM days GROUP BY 1)
+		SELECT d.date FROM days d JOIN usual u ON u.year = date_part('year', d.date)
+		WHERE d.assets * 5 >= u.assets`, from).Scan(&dates).Error
 }
 
 // lastBar joins each asset with its last bar.

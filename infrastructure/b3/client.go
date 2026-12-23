@@ -92,7 +92,8 @@ func (c Client) Year(ctx context.Context, year int, each func(market.Day) error)
 	if len(reader.File) != 1 {
 		return fmt.Errorf("archive has %d files, want 1", len(reader.File))
 	}
-	return readVersion(reader.File[0], maxYearFile, func(r io.Reader) error { return ParseYear(r, year, each) })
+	passes := func(read func(io.Reader) error) error { return readVersion(reader.File[0], maxYearFile, read) }
+	return ParseYear(passes, year, each)
 }
 
 // unzip returns the only file of an archive. It never uses the file name.

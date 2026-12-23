@@ -35,6 +35,11 @@ func TestIsSession(t *testing.T) {
 		"2026-12-18": true, "2026-12-19": false, "2026-12-24": false, "2026-12-25": false, "2026-12-30": true, "2026-12-31": false,
 		"2027-02-08": false, "2027-02-09": false, "2027-02-10": true, "2027-03-26": false, "2027-05-27": false, "2026-11-20": false,
 		"2023-11-20": true, // a national holiday only since 2024
+		// B3 closes on the last weekday of the year: 31 December, or the
+		// Friday before when it falls on a weekend.
+		"2022-12-30": false, "2022-12-29": true, "2023-12-29": false, "2023-12-28": true,
+		"2016-12-30": false, "2017-12-29": false, "2028-12-29": false,
+		"2024-12-30": true, "2025-12-30": true,
 	} {
 		if got := calendar.IsSession(day(date)); got != want {
 			t.Errorf("IsSession(%s) = %v", date, got)

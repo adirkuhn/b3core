@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -188,6 +189,45 @@ func TestMarketRepository(t *testing.T) {
 		dates, err := r.SessionsSince(ctx, friday)
 		if len(dates) != 1 || !dates[0].Equal(friday) {
 			t.Errorf("SessionsSince() = %v", dates)
+		}
+		return err
+	})
+}
+
+// TestSessionsSinceLeavesOutPartialDays: a failed import of an annual file
+// once saved days with 31 assets of more than a thousand. They must count as
+// missing, so that the next import completes them.
+func TestSessionsSinceLeavesOutPartialDays(t *testing.T) {
+	resetMarket(t)
+	write := asSystem(t, pgtest.IngestRole)
+	var r postgres.MarketRepository
+	day := func(date time.Time, assets int) market.Day {
+		d := market.Day{Date: date}
+		for i := range assets {
+			ticker := fmt.Sprintf("ABC%02d3", i)
+			d.Assets = append(d.Assets, market.AssetBar{Asset: market.Asset{Ticker: ticker, ISIN: "BR" + ticker, Name: "ABC", Class: "ON", Kind: market.Stock},
+				Bar: chart.Bar{Date: date, Open: 10, High: 10, Low: 10, Close: 10}})
+		}
+		return d
+	}
+	dates := []time.Time{calendar.Date(2021, 1, 4), calendar.Date(2021, 1, 5), calendar.Date(2021, 1, 6), calendar.Date(2021, 1, 7)}
+	write(func(ctx context.Context) error {
+		for i, date := range dates {
+			n := 40
+			if i == 1 {
+				n = 3 // partial
+			}
+			if err := r.SaveDay(ctx, day(date, n)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	write(func(ctx context.Context) error {
+		got, err := r.SessionsSince(ctx, dates[0])
+		slices.SortFunc(got, time.Time.Compare)
+		if len(got) != 3 || !got[0].Equal(dates[0]) || !got[1].Equal(dates[2]) {
+			t.Errorf("SessionsSince() = %v", got)
 		}
 		return err
 	})

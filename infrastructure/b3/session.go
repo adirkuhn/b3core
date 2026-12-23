@@ -153,9 +153,17 @@ func parsePremiums(r io.Reader, date time.Time, merged map[string]*market.Option
 	if header := strings.TrimSpace(lines.Text()); header != date.Format("20060102") {
 		return fmt.Errorf("%w: it is of %q", errDamaged, header)
 	}
+	invalid := 0
 	for n := 2; lines.Scan(); n++ {
 		line := strings.TrimSpace(lines.Text())
 		if line == "" {
+			continue
+		}
+		// A few odd tickers, such as "AZZAM50,5", are left out, not many.
+		if ticker, _, _ := strings.Cut(line, ";"); !validTicker.MatchString(ticker) {
+			if invalid++; invalid > maxInvalidTickers {
+				return fmt.Errorf("%w: more than %d invalid tickers", errDamaged, maxInvalidTickers)
+			}
 			continue
 		}
 		if err := parsePremium(line, merged, order); err != nil {

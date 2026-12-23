@@ -127,6 +127,24 @@ func TestDamagedPremiumLineNamesTheLine(t *testing.T) {
 	}
 }
 
+// TestPremiumFileLeavesOutAFewInvalidTickers, like the daily COTAHIST file.
+func TestPremiumFileLeavesOutAFewInvalidTickers(t *testing.T) {
+	odd := "AZZAM50,5;V;A;20270115;50.5;0.2;31\r\n"
+	references := func(data string) ([]market.OptionReference, error) {
+		client, _ := serveSessions(t, map[string][]byte{
+			"PE261218.ex_": nested(t, "PE261218.ex_", entry{name: "PE261218.txt", data: []byte(data)}),
+		})
+		got, _, err := client.OptionReferences(t.Context(), market.PremiumFile, session)
+		return got, err
+	}
+	if got, err := references(peFile + odd); err != nil || len(got) != 2 {
+		t.Errorf("one odd ticker: %+v, %v", got, err)
+	}
+	if _, err := references(peFile + strings.Repeat(odd, 11)); err == nil {
+		t.Error("eleven invalid tickers accepted")
+	}
+}
+
 func TestEmptyArchiveIsNotPublished(t *testing.T) {
 	client, _ := serveSessions(t, nil)
 	for _, file := range []market.ReferenceFile{market.PremiumFile, market.PriceReport} {
