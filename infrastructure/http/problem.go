@@ -12,6 +12,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/observability"
+	"github.com/adirkuhn/b3core/domain/portfolio"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/tenancy"
@@ -98,6 +99,11 @@ var expected = []struct {
 	{journal.ErrLegNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{journal.ErrLegClosed, http.StatusConflict, "ALREADY_CLOSED", nil},
 	{journal.ErrLegOpen, http.StatusConflict, "LEG_OPEN", nil},
+	{portfolio.ErrUnknownFile, http.StatusBadRequest, "UNKNOWN_FILE", []fieldError{{"file", "UNKNOWN_FILE"}}},
+	{portfolio.ErrFileTooBig, http.StatusRequestEntityTooLarge, "FILE_TOO_BIG", []fieldError{{"file", "INVALID_MAX"}}},
+	{portfolio.ErrDuplicateFile, http.StatusConflict, "ALREADY_IMPORTED", nil},
+	{portfolio.ErrTooManyImports, http.StatusConflict, "TOO_MANY_IMPORTS", nil},
+	{portfolio.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{jobs.ErrUnknownJob, http.StatusNotFound, "NOT_FOUND", nil},
 	{jobs.ErrInvalidDate, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"date", "INVALID_DATE"}}},
 	{jobs.ErrAlreadyQueued, http.StatusConflict, "ALREADY_QUEUED", nil},

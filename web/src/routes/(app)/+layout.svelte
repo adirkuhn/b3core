@@ -17,7 +17,8 @@
 	const places = $derived([
 		{ href: '/assets', label: t('common.market') },
 		{ href: '/suggestions', label: t('common.ideas') },
-		{ href: '/journal', label: t('common.journal') }
+		{ href: '/journal', label: t('common.journal') },
+		{ href: '/portfolio', label: t('common.portfolio') }
 	]);
 	// Hiding the link is no authorisation: the API checks every request.
 	const tools = $derived([

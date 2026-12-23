@@ -23,6 +23,8 @@ tags:
     description: Suggested positions. They are no investment advice
   - name: journal
     description: What you did with suggestions, and the results
+  - name: portfolio
+    description: Your shares, consolidated from the files of the investor area of B3
   - name: account
     description: API keys, members and passwords
   - name: admin
@@ -942,6 +944,110 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/portfolio:
+    get:
+      tags: [portfolio]
+      operationId: getPortfolio
+      summary: Consolidate your shares from the files you imported
+      description: >-
+        One holding per ticker that your files name, at the average price of the Receita: purchases and bonus
+        shares raise the cost, sales keep the average, splits change only the number of shares. Fees are not in
+        the files of B3 and are left out. The last close is the last stored end-of-day price.
+      security: [{ session: [] }, { apiKey: [] }]
+      responses:
+        "200":
+          description: The holdings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Portfolio" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/portfolio/imports:
+    get:
+      tags: [portfolio]
+      operationId: listPortfolioImports
+      summary: List the files you imported, newest first
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortfolioImportPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [portfolio]
+      operationId: importPortfolioFile
+      summary: Import the "Negociação" or "Movimentação" export of the investor area
+      description: >-
+        The file is the XLSX that the investor area of B3 exports. Only shares, units and funds of the cash and
+        odd-lot markets are read. Movements that an earlier file added are not added again, so files may overlap.
+        The file itself is not kept.
+      security: [{ session: [] }, { apiKey: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                  description: At most 4 MiB
+      responses:
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortfolioImportResult" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/portfolio/imports/{id}:
+    delete:
+      tags: [portfolio]
+      operationId: deletePortfolioImport
+      summary: Delete an import with the movements it added
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "204":
+          description: Done
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/portfolio/{ticker}/movements:
+    get:
+      tags: [portfolio]
+      operationId: listPortfolioMovements
+      summary: List the movements of one ticker, newest first
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Ticker"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortfolioMovementPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/api-keys:
     get:
@@ -2266,6 +2372,132 @@ components:
         price: { type: number, minimum: -1000000, maximum: 1000000, description: "Net price per unit, positive when paid and negative when received" }
         day: { type: string, format: date }
         reason: { $ref: "#/components/schemas/ExitReason" }
+    PortfolioFileKind:
+      type: string
+      enum: [trades, movements]
+      description: '"Negociação" (trades) or "Movimentação" (movements)'
+    PortfolioImport:
+      type: object
+      additionalProperties: false
+      required: [id, uri, kind, file_name, rows, added, skipped, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, maxLength: 100 }
+        kind: { $ref: "#/components/schemas/PortfolioFileKind" }
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        rows: { type: integer, minimum: 0, description: Rows read below the header }
+        added: { type: integer, minimum: 0, description: Movements that were new }
+        skipped: { type: integer, minimum: 0, description: Rows left out }
+        first_day: { type: string, format: date, description: Absent when no row was read }
+        last_day: { type: string, format: date, description: Absent when no row was read }
+        created_at: { type: string, format: date-time }
+    PortfolioSkippedRow:
+      type: object
+      additionalProperties: false
+      required: [row, reason]
+      properties:
+        row: { type: integer, minimum: 1, description: Row of the sheet, counted from one }
+        reason:
+          type: string
+          enum: [not_a_share, settlement, unhandled, unreadable]
+          description: >-
+            not_a_share is a row of options, futures or another market. settlement repeats a trade of the
+            "Negociação" export. unhandled is an event that the consolidation does not apply. unreadable has a
+            missing or invalid value.
+        detail: { type: string, maxLength: 60, description: The movement as the file names it, for unhandled rows }
+    PortfolioImportResult:
+      type: object
+      additionalProperties: false
+      required: [import, skipped_rows]
+      properties:
+        import: { $ref: "#/components/schemas/PortfolioImport" }
+        skipped_rows:
+          type: array
+          maxItems: 200
+          description: The first rows that were left out
+          items: { $ref: "#/components/schemas/PortfolioSkippedRow" }
+      example:
+        import:
+          id: 0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90
+          uri: urn:b3lab:portfolio-import:0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90
+          kind: trades
+          file_name: negociacao-2026.xlsx
+          rows: 42
+          added: 40
+          skipped: 2
+          first_day: "2026-01-05"
+          last_day: "2026-11-30"
+          created_at: "2026-12-23T12:00:00Z"
+        skipped_rows: [{ row: 7, reason: not_a_share }]
+    PortfolioImportPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/PortfolioImport" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    PortfolioMovementKind:
+      type: string
+      enum: [buy, sell, split, reverse_split, bonus, dividend, interest_on_equity, income]
+    PortfolioMovement:
+      type: object
+      additionalProperties: false
+      required: [id, import_id, date, ticker, kind, quantity, price, value]
+      properties:
+        id: { type: string, format: uuid }
+        import_id: { type: string, format: uuid, description: The import that added it }
+        date: { type: string, format: date }
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        kind: { $ref: "#/components/schemas/PortfolioMovementKind" }
+        quantity: { type: integer, minimum: 0, description: Shares, zero for income }
+        price: { type: number, minimum: 0, description: Price per share in reais, or the stated cost of a bonus share }
+        value: { type: number, minimum: 0, description: Money received in reais, for income }
+    PortfolioMovementPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/PortfolioMovement" } }
+        next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    Holding:
+      type: object
+      additionalProperties: false
+      required: [ticker, quantity, cost, average_price, realised_profit, income, incomplete]
+      properties:
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        quantity: { type: integer, minimum: 0, description: Shares held, zero when all were sold }
+        cost: { type: number, minimum: 0, description: Cost of the shares held, in reais }
+        average_price: { type: number, minimum: 0, description: Cost per share by the rule of the Receita }
+        first_buy: { type: string, format: date, description: First purchase since the holding was last empty }
+        realised_profit: { type: number, description: Result of the sales against the average, in reais }
+        income: { type: number, minimum: 0, description: Dividends, interest on equity and other income, in reais }
+        incomplete:
+          type: boolean
+          description: More was sold than the files show bought, so an earlier file is missing
+        last_price: { type: number, minimum: 0, description: Last stored close. Absent without one or when nothing is held }
+        last_day: { type: string, format: date, description: Day of the last close }
+        market_value: { type: number, minimum: 0, description: The shares held at the last close }
+        open_profit: { type: number, description: The market value less the cost }
+    Portfolio:
+      type: object
+      additionalProperties: false
+      required: [holdings]
+      properties:
+        holdings: { type: array, maxItems: 5000, items: { $ref: "#/components/schemas/Holding" } }
+      example:
+        holdings:
+          - ticker: PETR4
+            quantity: 300
+            cost: 9150
+            average_price: 30.5
+            first_buy: "2025-03-10"
+            realised_profit: 412.5
+            income: 380.2
+            incomplete: false
+            last_price: 41.57
+            last_day: "2026-12-21"
+            market_value: 12471
+            open_profit: 3321
     Trade:
       type: object
       additionalProperties: false

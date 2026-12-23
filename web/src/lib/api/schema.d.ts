@@ -714,6 +714,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consolidate your shares from the files you imported
+         * @description One holding per ticker that your files name, at the average price of the Receita: purchases and bonus shares raise the cost, sales keep the average, splits change only the number of shares. Fees are not in the files of B3 and are left out. The last close is the last stored end-of-day price.
+         */
+        get: operations["getPortfolio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolio/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the files you imported, newest first */
+        get: operations["listPortfolioImports"];
+        put?: never;
+        /**
+         * Import the "Negociação" or "Movimentação" export of the investor area
+         * @description The file is the XLSX that the investor area of B3 exports. Only shares, units and funds of the cash and odd-lot markets are read. Movements that an earlier file added are not added again, so files may overlap. The file itself is not kept.
+         */
+        post: operations["importPortfolioFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolio/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an import with the movements it added */
+        delete: operations["deletePortfolioImport"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolio/{ticker}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the movements of one ticker, newest first */
+        get: operations["listPortfolioMovements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/api-keys": {
         parameters: {
             query?: never;
@@ -2129,6 +2204,159 @@ export interface components {
             /** Format: date */
             day: string;
             reason: components["schemas"]["ExitReason"];
+        };
+        /**
+         * @description "Negociação" (trades) or "Movimentação" (movements)
+         * @enum {string}
+         */
+        PortfolioFileKind: "trades" | "movements";
+        PortfolioImport: {
+            /** Format: uuid */
+            id: string;
+            uri: string;
+            kind: components["schemas"]["PortfolioFileKind"];
+            file_name: string;
+            /** @description Rows read below the header */
+            rows: number;
+            /** @description Movements that were new */
+            added: number;
+            /** @description Rows left out */
+            skipped: number;
+            /**
+             * Format: date
+             * @description Absent when no row was read
+             */
+            first_day?: string;
+            /**
+             * Format: date
+             * @description Absent when no row was read
+             */
+            last_day?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PortfolioSkippedRow: {
+            /** @description Row of the sheet */
+            row: number;
+            /**
+             * @description not_a_share is a row of options, futures or another market. settlement repeats a trade of the "Negociação" export. unhandled is an event that the consolidation does not apply. unreadable has a missing or invalid value.
+             * @enum {string}
+             */
+            reason: "not_a_share" | "settlement" | "unhandled" | "unreadable";
+            /** @description The movement as the file names it */
+            detail?: string;
+        };
+        /**
+         * @example {
+         *       "import": {
+         *         "id": "0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90",
+         *         "uri": "urn:b3lab:portfolio-import:0197a3c2-7b1e-7c44-9d35-2f6a8e1b4c90",
+         *         "kind": "trades",
+         *         "file_name": "negociacao-2026.xlsx",
+         *         "rows": 42,
+         *         "added": 40,
+         *         "skipped": 2,
+         *         "first_day": "2026-01-05",
+         *         "last_day": "2026-11-30",
+         *         "created_at": "2026-12-23T12:00:00Z"
+         *       },
+         *       "skipped_rows": [
+         *         {
+         *           "row": 7,
+         *           "reason": "not_a_share"
+         *         }
+         *       ]
+         *     }
+         */
+        PortfolioImportResult: {
+            import: components["schemas"]["PortfolioImport"];
+            /** @description The first rows that were left out */
+            skipped_rows: components["schemas"]["PortfolioSkippedRow"][];
+        };
+        PortfolioImportPage: {
+            items: components["schemas"]["PortfolioImport"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        /** @enum {string} */
+        PortfolioMovementKind: "buy" | "sell" | "split" | "reverse_split" | "bonus" | "dividend" | "interest_on_equity" | "income";
+        PortfolioMovement: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The import that added it
+             */
+            import_id: string;
+            /** Format: date */
+            date: string;
+            ticker: components["schemas"]["Ticker"];
+            kind: components["schemas"]["PortfolioMovementKind"];
+            /** @description Shares */
+            quantity: number;
+            /** @description Price per share in reais */
+            price: number;
+            /** @description Money received in reais */
+            value: number;
+        };
+        PortfolioMovementPage: {
+            items: components["schemas"]["PortfolioMovement"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        Holding: {
+            ticker: components["schemas"]["Ticker"];
+            /** @description Shares held */
+            quantity: number;
+            /** @description Cost of the shares held */
+            cost: number;
+            /** @description Cost per share by the rule of the Receita */
+            average_price: number;
+            /**
+             * Format: date
+             * @description First purchase since the holding was last empty
+             */
+            first_buy?: string;
+            /** @description Result of the sales against the average */
+            realised_profit: number;
+            /** @description Dividends */
+            income: number;
+            /** @description More was sold than the files show bought, so an earlier file is missing */
+            incomplete: boolean;
+            /** @description Last stored close. Absent without one or when nothing is held */
+            last_price?: number;
+            /**
+             * Format: date
+             * @description Day of the last close
+             */
+            last_day?: string;
+            /** @description The shares held at the last close */
+            market_value?: number;
+            /** @description The market value less the cost */
+            open_profit?: number;
+        };
+        /**
+         * @example {
+         *       "holdings": [
+         *         {
+         *           "ticker": "PETR4",
+         *           "quantity": 300,
+         *           "cost": 9150,
+         *           "average_price": 30.5,
+         *           "first_buy": "2025-03-10",
+         *           "realised_profit": 412.5,
+         *           "income": 380.2,
+         *           "incomplete": false,
+         *           "last_price": 41.57,
+         *           "last_day": "2026-12-21",
+         *           "market_value": 12471,
+         *           "open_profit": 3321
+         *         }
+         *       ]
+         *     }
+         */
+        Portfolio: {
+            holdings: components["schemas"]["Holding"][];
         };
         Trade: {
             /** Format: uuid */
@@ -3712,6 +3940,141 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPortfolio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The holdings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Portfolio"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPortfolioImports: {
+        parameters: {
+            query?: {
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioImportPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    importPortfolioFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description At most 4 MiB */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Imported */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioImportResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deletePortfolioImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPortfolioMovements: {
+        parameters: {
+            query?: {
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioMovementPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

@@ -16,6 +16,11 @@ const en = {
 	'error.CLOSED_BY_LEG': 'This trade is closed leg by leg. Close each leg instead.',
 	'error.LEG_OPEN': 'This leg has no exit to undo. Reload the page to see its state.',
 	'error.NO_LATER_SESSIONS': 'Choose an earlier day: a backtest needs sessions after it.',
+	'error.UNKNOWN_FILE':
+		'This is not a Negociação or Movimentação export of the investor area. Download the Excel file again.',
+	'error.FILE_TOO_BIG': 'The file is too big. Export a shorter period.',
+	'error.ALREADY_IMPORTED': 'You imported this file before.',
+	'error.TOO_MANY_IMPORTS': 'You have too many imports. Delete old ones first.',
 	'error.WRONG_PASSWORD': 'The current password is wrong.',
 	'error.EMAIL_TAKEN': 'This email address already belongs to a user.',
 	'error.TOO_MANY_API_KEYS': 'You have 10 valid keys already. Revoke one first.',
@@ -54,6 +59,11 @@ const pt: Record<keyof typeof en, string> = {
 	'error.CLOSED_BY_LEG': 'Esta operação é encerrada perna a perna. Encerre cada perna.',
 	'error.LEG_OPEN': 'Esta perna não tem saída para desfazer. Recarregue a página para ver a situação.',
 	'error.NO_LATER_SESSIONS': 'Escolha um dia anterior: o backtest precisa de pregões depois dele.',
+	'error.UNKNOWN_FILE':
+		'Este não é um arquivo de Negociação ou Movimentação da Área do Investidor. Baixe o arquivo Excel de novo.',
+	'error.FILE_TOO_BIG': 'O arquivo é grande demais. Exporte um período menor.',
+	'error.ALREADY_IMPORTED': 'Você já importou este arquivo.',
+	'error.TOO_MANY_IMPORTS': 'Você tem importações demais. Exclua as antigas antes.',
 	'error.WRONG_PASSWORD': 'A senha atual está errada.',
 	'error.EMAIL_TAKEN': 'Este email já pertence a um usuário.',
 	'error.TOO_MANY_API_KEYS': 'Você já tem 10 chaves válidas. Revogue uma antes.',

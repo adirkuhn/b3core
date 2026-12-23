@@ -16,6 +16,7 @@ import (
 	appjournal "github.com/adirkuhn/b3core/application/journal"
 	appmarket "github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/observability"
+	appportfolio "github.com/adirkuhn/b3core/application/portfolio"
 	"github.com/adirkuhn/b3core/application/settings"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/domain/chart"
@@ -24,6 +25,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/portfolio"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/tenancy"
 )
@@ -185,6 +187,20 @@ type (
 	ResetSetting interface {
 		Execute(ctx context.Context, input settings.ResetSettingInput) error
 	}
+	// Portfolio reads the consolidated portfolio of a user.
+	Portfolio interface {
+		Consolidated(ctx context.Context, user identity.Identity) ([]appportfolio.Holding, error)
+		Imports(ctx context.Context, user identity.Identity, filter portfolio.Filter) ([]portfolio.Import, error)
+		Movements(ctx context.Context, user identity.Identity, ticker string, filter portfolio.Filter) ([]portfolio.Stored, error)
+	}
+	// ImportPortfolio reads an export of the investor area.
+	ImportPortfolio interface {
+		Execute(ctx context.Context, input appportfolio.ImportInput) (appportfolio.Imported, error)
+	}
+	// DeletePortfolioImport removes an import with its movements.
+	DeletePortfolioImport interface {
+		Execute(ctx context.Context, input appportfolio.DeleteImportInput) error
+	}
 	// ResolveDeadLetter retries or archives a failed delivery.
 	ResolveDeadLetter interface {
 		Execute(ctx context.Context, input observability.DeadLetterInput) error
@@ -233,6 +249,10 @@ type API struct {
 	CloseLeg          CloseLeg
 	ReopenLeg         ReopenLeg
 	Trades            Trades
+
+	Portfolio             Portfolio
+	ImportPortfolio       ImportPortfolio
+	DeletePortfolioImport DeletePortfolioImport
 }
 
 // Admin contains the dependencies of the admin process.
@@ -307,6 +327,11 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.PUT("/trades/:id", d.adjustTrade)
 	private.POST("/trades/:id/legs/:position/exit", d.closeLeg)
 	private.DELETE("/trades/:id/legs/:position/exit", d.reopenLeg)
+	private.GET("/portfolio", d.getPortfolio)
+	private.GET("/portfolio/imports", d.listPortfolioImports)
+	private.POST("/portfolio/imports", d.importPortfolioFile)
+	private.DELETE("/portfolio/imports/:id", d.deletePortfolioImport)
+	private.GET("/portfolio/:ticker/movements", d.listPortfolioMovements)
 	private.GET("/calendar/:date", getCalendarDay)
 	return router, nil
 }

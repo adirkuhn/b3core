@@ -265,6 +265,36 @@ An operator asked to deliver a failed event again.
 | `dead_letter_id` | uuid | The resolved dead letter |
 | `event_id` | uuid | The event that could not be delivered |
 
+## `portfolio.import.completed`
+
+A user imported an export of the investor area of B3.
+
+- Subject: `b3lab.events.portfolio.import.completed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `import_id` | uuid | The import |
+| `kind` | string | Which export of the investor area: trades or movements |
+| `rows` | integer | Number of rows read |
+| `added` | integer | Number of movements that were new |
+| `skipped` | integer | Number of rows left out |
+
+## `portfolio.import.deleted`
+
+A user deleted an import with the movements it added.
+
+- Subject: `b3lab.events.portfolio.import.deleted`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `import_id` | uuid | The import |
+| `kind` | string | Which export of the investor area: trades or movements |
+| `rows` | integer | Number of rows read |
+| `added` | integer | Number of movements that were new |
+| `skipped` | integer | Number of rows left out |
+
 ## `settings.setting.changed`
 
 A platform admin changed a setting.

@@ -4,7 +4,7 @@ Multi-tenant platform for analysing B3 (Brazilian exchange) equities and options
 
 `requirements.md` is the full specification. Read the relevant section before designing a feature. Detailed rules live in `.claude/rules/` and load when matching files are touched.
 
-**Status:** Phases 1 to 5 are built. Compact option storage and the history setting are built (`docs/design/phase-6.md`, "Storage and history"). Phase 6 has imported PE and PR. The redesign is built (`docs/design/terminal-redesign.md`). The first batch of strategy rules is built (`docs/design/strategy-rules.md`). Next is the rest of phase 6 and the next batches of strategy ideas.
+**Status:** Phases 1 to 5 are built. Compact option storage and the history setting are built (`docs/design/phase-6.md`, "Storage and history"). Phase 6 has imported PE and PR. The redesign is built (`docs/design/terminal-redesign.md`). The first batch of strategy rules is built (`docs/design/strategy-rules.md`). The trade legs, the backtest of a past session and the portfolio consolidator are built (`docs/design/portfolio.md`). Next is the rest of phase 6 and the next batches of strategy ideas.
 
 ## Commands
 

@@ -15,6 +15,7 @@ import (
 	validator "github.com/pb33f/libopenapi-validator"
 
 	app "github.com/adirkuhn/b3core/application/identity"
+	appportfolio "github.com/adirkuhn/b3core/application/portfolio"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/tenancy"
 	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
@@ -39,6 +40,7 @@ type fakes struct {
 	exchanged   []string
 	googleLogIn app.GoogleInput
 	googleLink  app.LinkGoogleInput
+	imported    appportfolio.ImportInput
 }
 
 func newFakes() *fakes {
@@ -85,7 +87,8 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		Market: &f.market, AnalyseAsset: fakeAnalyse{&f.market}, ReadGamma: fakeGamma{&f.market},
 		SuggestStrategies: fakeSuggest{&f.desk}, EvaluateStrategy: fakeEvaluate{&f.desk}, StrategyHistory: fakeHistory{&f.desk}, SaveStrategy: fakeSave{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
 		OpenTrade: fakeOpenTrade{&f.desk}, CloseTrade: fakeCloseTrade{&f.desk}, Trades: fakeTrades{&f.desk},
-		AdjustTrade: fakeAdjust{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk}})
+		AdjustTrade: fakeAdjust{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk},
+		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}})
 	if err != nil {
 		t.Fatal(err)
 	}

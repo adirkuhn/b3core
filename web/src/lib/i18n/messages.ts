@@ -7,6 +7,7 @@ import docs from './messages/docs.ts';
 import errors from './messages/errors.ts';
 import journal from './messages/journal.ts';
 import market from './messages/market.ts';
+import portfolio from './messages/portfolio.ts';
 
 // Each area keeps its English and Portuguese side by side; the type makes a
 // missing Portuguese text a compile error.
@@ -20,6 +21,7 @@ export const messages = {
 		...auth.en,
 		...docs.en,
 		...journal.en,
+		...portfolio.en,
 		...errors.en
 	},
 	pt: {
@@ -31,6 +33,7 @@ export const messages = {
 		...auth.pt,
 		...docs.pt,
 		...journal.pt,
+		...portfolio.pt,
 		...errors.pt
 	}
 };

@@ -13,12 +13,14 @@ import (
 	"github.com/adirkuhn/b3core/application/identity"
 	"github.com/adirkuhn/b3core/application/journal"
 	"github.com/adirkuhn/b3core/application/market"
+	"github.com/adirkuhn/b3core/application/portfolio"
 	"github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
 	"github.com/adirkuhn/b3core/infrastructure/crypto"
 	"github.com/adirkuhn/b3core/infrastructure/google"
 	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
+	"github.com/adirkuhn/b3core/infrastructure/investor"
 	"github.com/adirkuhn/b3core/infrastructure/postgres"
 	"github.com/adirkuhn/b3core/infrastructure/ratelimit"
 	"github.com/adirkuhn/b3core/internal/config"
@@ -77,6 +79,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 	analyse := market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values)
 	trades := journal.Store{Transactor: transactor, Suggestions: postgres.SuggestionRepository{}, Trades: postgres.TradeRepository{},
 		Recorder: recorder, Clock: now}
+	folio := portfolio.Deps{Transactor: transactor, Store: postgres.PortfolioRepository{}, Recorder: recorder, Clock: now}
 	router, err := httpapi.NewAPIRouter(httpapi.API{
 		Base:         httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
 		LogIn:        identity.NewLogIn(directory, hasher, limiter, transactor, sessions, recorder, now),
@@ -110,6 +113,10 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		CloseLeg:          journal.NewCloseLeg(trades),
 		ReopenLeg:         journal.NewReopenLeg(trades),
 		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}, postgres.MarketRepository{}),
+
+		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
+		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),
+		DeletePortfolioImport: portfolio.NewDeleteImport(folio),
 	})
 	if err != nil {
 		return err
