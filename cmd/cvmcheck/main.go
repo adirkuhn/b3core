@@ -4,6 +4,10 @@
 //
 //	go run ./cmd/cvmcheck -cnpj 00.000.000/0001-00 -dfp 2025 -itr 2026 -fca 2026
 //
+// With -all instead of -cnpj it audits every listed company: one JSON line
+// for each company with a flag, then a summary. Add -unlisted to audit the
+// companies without shares on the exchange too.
+//
 // With -dir, archives are read from that folder (named as on the site, such as
 // dfp_cia_aberta_2025.zip) instead of being downloaded.
 package main
@@ -18,7 +22,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
@@ -32,8 +35,10 @@ func main() {
 	itr := flag.Int("itr", 0, "year of the ITR to read, 0 for none")
 	fca := flag.Int("fca", 0, "year of the FCA to read, 0 for none")
 	dir := flag.String("dir", "", "folder with the archives, instead of downloading them")
+	all := flag.Bool("all", false, "audit every company instead of reporting one")
+	unlisted := flag.Bool("unlisted", false, "with -all, audit companies without shares on the exchange too")
 	flag.Parse()
-	if *cnpj == "" {
+	if *cnpj == "" && !*all {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -61,7 +66,13 @@ func main() {
 			fail(a, err)
 		}
 	}
-	if err := report(os.Stdout, *cnpj, statements, companies); err != nil {
+	var err error
+	if *all {
+		err = audit(os.Stdout, statements, companies, !*unlisted)
+	} else {
+		err = report(os.Stdout, *cnpj, statements, companies)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -158,16 +169,8 @@ func report(w io.Writer, cnpj string, s fundamentals.Statements, companies []fun
 	if ttm, ok := fundamentals.Trailing(flows); ok {
 		out.Trailing = &ttm
 	}
-	if last != nil && out.Trailing != nil {
-		eps := 0.0
-		slices.SortFunc(flows, func(a, b fundamentals.Flow) int { return b.End.Compare(a.End) })
-		for _, f := range flows {
-			if f.FullYear() && f.EPS > 0 {
-				eps = f.EPS
-				break
-			}
-		}
-		out.OutstandingON, out.OutstandingPN = last.Outstanding(out.Trailing.ControllerIncome, eps)
+	if last != nil {
+		out.OutstandingON, out.OutstandingPN = fundamentals.SharesOf(flows, *last)
 		out.SharesInThousands = out.OutstandingON+out.OutstandingPN > last.Ordinary+last.Preferred
 	}
 	e := json.NewEncoder(w)

@@ -52,7 +52,7 @@ func years(income ...fundamentals.Money) []fundamentals.Flow {
 	for i, v := range income {
 		y := 2020 + i
 		out = append(out, fundamentals.Flow{Start: calendar.Date(y, 1, 1), End: calendar.Date(y, 12, 31), Revenue: 10 * v,
-			NetIncome: v, ControllerIncome: v, EBIT: 2 * v, InterestOnEquity: v / 2})
+			NetIncome: v, ControllerIncome: v, EBIT: 2 * v, InterestOnEquity: v / 2, ValueAdded: true})
 	}
 	return out
 }
@@ -146,5 +146,20 @@ func TestCompanyShowsTheNumbersBehindTheEvaluation(t *testing.T) {
 	}
 	if _, err := uc.Company(context.Background(), user, "NONE3"); !errors.Is(err, fundamentals.ErrUnknownCompany) {
 		t.Errorf("unknown: %v", err)
+	}
+}
+
+func TestScreenPricesCountsInThousandsWithTheProfitOfOneYear(t *testing.T) {
+	end := calendar.Date(2025, 12, 31)
+	flows := years(1, 1, 1, 1, 1, 6_558_475_000)
+	flows[5].EPS = 2.29
+	flows = append(flows,
+		fundamentals.Flow{Start: calendar.Date(2025, 1, 1), End: calendar.Date(2025, 9, 30), ControllerIncome: -7_127_116_000, NetIncome: -7_127_116_000},
+		fundamentals.Flow{Start: calendar.Date(2026, 1, 1), End: calendar.Date(2026, 9, 30), ControllerIncome: 4_931_662_000, NetIncome: 4_931_662_000})
+	c := appfundamentals.CompanyData{Company: company("axia", "Energia", "AXIA3"), Flows: flows,
+		Balance: &fundamentals.Balance{End: end, Equity: 1}, Capital: &fundamentals.Capital{End: end, Ordinary: 2_372_787}}
+	got := appfundamentals.Evaluate(c, map[string]appfundamentals.Quote{"AXIA3": {Close: 10}}, fundamentals.DefaultThresholds())
+	if got.MarketCap == nil || *got.MarketCap != 23_727_870_000 {
+		t.Errorf("market cap = %v", got.MarketCap)
 	}
 }

@@ -39,6 +39,12 @@
 		}
 	}
 	const amount = (n: number) => formatCompactMoney(n);
+	// Figures of the statement of value added are absent where it was not filed.
+	const known = (n: number | undefined) => (n === undefined ? '–' : amount(n));
+	const payout = (p: Schemas['StatementPeriod']) =>
+		p.interest_on_equity === undefined || p.dividends === undefined
+			? undefined
+			: p.interest_on_equity + p.dividends;
 	const span = (p: Schemas['StatementPeriod']) => `${formatDay(p.start)} – ${formatDay(p.end)}`;
 	const rows = $derived([
 		...(f.trailing ? [{ label: t('screener.trailing'), period: f.trailing, key: 'ttm' }] : []),
@@ -128,8 +134,8 @@
 					<td class="number">{amount(r.period.ebit)}</td>
 					<td class="number">{amount(r.period.net_income)}</td>
 					<td class="number">{amount(r.period.controller_income)}</td>
-					<td class="number">{amount(r.period.d_and_a)}</td>
-					<td class="number">{amount(r.period.interest_on_equity + r.period.dividends)}</td>
+					<td class="number">{known(r.period.d_and_a)}</td>
+					<td class="number">{known(payout(r.period))}</td>
 					<td class="number">{r.period.eps === undefined ? '–' : formatPrice(r.period.eps)}</td>
 				</tr>
 			{/each}
@@ -142,14 +148,16 @@
 		<section>
 			<h2>{t('screener.balance', { day: formatDay(f.balance.end) })}</h2>
 			<dl>
-				<dt>{t('screener.cash')}</dt>
-				<dd>{amount(f.balance.cash)}</dd>
-				<dt>{t('screener.investments')}</dt>
-				<dd>{amount(f.balance.investments)}</dd>
-				<dt>{t('screener.short_debt')}</dt>
-				<dd>{amount(f.balance.short_debt)}</dd>
-				<dt>{t('screener.long_debt')}</dt>
-				<dd>{amount(f.balance.long_debt)}</dd>
+				{#if !f.company.financial}
+					<dt>{t('screener.cash')}</dt>
+					<dd>{amount(f.balance.cash)}</dd>
+					<dt>{t('screener.investments')}</dt>
+					<dd>{amount(f.balance.investments)}</dd>
+					<dt>{t('screener.short_debt')}</dt>
+					<dd>{amount(f.balance.short_debt)}</dd>
+					<dt>{t('screener.long_debt')}</dt>
+					<dd>{amount(f.balance.long_debt)}</dd>
+				{/if}
 				<dt>{t('screener.equity')}</dt>
 				<dd>{amount(f.balance.equity)}</dd>
 				<dt>{t('screener.minority')}</dt>

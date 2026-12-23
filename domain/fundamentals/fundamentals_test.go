@@ -68,7 +68,7 @@ func petrobras() fundamentals.Inputs {
 	flows := []fundamentals.Flow{}
 	for i, income := range []fundamentals.Money{50_000, 60_000, 70_000, 80_000, 90_000, 110_129} {
 		y := 2020 + i
-		flows = append(flows, fundamentals.Flow{Start: d(y, 1, 1), End: d(y, 12, 31), NetIncome: income + 500, ControllerIncome: income})
+		flows = append(flows, fundamentals.Flow{Start: d(y, 1, 1), End: d(y, 12, 31), NetIncome: income + 500, ControllerIncome: income, ValueAdded: true})
 	}
 	last := &flows[len(flows)-1]
 	last.Revenue, last.EBIT, last.DandA = 497_549, 145_628, -84_388
@@ -165,6 +165,49 @@ func TestRatiosOverNoBaseAreUnknown(t *testing.T) {
 	in.Balance.Equity = -100_000
 	got := fundamentals.Evaluate(in, fundamentals.DefaultThresholds())
 	for _, c := range []fundamentals.Criterion{fundamentals.ReturnOnEquity, fundamentals.NetMargin} {
+		if m := got.Metrics[c]; m.Status != fundamentals.Unknown || m.Value != nil {
+			t.Errorf("%s = %+v", c, m)
+		}
+	}
+}
+
+// AXIA files its count in thousands. Its last twelve months earned far more
+// than its last year, so the check must use the profit and the profit per
+// share of the same year.
+func TestSharesOfUseOneYear(t *testing.T) {
+	flows := []fundamentals.Flow{
+		{Start: d(2025, 1, 1), End: d(2025, 12, 31), ControllerIncome: 6_558_475_000, EPS: 2.29},
+		{Start: d(2025, 1, 1), End: d(2025, 9, 30), ControllerIncome: -7_127_116_000},
+		{Start: d(2026, 1, 1), End: d(2026, 9, 30), ControllerIncome: 4_931_662_000},
+	}
+	c := fundamentals.Capital{Ordinary: 2_372_787, Preferred: 449_179}
+	if on, pn := fundamentals.SharesOf(flows, c); on != 2_372_787_000 || pn != 449_179_000 {
+		t.Errorf("shares = %d, %d", on, pn)
+	}
+	// Without a year with a profit per share the count stays as filed.
+	if on, pn := fundamentals.SharesOf(flows[1:], c); on != 2_372_787 || pn != 449_179 {
+		t.Errorf("without a year = %d, %d", on, pn)
+	}
+}
+
+func TestTrailingKnowsTheValueAddedOnlyFromAllItsParts(t *testing.T) {
+	year := fundamentals.Flow{Start: d(2025, 1, 1), End: d(2025, 12, 31), DandA: -10, ValueAdded: true}
+	ytd := fundamentals.Flow{Start: d(2026, 1, 1), End: d(2026, 3, 31), DandA: -3, ValueAdded: true}
+	before := fundamentals.Flow{Start: d(2025, 1, 1), End: d(2025, 3, 31), DandA: -2, ValueAdded: true}
+	if got, _ := fundamentals.Trailing([]fundamentals.Flow{year, ytd, before}); got.DandA != -11 || !got.ValueAdded {
+		t.Errorf("trailing = %+v", got)
+	}
+	before.ValueAdded = false
+	if got, _ := fundamentals.Trailing([]fundamentals.Flow{year, ytd, before}); got.ValueAdded {
+		t.Errorf("trailing with a part unknown = %+v", got)
+	}
+}
+
+func TestWithoutTheValueAddedDividendsAndEBITDAAreUnknown(t *testing.T) {
+	in := petrobras()
+	in.Flows[len(in.Flows)-1].ValueAdded = false
+	got := fundamentals.Evaluate(in, fundamentals.DefaultThresholds())
+	for _, c := range []fundamentals.Criterion{fundamentals.DividendYield, fundamentals.NetDebtToEBITDA} {
 		if m := got.Metrics[c]; m.Status != fundamentals.Unknown || m.Value != nil {
 			t.Errorf("%s = %+v", c, m)
 		}

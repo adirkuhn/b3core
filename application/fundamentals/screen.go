@@ -213,9 +213,7 @@ func Evaluate(c CompanyData, quotes map[string]Quote, th fundamentals.Thresholds
 		in.Balance = *c.Balance
 	}
 	if c.Capital != nil {
-		ttm, _ := fundamentals.Trailing(c.Flows)
-		on, pn := c.Capital.Outstanding(ttm.ControllerIncome, latestEPS(c.Flows))
-		in.Shares[fundamentals.Ordinary], in.Shares[fundamentals.Preferred] = on, pn
+		in.Shares[fundamentals.Ordinary], in.Shares[fundamentals.Preferred] = fundamentals.SharesOf(c.Flows, *c.Capital)
 	}
 	traded := map[fundamentals.Class]float64{}
 	for _, l := range c.Company.Listings {
@@ -224,17 +222,6 @@ func Evaluate(c CompanyData, quotes map[string]Quote, th fundamentals.Thresholds
 		}
 	}
 	return fundamentals.Evaluate(in, th)
-}
-
-// latestEPS is the profit per share of the last full year.
-func latestEPS(flows []fundamentals.Flow) float64 {
-	var best fundamentals.Flow
-	for _, f := range flows {
-		if f.FullYear() && f.EPS > 0 && f.End.After(best.End) {
-			best = f
-		}
-	}
-	return best.EPS
 }
 
 // Detail is a company with its periods and evaluation.

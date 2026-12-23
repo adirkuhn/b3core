@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -48,7 +49,7 @@ func (f fakeScreener) Company(_ context.Context, _ identity.Identity, ticker str
 	return appfundamentals.Detail{CompanyData: appfundamentals.CompanyData{
 		Company: fundamentals.Company{CNPJ: "11.111.111/0001-11", CVMCode: "009999", Name: "Bank", Sector: "Bancos",
 			Listings: []fundamentals.Listing{{Ticker: ticker, Class: fundamentals.Preferred}, {Ticker: "BANK3", Class: fundamentals.Ordinary}}},
-		Flows: []fundamentals.Flow{{Start: calendar.Date(2025, 1, 1), End: end, Revenue: 100, NetIncome: 10, ControllerIncome: 10, EPS: 1.2},
+		Flows: []fundamentals.Flow{{Start: calendar.Date(2025, 1, 1), End: end, Revenue: 100, NetIncome: 10, ControllerIncome: 10, EPS: 1.2, ValueAdded: true},
 			{Start: calendar.Date(2026, 1, 1), End: calendar.Date(2026, 9, 30), Revenue: 80, NetIncome: 8, ControllerIncome: 8}},
 		Balance: &fundamentals.Balance{End: end, Equity: 50},
 		Capital: &fundamentals.Capital{End: end, Ordinary: 5, Preferred: 5}},
@@ -108,5 +109,30 @@ func TestScreenerPassesTheOverrides(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, `"next_cursor":"1"`) || !strings.Contains(body, `"total":2`) || !strings.Contains(body, `"profit_growth":{"status":"pass"}`) {
 		t.Errorf("body = %s", body)
+	}
+}
+
+func TestFundamentalsLeaveOutWhatWasNotFiled(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/assets/BANK4/fundamentals", "")))
+	var got struct {
+		Company struct {
+			Financial bool `json:"financial"`
+		} `json:"company"`
+		Periods []map[string]any `json:"periods"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Periods) != 2 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	// Newest first: the quarters of 2026 have no statement of value added.
+	if _, ok := got.Periods[0]["dividends"]; ok || got.Periods[0]["d_and_a"] != nil {
+		t.Errorf("unfiled figures are shown: %v", got.Periods[0])
+	}
+	if _, ok := got.Periods[1]["dividends"]; !ok {
+		t.Errorf("filed figures are missing: %v", got.Periods[1])
+	}
+	if !got.Company.Financial {
+		t.Error("a bank is not marked financial")
 	}
 }

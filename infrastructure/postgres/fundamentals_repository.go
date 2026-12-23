@@ -156,6 +156,7 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 		InterestOnEquity int64   `json:"interest_on_equity"`
 		Dividends        int64   `json:"dividends"`
 		EPS              float64 `json:"eps"`
+		ValueAdded       bool    `json:"value_added"`
 	}
 	type balanceRow struct {
 		CNPJ        string  `json:"cnpj"`
@@ -184,7 +185,7 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 		v := f.Value
 		if cnpjPattern.MatchString(v.CNPJ) && !v.End.Before(v.Start) {
 			flows = append(flows, flowRow{v.CNPJ, isoDate(v.Start), isoDate(v.End), isoDate(f.FiledFor), f.Version, int64(v.Revenue),
-				int64(v.EBIT), int64(v.NetIncome), int64(v.ControllerIncome), int64(v.DandA), int64(v.InterestOnEquity), int64(v.Dividends), v.EPS})
+				int64(v.EBIT), int64(v.NetIncome), int64(v.ControllerIncome), int64(v.DandA), int64(v.InterestOnEquity), int64(v.Dividends), v.EPS, v.ValueAdded})
 		}
 	}
 	var balances []balanceRow
@@ -211,10 +212,11 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 	}{
 		{flows, len(flows), `INSERT INTO company_flows AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text, start_date date,
 			end_date date, filed_for date, version int, revenue bigint, ebit bigint, net_income bigint, controller_income bigint,
-			d_and_a bigint, interest_on_equity bigint, dividends bigint, eps float8)
+			d_and_a bigint, interest_on_equity bigint, dividends bigint, eps float8, value_added boolean)
 			ON CONFLICT (cnpj, start_date, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version,
 			revenue = excluded.revenue, ebit = excluded.ebit, net_income = excluded.net_income, controller_income = excluded.controller_income,
-			d_and_a = excluded.d_and_a, interest_on_equity = excluded.interest_on_equity, dividends = excluded.dividends, eps = excluded.eps` + newer},
+			d_and_a = excluded.d_and_a, interest_on_equity = excluded.interest_on_equity, dividends = excluded.dividends, eps = excluded.eps,
+			value_added = excluded.value_added` + newer},
 		{balances, len(balances), `INSERT INTO company_balances AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text,
 			end_date date, filed_for date, version int, cash bigint, investments bigint, short_debt bigint, long_debt bigint,
 			equity bigint, minority bigint)
@@ -269,6 +271,7 @@ type flowRecord struct {
 	InterestOnEquity int64
 	Dividends        int64
 	EPS              float64 `gorm:"column:eps"`
+	ValueAdded       bool
 }
 
 type balanceRecord struct {
@@ -329,7 +332,7 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 		into  any
 	}{
 		{`SELECT ticker, cnpj, class FROM company_tickers ` + where + ` ORDER BY ticker`, &tickers},
-		{`SELECT cnpj, start_date, end_date, revenue, ebit, net_income, controller_income, d_and_a, interest_on_equity, dividends, eps
+		{`SELECT cnpj, start_date, end_date, revenue, ebit, net_income, controller_income, d_and_a, interest_on_equity, dividends, eps, value_added
 			FROM company_flows ` + where + ` ORDER BY cnpj, end_date, start_date`, &flows},
 		{`SELECT DISTINCT ON (cnpj) cnpj, end_date, cash, investments, short_debt, long_debt, equity, minority
 			FROM company_balances ` + where + ` ORDER BY cnpj, end_date DESC`, &balances},
@@ -356,7 +359,8 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 		if c := byCNPJ[f.CNPJ]; c != nil {
 			c.Flows = append(c.Flows, fundamentals.Flow{CNPJ: f.CNPJ, Start: f.StartDate, End: f.EndDate, Revenue: fundamentals.Money(f.Revenue),
 				EBIT: fundamentals.Money(f.EBIT), NetIncome: fundamentals.Money(f.NetIncome), ControllerIncome: fundamentals.Money(f.ControllerIncome),
-				DandA: fundamentals.Money(f.DAndA), InterestOnEquity: fundamentals.Money(f.InterestOnEquity), Dividends: fundamentals.Money(f.Dividends), EPS: f.EPS})
+				DandA: fundamentals.Money(f.DAndA), InterestOnEquity: fundamentals.Money(f.InterestOnEquity), Dividends: fundamentals.Money(f.Dividends), EPS: f.EPS,
+				ValueAdded: f.ValueAdded})
 		}
 	}
 	for _, b := range balances {

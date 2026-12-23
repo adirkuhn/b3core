@@ -121,11 +121,12 @@ func TestReadStatements(t *testing.T) {
 	oil25 := flows["11.111.111/0001-112025"]
 	want := fundamentals.Flow{CNPJ: "11.111.111/0001-11", Start: calendar.Date(2025, 1, 1), End: calendar.Date(2025, 12, 31),
 		Revenue: 497_549_000_000, EBIT: 145_628_000_000, NetIncome: 110_605_000_000, ControllerIncome: 110_129_000_000,
-		DandA: -84_388_000_000, InterestOnEquity: 30_682_000_000, Dividends: 10_554_000_000, EPS: 8.54}
+		DandA: -84_388_000_000, InterestOnEquity: 30_682_000_000, Dividends: 10_554_000_000, EPS: 8.54, ValueAdded: true}
 	if oil25.Value != want || oil25.Version != 2 || !oil25.FiledFor.Equal(calendar.Date(2025, 12, 31)) || oil25.CVMCode != "009999" {
 		t.Errorf("oil 2025 = %+v", oil25)
 	}
-	if f := flows["11.111.111/0001-112024"]; f.Value.Revenue != 490_829_000_000 {
+	// Without a statement of value added, its figures are unknown, not zero.
+	if f := flows["11.111.111/0001-112024"]; f.Value.Revenue != 490_829_000_000 || f.Value.ValueAdded {
 		t.Errorf("oil 2024 = %+v", f)
 	}
 	if f := flows["22.222.222/0001-222025"]; f.Value.NetIncome != 30_000_000 || f.Value.ControllerIncome != 29_000_000 {

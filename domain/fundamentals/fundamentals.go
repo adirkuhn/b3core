@@ -74,6 +74,10 @@ type Flow struct {
 	Dividends        Money
 	// EPS is the basic profit per ordinary share in reais, or zero.
 	EPS float64
+	// ValueAdded reports whether the statement of value added was filed for
+	// the period. It is filed for the year to date only, so a single quarter
+	// has no DandA, InterestOnEquity or Dividends: they are unknown, not zero.
+	ValueAdded bool
 }
 
 // FullYear reports whether the flow covers twelve months.
@@ -88,6 +92,7 @@ func (f Flow) plus(o Flow, sign Money) Flow {
 	f.DandA += sign * o.DandA
 	f.InterestOnEquity += sign * o.InterestOnEquity
 	f.Dividends += sign * o.Dividends
+	f.ValueAdded = f.ValueAdded && o.ValueAdded
 	return f
 }
 
@@ -129,6 +134,24 @@ func (c Capital) Outstanding(controllerIncome Money, eps float64) (ordinary, pre
 		return 1000 * ordinary, 1000 * preferred
 	}
 	return ordinary, preferred
+}
+
+// SharesOf returns the shares outstanding of a count, checked against the
+// profit and the profit per share of the latest full year that states both.
+// Both must come from one period: a twelve months' profit against the
+// profit per share of a year would mistake a change of profit for a count
+// in thousands.
+func SharesOf(flows []Flow, c Capital) (ordinary, preferred int64) {
+	var year *Flow
+	for i, f := range flows {
+		if f.FullYear() && f.EPS > 0 && f.ControllerIncome > 0 && (year == nil || f.End.After(year.End)) {
+			year = &flows[i]
+		}
+	}
+	if year == nil {
+		return c.Outstanding(0, 0)
+	}
+	return c.Outstanding(year.ControllerIncome, year.EPS)
 }
 
 // Trailing returns the last twelve months: the latest full year, or the
@@ -274,7 +297,7 @@ func Evaluate(in Inputs, th Thresholds) Evaluation {
 		capValue = *e.MarketCap
 	}
 	known := e.MarketCap != nil && ok
-	set(DividendYield, when(known, ratio(float64(ttm.InterestOnEquity+ttm.Dividends), capValue)),
+	set(DividendYield, when(known && ttm.ValueAdded, ratio(float64(ttm.InterestOnEquity+ttm.Dividends), capValue)),
 		func(v float64) bool { return v > th.MinDividendYield })
 	set(PriceEarnings, when(known, ratio(capValue, float64(ttm.ControllerIncome))),
 		func(v float64) bool { return v >= th.MinPriceEarnings && v <= th.MaxPriceEarnings })
@@ -288,7 +311,7 @@ func Evaluate(in Inputs, th Thresholds) Evaluation {
 		set(NetMargin, when(ttm.Revenue > 0, ratio(float64(ttm.NetIncome), float64(ttm.Revenue))), func(v float64) bool { return v >= th.MinNetMargin })
 		ebitda := ttm.EBIT - ttm.DandA // DandA is negative
 		debt := in.Balance.ShortDebt + in.Balance.LongDebt - in.Balance.Cash - in.Balance.Investments
-		set(NetDebtToEBITDA, when(ebitda > 0, ratio(float64(debt), float64(ebitda))), func(v float64) bool { return v < th.MaxNetDebt })
+		set(NetDebtToEBITDA, when(ttm.ValueAdded && ebitda > 0, ratio(float64(debt), float64(ebitda))), func(v float64) bool { return v < th.MaxNetDebt })
 	}
 	set(ProfitGrowth, growth(in.Flows, th.GrowthYears), func(v float64) bool { return v > th.MinGrowth })
 	for _, m := range e.Metrics {

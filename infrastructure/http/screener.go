@@ -174,16 +174,19 @@ type periodView struct {
 	EBIT             float64  `json:"ebit"`
 	NetIncome        float64  `json:"net_income"`
 	ControllerIncome float64  `json:"controller_income"`
-	DandA            float64  `json:"d_and_a"`
-	InterestOnEquity float64  `json:"interest_on_equity"`
-	Dividends        float64  `json:"dividends"`
+	DandA            *float64 `json:"d_and_a,omitempty"`
+	InterestOnEquity *float64 `json:"interest_on_equity,omitempty"`
+	Dividends        *float64 `json:"dividends,omitempty"`
 	EPS              *float64 `json:"eps,omitempty"`
 }
 
 func viewPeriod(f fundamentals.Flow) periodView {
 	v := periodView{Start: formatDate(f.Start), End: formatDate(f.End), Revenue: float64(f.Revenue), EBIT: float64(f.EBIT),
-		NetIncome: float64(f.NetIncome), ControllerIncome: float64(f.ControllerIncome), DandA: float64(f.DandA),
-		InterestOnEquity: float64(f.InterestOnEquity), Dividends: float64(f.Dividends)}
+		NetIncome: float64(f.NetIncome), ControllerIncome: float64(f.ControllerIncome)}
+	// Without the statement of value added these figures are unknown, not zero.
+	if f.ValueAdded {
+		v.DandA, v.InterestOnEquity, v.Dividends = new(float64(f.DandA)), new(float64(f.InterestOnEquity)), new(float64(f.Dividends))
+	}
 	if f.EPS != 0 {
 		v.EPS = finite(new(f.EPS))
 	}
@@ -204,6 +207,8 @@ type fundamentalsCompanyView struct {
 	Name     string `json:"name"`
 	Sector   string `json:"sector"`
 	Activity string `json:"activity"`
+	// Financial companies file another chart: margin, cash and debt do not apply.
+	Financial bool `json:"financial"`
 }
 
 type balanceView struct {
@@ -247,7 +252,8 @@ func (d API) getFundamentals(c *gin.Context) {
 		return
 	}
 	co := detail.Company
-	view := fundamentalsView{Company: fundamentalsCompanyView{CNPJ: co.CNPJ, CVMCode: co.CVMCode, Name: co.Name, Sector: co.Sector, Activity: co.Activity},
+	view := fundamentalsView{Company: fundamentalsCompanyView{CNPJ: co.CNPJ, CVMCode: co.CVMCode, Name: co.Name, Sector: co.Sector, Activity: co.Activity,
+		Financial: co.Financial()},
 		Tickers: []fundamentalsTickerView{}, Evaluation: viewEvaluation(detail.Evaluation),
 		Thresholds: viewThresholds(detail.Thresholds, 0, 0)}
 	view.Thresholds.MinLiquidity, view.Thresholds.LiquiditySessions = 0, 1
@@ -274,19 +280,8 @@ func (d API) getFundamentals(c *gin.Context) {
 			ShortDebt: float64(b.ShortDebt), LongDebt: float64(b.LongDebt), Equity: float64(b.Equity), Minority: float64(b.Minority)}
 	}
 	if k := detail.Capital; k != nil {
-		ttm, _ := fundamentals.Trailing(detail.Flows)
-		on, pn := k.Outstanding(ttm.ControllerIncome, epsOf(detail.Flows))
+		on, pn := fundamentals.SharesOf(detail.Flows, *k)
 		view.Shares = &sharesView{End: formatDate(k.End), Ordinary: max(on, 0), Preferred: max(pn, 0)}
 	}
 	c.JSON(http.StatusOK, view)
-}
-
-func epsOf(flows []fundamentals.Flow) float64 {
-	var best fundamentals.Flow
-	for _, f := range flows {
-		if f.FullYear() && f.EPS > 0 && f.End.After(best.End) {
-			best = f
-		}
-	}
-	return best.EPS
 }

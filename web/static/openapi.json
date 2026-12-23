@@ -4798,9 +4798,14 @@
 							"cvm_code",
 							"name",
 							"sector",
-							"activity"
+							"activity",
+							"financial"
 						],
 						"properties": {
+							"financial": {
+								"type": "boolean",
+								"description": "Banks, insurers and other financial companies. Their charts have no margin, cash or debt in the usual sense"
+							},
 							"cnpj": {
 								"type": "string",
 								"maxLength": 18
@@ -4951,11 +4956,9 @@
 					"revenue",
 					"ebit",
 					"net_income",
-					"controller_income",
-					"d_and_a",
-					"interest_on_equity",
-					"dividends"
+					"controller_income"
 				],
+				"description": "Amounts of one period in reais. Depreciation, interest on equity and dividends come from the statement of value added, which is filed for the year to date only: they are absent for a single quarter, where they are unknown.",
 				"properties": {
 					"start": {
 						"type": "string",

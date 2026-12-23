@@ -23,7 +23,7 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	year := func(y int, income fundamentals.Money, filing fundamentals.Filing) fundamentals.Filed[fundamentals.Flow] {
 		return fundamentals.Filed[fundamentals.Flow]{Filing: filing, Value: fundamentals.Flow{CNPJ: cnpj, Start: calendar.Date(y, 1, 1),
 			End: calendar.Date(y, 12, 31), Revenue: 10 * income, EBIT: 2 * income, NetIncome: income, ControllerIncome: income,
-			DandA: -income, InterestOnEquity: income / 2, Dividends: income / 4, EPS: 1.5}}
+			DandA: -income, InterestOnEquity: income / 2, Dividends: income / 4, EPS: 1.5, ValueAdded: y == 2025}}
 	}
 	var repo postgres.FundamentalsRepository
 	write := asSystem(t, pgtest.IngestRole)
@@ -75,7 +75,7 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Flows) != 2 || detail.Flows[0].NetIncome != 80 || detail.Flows[1].Dividends != 25 || detail.Flows[1].EPS != 1.5 ||
+	if len(detail.Flows) != 2 || detail.Flows[0].NetIncome != 80 || detail.Flows[1].Dividends != 25 || detail.Flows[1].EPS != 1.5 || !detail.Flows[1].ValueAdded || detail.Flows[0].ValueAdded ||
 		detail.Balance.Minority != 10 || detail.Capital.Preferred != 100 || len(detail.Company.Listings) != 2 {
 		t.Fatalf("detail = %+v", detail)
 	}

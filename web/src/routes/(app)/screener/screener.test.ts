@@ -98,7 +98,8 @@ it('shows the numbers behind the evaluation of a company', () => {
 			cvm_code: '009999',
 			name: 'Bank S.A.',
 			sector: 'Bancos',
-			activity: ''
+			activity: '',
+			financial: true
 		},
 		tickers: [
 			{ ticker: 'BANK4', class: 'PN', close: 30, close_day: '2026-12-22', liquidity: 9e6 },
@@ -128,6 +129,14 @@ it('shows the numbers behind the evaluation of a company', () => {
 				interest_on_equity: 2e7,
 				dividends: 1e7,
 				eps: 1.2
+			},
+			{
+				start: '2025-10-01',
+				end: '2025-12-31',
+				revenue: 2e8,
+				ebit: 1e7,
+				net_income: 1e7,
+				controller_income: 1e7
 			}
 		],
 		balance: {
@@ -148,4 +157,18 @@ it('shows the numbers behind the evaluation of a company', () => {
 	expect(screen.getByText('Last twelve months')).toBeTruthy();
 	expect(screen.getByText('R$40M')).toBeTruthy(); // JCP and dividends of the twelve months
 	expect(screen.getByText(/CNPJ 11\.111\.111\/0001-11/)).toBeTruthy();
+	// A quarter has no statement of value added: its figures are unknown.
+	const quarter = screen.getByRole('rowheader', { name: /Oct 1, 2025/ }).closest('tr')!;
+	expect([...quarter.querySelectorAll('td')].map((td) => td.textContent?.trim())).toEqual([
+		'R$200M',
+		'R$10M',
+		'R$10M',
+		'R$10M',
+		'–',
+		'–',
+		'–'
+	]);
+	// A bank files no cash or debt in this sense.
+	expect(screen.queryByText('Short-term debt')).toBeNull();
+	expect(screen.getByText('Equity')).toBeTruthy();
 });

@@ -224,6 +224,12 @@ func flowOf(cnpj string, p *period) fundamentals.Flow {
 	if _, v, ok := p.named("7", "depreciação, amortização", false); ok {
 		f.DandA = money(v)
 	}
+	for code := range p.accounts {
+		if strings.HasPrefix(code, "7.") {
+			f.ValueAdded = true
+			break
+		}
+	}
 	if code, _, ok := p.named("7", "remuneração de capitais próprios", false); ok {
 		f.InterestOnEquity = money(p.child(code, "juros sobre o capital próprio"))
 		f.Dividends = money(p.child(code, "dividendos"))

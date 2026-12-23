@@ -2389,6 +2389,7 @@ export interface components {
             sectors: string[];
             thresholds: components["schemas"]["ScreenerThresholds"];
         };
+        /** @description Amounts of one period in reais. Depreciation, interest on equity and dividends come from the statement of value added, which is filed for the year to date only: they are absent for a single quarter, where they are unknown. */
         StatementPeriod: {
             /** Format: date */
             start: string;
@@ -2401,9 +2402,9 @@ export interface components {
             /** @description Profit of the shareholders of the company */
             controller_income: number;
             /** @description Depreciation */
-            d_and_a: number;
-            interest_on_equity: number;
-            dividends: number;
+            d_and_a?: number;
+            interest_on_equity?: number;
+            dividends?: number;
             /** @description Basic profit per ordinary share */
             eps?: number;
         };
@@ -2418,6 +2419,8 @@ export interface components {
         };
         Fundamentals: {
             company: {
+                /** @description Banks, insurers and other financial companies. Their charts have no margin, cash or debt in the usual sense */
+                financial: boolean;
                 cnpj: string;
                 cvm_code: string;
                 name: string;

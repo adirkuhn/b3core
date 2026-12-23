@@ -14,7 +14,11 @@ It runs on Fridays at the time of the rates job, and an admin can run it by hand
 
 Only consolidated statements are read: DRE, DVA, BPA, BPP and the composition of the capital. A filed period replaces a stored one only when its filing is as new or newer (`filed_for`, then `version`), so a restatement in a later DFP wins over the original. The tables (`companies`, `company_tickers`, `company_flows`, `company_balances`, `company_capital`, `cvm_archives`) hold public data and have no RLS, like the market tables. The app role may only read them.
 
-Amounts are kept in whole reais. The CVM files state their scale (`MIL` or `UNIDADE`). Profit per share is never scaled. Some companies state their share count in thousands; the count is corrected when profit divided by EPS agrees with the count times a thousand.
+Amounts are kept in whole reais. The CVM files state their scale (`MIL` or `UNIDADE`). Profit per share is never scaled. Some companies state their share count in thousands; the count is corrected when the profit divided by the EPS of the latest full year agrees with the count times a thousand. Both come from that one year: the twelve months' profit against a year's EPS would mistake a change of profit for a count in thousands, as it did for AXIA.
+
+The statement of value added is filed for the year to date only. A single quarter has no depreciation, interest on equity or dividends, so the API leaves them out and the page shows a dash. Without it, the dividend yield and net debt to EBITDA are `unknown`. Banks file cash and loans under other codes, so the page shows only their equity.
+
+`go run ./cmd/cvmcheck` reads the archives as the job does, without writing anything. `-cnpj` prints what was read for one company; `-all` audits every listed company and flags what the screener cannot read, such as a share count that agrees with the EPS neither as filed nor in thousands.
 
 ## Dividends
 
