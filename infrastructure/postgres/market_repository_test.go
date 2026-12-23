@@ -186,8 +186,10 @@ func TestMarketRepository(t *testing.T) {
 		return err
 	})
 	write(func(ctx context.Context) error {
+		// Two assets are a partial save: TestSessionsSinceLeavesOutPartialDays
+		// has complete days.
 		dates, err := r.SessionsSince(ctx, friday)
-		if len(dates) != 1 || !dates[0].Equal(friday) {
+		if len(dates) != 0 {
 			t.Errorf("SessionsSince() = %v", dates)
 		}
 		return err
@@ -213,7 +215,7 @@ func TestSessionsSinceLeavesOutPartialDays(t *testing.T) {
 	dates := []time.Time{calendar.Date(2021, 1, 4), calendar.Date(2021, 1, 5), calendar.Date(2021, 1, 6), calendar.Date(2021, 1, 7)}
 	write(func(ctx context.Context) error {
 		for i, date := range dates {
-			n := 40
+			n := 120
 			if i == 1 {
 				n = 3 // partial
 			}
@@ -228,6 +230,21 @@ func TestSessionsSinceLeavesOutPartialDays(t *testing.T) {
 		slices.SortFunc(got, time.Time.Compare)
 		if len(got) != 3 || !got[0].Equal(dates[0]) || !got[1].Equal(dates[2]) {
 			t.Errorf("SessionsSince() = %v", got)
+		}
+		return err
+	})
+	// A year that holds only partial days, as 2021 did at the start of its
+	// import, has a low median too: an absolute floor still finds them.
+	partial := []time.Time{calendar.Date(2020, 1, 2), calendar.Date(2020, 1, 3)}
+	write(func(ctx context.Context) error {
+		for _, date := range partial {
+			if err := r.SaveDay(ctx, day(date, 31)); err != nil {
+				return err
+			}
+		}
+		got, err := r.SessionsSince(ctx, partial[0])
+		if slices.ContainsFunc(got, func(d time.Time) bool { return d.Year() == 2020 }) {
+			t.Errorf("SessionsSince() = %v, want no day of 2020", got)
 		}
 		return err
 	})

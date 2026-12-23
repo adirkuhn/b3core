@@ -32,6 +32,8 @@ const (
 
 var (
 	errDamaged = errors.New("b3: damaged file")
+	// errOtherSession is a version of a file with no record of the session.
+	errOtherSession = fmt.Errorf("%w: of another session", errDamaged)
 
 	validTicker = regexp.MustCompile(`^[A-Z0-9]{5,12}$`)
 
@@ -273,6 +275,11 @@ func (r *record) addTo(day *market.Day) {
 		Volume: float64(r.number(171, 188)) / 100}
 	trades, quantity := int(r.number(148, 152)), r.number(153, 170)
 	if !isOption {
+		// A share can be filed with an average but no close (BGIP4 on
+		// 2021-05-18): there is no bar to store, and the day goes on.
+		if bar.Close <= 0 {
+			return
+		}
 		bar.Distribution = int(r.number(243, 245))
 		asset := market.AssetBar{
 			Asset: market.Asset{Ticker: ticker, ISIN: isin, Name: r.text(28, 39), Kind: kind,

@@ -104,3 +104,32 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 		t.Fatalf("screen = %+v, %v", got, err)
 	}
 }
+
+// A ticker filed twice, by one company or by two, is saved once: one INSERT
+// cannot write the same row twice.
+func TestRegisterSavesARepeatedTickerOnce(t *testing.T) {
+	admin := pgtest.ConnectAsAdmin(t)
+	exec(t, admin, "TRUNCATE companies, company_tickers, company_flows, company_balances, company_capital, cvm_archives CASCADE")
+	var repo postgres.FundamentalsRepository
+	write := asSystem(t, pgtest.IngestRole)
+	write(func(ctx context.Context) error {
+		n, err := repo.SaveRegister(ctx, []fundamentals.Company{
+			{CNPJ: "11.111.111/0001-11", CVMCode: "009999", Name: "CRTE S.A.", Listings: []fundamentals.Listing{
+				{Ticker: "CRTE3", Class: fundamentals.Ordinary}, {Ticker: "CRTE3", Class: fundamentals.Preferred}}},
+			{CNPJ: "22.222.222/0001-22", CVMCode: "008888", Name: "OTHER S.A.", Listings: []fundamentals.Listing{
+				{Ticker: "CRTE3", Class: fundamentals.Ordinary}, {Ticker: "OTHR3", Class: fundamentals.Ordinary}}},
+		})
+		if err != nil || n != 2 {
+			t.Fatalf("register = %d, %v", n, err)
+		}
+		return nil
+	})
+	var got string
+	if err := admin.QueryRow(t.Context(), "SELECT string_agg(ticker || ' ' || cnpj || ' ' || class, ', ' ORDER BY ticker) FROM company_tickers").
+		Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "CRTE3 11.111.111/0001-11 " + string(fundamentals.Ordinary) + ", OTHR3 22.222.222/0001-22 " + string(fundamentals.Ordinary); got != want {
+		t.Errorf("tickers = %s, want %s", got, want)
+	}
+}

@@ -65,6 +65,14 @@ func ReadRegister(archive *zip.Reader) ([]fundamentals.Company, error) {
 				if !shareTicker.MatchString(ticker) || row("Mercado") != "Bolsa" || row("Data_Fim_Negociacao") != "" {
 					return
 				}
+				// The number of the ticker tells the class: companies file the same
+				// ordinary share again as preferred, or an ordinary one as preferred.
+				switch ticker[4:] {
+				case "3":
+					class = fundamentals.Ordinary
+				case "4", "5", "6", "7", "8":
+					class = fundamentals.Preferred
+				}
 				cnpj := row("CNPJ_Companhia")
 				l := tickers[cnpj]
 				switch {
@@ -87,8 +95,11 @@ func ReadRegister(archive *zip.Reader) ([]fundamentals.Company, error) {
 		}
 		c := v.company
 		c.Listings = l.items
-		slices.SortFunc(c.Listings, func(a, b fundamentals.Listing) int { return strings.Compare(a.Ticker, b.Ticker) })
-		c.Listings = slices.Compact(c.Listings)
+		slices.SortFunc(c.Listings, func(a, b fundamentals.Listing) int {
+			return strings.Compare(a.Ticker+string(a.Class), b.Ticker+string(b.Class))
+		})
+		// Each ticker once, as it is saved once.
+		c.Listings = slices.CompactFunc(c.Listings, func(a, b fundamentals.Listing) bool { return a.Ticker == b.Ticker })
 		out = append(out, c)
 	}
 	slices.SortFunc(out, func(a, b fundamentals.Company) int { return strings.Compare(a.CNPJ, b.CNPJ) })

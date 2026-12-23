@@ -23,6 +23,9 @@ type row struct {
 	close, bid, ask, strike, points  int // points have 6 decimals
 	expiry, isin                     string
 	factor                           int
+	// unpriced has an average but no open, high, low or close, as BGIP4 on
+	// 2021-05-18.
+	unpriced bool
 }
 
 func (r row) String() string {
@@ -32,8 +35,12 @@ func (r row) String() string {
 	if r.expiry == "" {
 		r.expiry = "99991231"
 	}
+	open, high, low, average, last := r.close-10, r.close+20, r.close-20, r.close-5, r.close
+	if r.unpriced {
+		open, high, low, last = 0, 0, 0, 0
+	}
 	return fmt.Sprintf("0120261218%-2s%-12s%-3s%-12s%-10s   R$  %013d%013d%013d%013d%013d%013d%013d%05d%018d%018d%013d0%-8s%07d%013d%-12s100",
-		r.bdi, r.ticker, r.market, r.name, r.class, r.close-10, r.close+20, r.close-20, r.close-5, r.close, r.bid, r.ask,
+		r.bdi, r.ticker, r.market, r.name, r.class, open, high, low, average, last, r.bid, r.ask,
 		7, 1500, 123456, r.strike, r.expiry, r.factor, r.points, r.isin)
 }
 
@@ -83,6 +90,16 @@ func TestParseLeavesOutAFewInvalidTickers(t *testing.T) {
 	}
 	if _, err := b3.Parse(bytes.NewReader(file(sample[0], odd))); err == nil {
 		t.Error("half the records with an invalid ticker accepted")
+	}
+}
+
+// A share without a close cannot be stored, and one is no reason to refuse
+// the day.
+func TestParseLeavesOutAShareWithoutAClose(t *testing.T) {
+	unpriced := row{bdi: "02", ticker: "BGIP4", market: "010", name: "BANESE", class: "PN", close: 2224, isin: "BRBGIPACNPR2", unpriced: true}
+	day, err := b3.Parse(bytes.NewReader(file(sample[0], unpriced)))
+	if err != nil || len(day.Assets) != 1 || day.Assets[0].Ticker != "ABCD4" {
+		t.Fatalf("day = %+v, %v", day.Assets, err)
 	}
 }
 

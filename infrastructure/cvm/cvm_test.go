@@ -3,6 +3,7 @@ package cvm
 import (
 	"archive/zip"
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -164,7 +165,10 @@ func TestReadRegister(t *testing.T) {
 	}
 	valores := header + line("2", "Ações Ordinárias", "OLEO3", "Bolsa", "") + line("2", "Ações Preferenciais", "OLEO4", "Bolsa", "") +
 		line("2", "Debêntures", "", "Balcão Não-Organizado", "") + line("2", "Ações Preferenciais", "123456", "Bolsa", "") +
-		line("2", "Ações Ordinárias", "OLEO5", "Bolsa", "2020-01-01") + line("1", "Ações Ordinárias", "OLDY3", "Bolsa", "")
+		line("2", "Ações Ordinárias", "OLEO5", "Bolsa", "2020-01-01") + line("1", "Ações Ordinárias", "OLDY3", "Bolsa", "") +
+		// The same ticker filed again as preferred (CRTE3), and an ordinary
+		// share filed as preferred (MGLU3): the number of the ticker tells.
+		line("2", "Ações Preferenciais", "OLEO3", "Bolsa", "") + line("2", "Ações Preferenciais", "OLEP3", "Bolsa", "")
 	r := archive(t, map[string]string{"fca_cia_aberta_geral_2026.csv": geral, "fca_cia_aberta_valor_mobiliario_2026.csv": valores})
 	got, err := ReadRegister(r)
 	if err != nil {
@@ -177,8 +181,9 @@ func TestReadRegister(t *testing.T) {
 	if c.CNPJ != "11.111.111/0001-11" || c.CVMCode != "009999" || c.Name != "OLEO S.A." || c.Sector != "Petróleo e Gás" || c.Activity != "Pesquisa" {
 		t.Errorf("company = %+v", c)
 	}
-	want := []fundamentals.Listing{{Ticker: "OLEO3", Class: fundamentals.Ordinary}, {Ticker: "OLEO4", Class: fundamentals.Preferred}}
-	if len(c.Listings) != 2 || c.Listings[0] != want[0] || c.Listings[1] != want[1] {
+	want := []fundamentals.Listing{{Ticker: "OLEO3", Class: fundamentals.Ordinary}, {Ticker: "OLEO4", Class: fundamentals.Preferred},
+		{Ticker: "OLEP3", Class: fundamentals.Ordinary}}
+	if !slices.Equal(c.Listings, want) {
 		t.Errorf("listings = %+v", c.Listings)
 	}
 }

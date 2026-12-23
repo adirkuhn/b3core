@@ -76,6 +76,9 @@ func (FundamentalsRepository) SaveRegister(ctx context.Context, companies []fund
 	}
 	var rows []companyRow
 	var tickers []tickerRow
+	// One INSERT cannot write a row twice: a ticker filed again, by the same
+	// company or another, keeps its first listing.
+	saved := map[string]bool{}
 	for _, c := range companies {
 		if !cnpjPattern.MatchString(c.CNPJ) || !cvmCodePattern.MatchString(c.CVMCode) || c.Name == "" {
 			continue
@@ -85,6 +88,10 @@ func (FundamentalsRepository) SaveRegister(ctx context.Context, companies []fund
 			if !tickerPattern.MatchString(l.Ticker) || l.Class != fundamentals.Ordinary && l.Class != fundamentals.Preferred {
 				continue
 			}
+			if saved[l.Ticker] {
+				continue
+			}
+			saved[l.Ticker] = true
 			tickers = append(tickers, tickerRow{l.Ticker, c.CNPJ, string(l.Class)})
 		}
 	}

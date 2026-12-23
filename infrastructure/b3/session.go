@@ -53,6 +53,8 @@ func (c Client) OptionReferences(ctx context.Context, file market.ReferenceFile,
 	}
 	merged := map[string]*market.OptionReference{}
 	var order []string
+	read := 0
+	var other error
 	for i, v := range versions {
 		err := readVersion(v, spec.limit, func(r io.Reader) error {
 			if file == market.PremiumFile {
@@ -60,15 +62,25 @@ func (c Client) OptionReferences(ctx context.Context, file market.ReferenceFile,
 			}
 			return parsePriceReport(r, date, merged, &order)
 		})
+		// B3 sometimes leaves a report of another day in the archive (one of
+		// 2020-12-15 next to those of 2026-07-31). It is left out, unless all are.
+		if errors.Is(err, errOtherSession) {
+			other = fmt.Errorf("%s version %d: %w", file, i+1, err)
+			continue
+		}
 		if err != nil {
 			return nil, 0, fmt.Errorf("%s version %d: %w", file, i+1, err)
 		}
+		read++
+	}
+	if read == 0 && other != nil {
+		return nil, 0, other
 	}
 	references := make([]market.OptionReference, len(order))
 	for i, ticker := range order {
 		references[i] = *merged[ticker]
 	}
-	return references, len(versions), nil
+	return references, read, nil
 }
 
 // openVersions opens the archive inside the archive and returns its files,
@@ -220,7 +232,7 @@ func parsePriceReport(r io.Reader, date time.Time, merged map[string]*market.Opt
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
 			if ofSession == 0 {
-				return fmt.Errorf("%w: no record is of %s", errDamaged, want)
+				return fmt.Errorf("%w: no record is of %s", errOtherSession, want)
 			}
 			return nil
 		}

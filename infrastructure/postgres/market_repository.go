@@ -385,14 +385,20 @@ func (MarketRepository) SessionsSince(ctx context.Context, from time.Time) ([]ti
 		return nil, err
 	}
 	var dates []time.Time
-	// A day with less than a fifth of the usual assets of its year is a
-	// partial save, which the next import completes.
+	// A day with less than a fifth of the usual assets of its year, or with
+	// fewer than minSessionAssets, is a partial save, which the next import
+	// completes. The floor finds a year that holds only partial days, whose
+	// median is low too.
 	return dates, tx.Raw(`WITH days AS (SELECT date, count(*) AS assets FROM daily_bars WHERE date >= ? GROUP BY date),
 			usual AS (SELECT date_part('year', date) AS year, percentile_cont(0.5) WITHIN GROUP (ORDER BY assets) AS assets
 				FROM days GROUP BY 1)
 		SELECT d.date FROM days d JOIN usual u ON u.year = date_part('year', d.date)
-		WHERE d.assets * 5 >= u.assets`, from).Scan(&dates).Error
+		WHERE d.assets * 5 >= u.assets AND d.assets >= ?`, from, minSessionAssets).Scan(&dates).Error
 }
+
+// minSessionAssets is the fewest assets of a complete session. The fewest of
+// the years checked had 840.
+const minSessionAssets = 100
 
 // lastBar joins each asset with its last bar.
 const lastBar = `SELECT a.ticker, a.isin, a.name, a.class, a.kind, b.date, b.open, b.high, b.low, b.close, b.average,

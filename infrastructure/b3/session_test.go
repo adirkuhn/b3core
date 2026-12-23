@@ -209,6 +209,30 @@ func TestPriceReportOfAnotherDayIsRejected(t *testing.T) {
 	}
 }
 
+// B3's archive of 2026-07-31 holds a stray report of 2020-12-15 next to the
+// three of the session: it is left out, the others read.
+func TestPriceReportLeavesOutAStrayVersion(t *testing.T) {
+	stray := []byte(strings.Replace(string(report(priceRecord("ABCDA400", "<OpnIntrst>1</OpnIntrst>"))), "2026-12-18", "2020-12-15", 1))
+	evening, night := time.Date(2026, 12, 18, 22, 41, 0, 0, time.UTC), time.Date(2026, 12, 19, 0, 29, 0, 0, time.UTC)
+	client, _ := serveSessions(t, map[string][]byte{
+		"PR261218.zip": nested(t, "PR261218.zip", entry{name: "old.xml", modified: time.Date(2020, 12, 15, 3, 28, 0, 0, time.UTC), data: stray},
+			entry{name: "a.xml", modified: evening, data: report(priceRecord("ABCDA400", "<OpnIntrst>100</OpnIntrst>"))},
+			entry{name: "b.xml", modified: night, data: report(priceRecord("ABCDA400", "<OpnIntrst>120</OpnIntrst>"))}),
+	})
+	got, versions, err := client.OptionReferences(t.Context(), market.PriceReport, session)
+	if err != nil || versions != 2 || len(got) != 1 || *got[0].OpenInterest != 120 {
+		t.Fatalf("OptionReferences() = %+v, %d, %v", got, versions, err)
+	}
+	// A version that cannot be read still fails.
+	client, _ = serveSessions(t, map[string][]byte{
+		"PR261218.zip": nested(t, "PR261218.zip", entry{name: "a.xml", modified: evening, data: report(priceRecord("ABCDA400", "<OpnIntrst>100</OpnIntrst>"))},
+			entry{name: "b.xml", modified: night, data: []byte("<Document><PricRpt><TradDt>")}),
+	})
+	if _, _, err := client.OptionReferences(t.Context(), market.PriceReport, session); err == nil {
+		t.Error("a damaged version was accepted")
+	}
+}
+
 func TestOversizedVersionIsRejected(t *testing.T) {
 	client, _ := serveSessions(t, map[string][]byte{
 		"PE261218.ex_": nested(t, "PE261218.ex_", entry{name: "PE261218.txt", data: []byte(peFile), filler: 201 << 20}),
