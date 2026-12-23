@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -141,9 +142,34 @@ type chartView struct {
 }
 
 type setupView struct {
-	Name      string `json:"name"`
-	Direction string `json:"direction"`
-	Date      string `json:"date"`
+	Name      string       `json:"name"`
+	Direction string       `json:"direction"`
+	Date      string       `json:"date"`
+	Level     *float64     `json:"level,omitempty"`
+	Status    string       `json:"status,omitempty"`
+	RSILine   *rsiLineView `json:"rsi_line,omitempty"`
+}
+
+type rsiPointView struct {
+	Date  string  `json:"date"`
+	Value float64 `json:"value"`
+}
+
+type rsiLineView struct {
+	From rsiPointView `json:"from"`
+	To   rsiPointView `json:"to"`
+}
+
+// rsiValue keeps two decimals of an RSI.
+func rsiValue(v float64) float64 { return math.Round(v*100) / 100 }
+
+func viewSetup(s chart.Setup) setupView {
+	v := setupView{Name: string(s.Name), Direction: string(s.Direction), Date: formatDate(s.Date), Level: s.Level, Status: string(s.Status)}
+	if s.Line != nil {
+		v.RSILine = &rsiLineView{From: rsiPointView{formatDate(s.Line.From.Date), rsiValue(s.Line.From.Price)},
+			To: rsiPointView{formatDate(s.Line.To.Date), rsiValue(s.Line.To.Price)}}
+	}
+	return v
 }
 
 type rangeView struct {
@@ -416,9 +442,7 @@ func viewAnalysis(a appmarket.Analysis) analysisView {
 			Ranges:     mapped(c.Ranges, func(e chart.Extremes) rangeView { return rangeView(e) }),
 			Pivots:     mapped(c.Pivots, viewPivot),
 			Patterns:   mapped(c.Patterns, viewPattern),
-			Setups: mapped(c.Setups, func(s chart.Setup) setupView {
-				return setupView{Name: string(s.Name), Direction: string(s.Direction), Date: formatDate(s.Date)}
-			}),
+			Setups:     mapped(c.Setups, viewSetup),
 			Decision: decisionView{Action: string(c.Decision.Action), Direction: string(c.Decision.Direction),
 				Reason: string(c.Decision.Reason), Trigger: c.Decision.Trigger, Held: c.Decision.Held,
 				Against: mapped(chart.Against(c.Decision, a.Horizons), func(h chart.Horizon) string { return string(h) })},

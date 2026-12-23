@@ -7,6 +7,7 @@ import {
 	nearPrices,
 	patternMarks,
 	setupMarks,
+	rsiLines,
 	placeLabels,
 	visibleBars
 } from './chart.ts';
@@ -159,5 +160,46 @@ describe('setupMarks', () => {
 			['2026-12-10', 'aboveBar', 'bearish']
 		]);
 		expect(got.map((m) => m.text)).toEqual(['Bollinger ↑', 'Bollinger ↓']);
+	});
+
+	it('names the RSI setups and ticks those the price confirmed', () => {
+		const got = setupMarks([
+			{
+				name: 'rsi_early_breakout',
+				direction: 'bullish',
+				date: '2026-12-01',
+				level: 32,
+				status: 'confirmed'
+			},
+			{ name: 'rsi_divergence', direction: 'bearish', date: '2026-12-10', level: 30, status: 'pending' }
+		]);
+		expect(got.map((m) => m.text)).toEqual(['RSI breakout ↑ ✓', 'RSI divergence ↓']);
+	});
+});
+
+describe('rsiLines', () => {
+	it('draws the line of each RSI setup shown, in its direction', () => {
+		const got = rsiLines(
+			[
+				{ name: 'bollinger_reentry', direction: 'bullish', date: '2026-12-01' },
+				{
+					name: 'rsi_early_breakout',
+					direction: 'bearish',
+					date: '2026-12-10',
+					rsi_line: { from: { date: '2026-11-01', value: 30 }, to: { date: '2026-12-10', value: 40 } }
+				}
+			],
+			new Set(['2026-11-01', '2026-12-10'])
+		);
+		expect(got).toEqual([
+			{
+				bias: 'bearish',
+				points: [
+					{ time: '2026-11-01', value: 30 },
+					{ time: '2026-12-10', value: 40 }
+				]
+			}
+		]);
+		expect(rsiLines(got.length ? [] : [], new Set())).toEqual([]);
 	});
 });

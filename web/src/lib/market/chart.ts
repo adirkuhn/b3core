@@ -180,10 +180,29 @@ export type SetupMark = {
 export function setupMarks(setups: Schemas['Setup'][]): SetupMark[] {
 	return setups.map((s) => ({
 		date: s.date,
-		text: `${t(`setup.mark.${s.name}`)} ${s.direction === 'bullish' ? '↑' : '↓'}`,
+		text: `${t(`setup.mark.${s.name}`)} ${s.direction === 'bullish' ? '↑' : '↓'}${s.status === 'confirmed' ? ' ✓' : ''}`,
 		position: s.direction === 'bullish' ? 'belowBar' : 'aboveBar',
 		bias: s.direction
 	}));
+}
+
+export type RSILine = { bias: Schemas['Setup']['direction']; points: { time: string; value: number }[] };
+
+/** The lines of the RSI setups whose two ends are among the sessions shown, for the RSI pane. */
+export function rsiLines(setups: Schemas['Setup'][], dates: Set<string>): RSILine[] {
+	return setups.flatMap((s) =>
+		s.rsi_line && dates.has(s.rsi_line.from.date) && dates.has(s.rsi_line.to.date)
+			? [
+					{
+						bias: s.direction,
+						points: [
+							{ time: s.rsi_line.from.date, value: s.rsi_line.from.value },
+							{ time: s.rsi_line.to.date, value: s.rsi_line.to.value }
+						]
+					}
+				]
+			: []
+	);
 }
 
 /** Marks for candle patterns: the last ones by name, the others by initials, so that names never pile up. */

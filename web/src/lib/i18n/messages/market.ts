@@ -645,8 +645,16 @@ const en = {
 		'Hold the share, buy a call in the money and sell two near the money. Earns more than a covered call on a rise, for almost nothing; below the call bought it is like holding the share.',
 	'structure.booster_reverse.help':
 		'Buy a put above the money and sell two at the money, for nothing or a credit. Gains most at the strike sold; below it you buy the share at a lower effective price.',
-	'chart.key.setups': 'Bollinger re-entries',
+	'chart.key.setups': 'Setups',
 	'setup.mark.bollinger_reentry': 'Bollinger',
+	'setup.mark.rsi_early_breakout': 'RSI breakout',
+	'setup.rsi_early_breakout': 'Early RSI breakout',
+	'setup.rsi_early_breakout.help':
+		'The RSI closed through the line of its last two falling highs, or rising lows, while the price was still short of its highs, or lows, of the same stretch: the RSI broke first. A close beyond that level confirms it (✓). On the RSI pane the line runs to the break.',
+	'setup.mark.rsi_divergence': 'RSI divergence',
+	'setup.rsi_divergence': 'RSI divergence',
+	'setup.rsi_divergence.help':
+		'The price made a higher high with a lower RSI, from above 50, or a lower low with a higher RSI, from below 50: the move is losing strength. A close beyond the extreme between the two swings confirms the turn (✓). On the RSI pane the line joins the two swings.',
 	'setup.bollinger_reentry': 'Closed outside, closed back inside',
 	'setup.bollinger_reentry.help':
 		'A session closed outside a Bollinger band and the next one closed back inside it with a strong candle, no bigger than two usual sessions. It often starts a move back toward the 20-session average.',
@@ -1379,8 +1387,16 @@ const pt: Record<keyof typeof en, string> = {
 		'Tem a ação, compra uma call dentro do dinheiro e vende duas perto do dinheiro. Ganha mais que a venda coberta na alta, quase sem custo; abaixo da call comprada é como ter a ação.',
 	'structure.booster_reverse.help':
 		'Compra uma put acima do dinheiro e vende duas no dinheiro, sem custo ou com crédito. Ganha mais no strike vendido; abaixo dele compra a ação a um preço efetivo menor.',
-	'chart.key.setups': 'Reentradas nas Bandas de Bollinger',
+	'chart.key.setups': 'Setups',
 	'setup.mark.bollinger_reentry': 'Bollinger',
+	'setup.mark.rsi_early_breakout': 'IFR rompeu',
+	'setup.rsi_early_breakout': 'Rompimento antecipado do IFR',
+	'setup.rsi_early_breakout.help':
+		'O IFR fechou além da linha dos seus dois últimos topos descendentes, ou fundos ascendentes, enquanto o preço ainda não passava dos topos, ou fundos, do mesmo trecho: o IFR rompeu antes. Um fechamento além desse nível confirma (✓). No painel do IFR a linha vai até o rompimento.',
+	'setup.mark.rsi_divergence': 'Divergência IFR',
+	'setup.rsi_divergence': 'Divergência do IFR',
+	'setup.rsi_divergence.help':
+		'O preço fez um topo mais alto com o IFR mais baixo, acima de 50, ou um fundo mais baixo com o IFR mais alto, abaixo de 50: o movimento perde força. Um fechamento além do extremo entre os dois pontos confirma a virada (✓). No painel do IFR a linha liga os dois pontos.',
 	'setup.bollinger_reentry': 'Fechou fora, fechou dentro',
 	'setup.bollinger_reentry.help':
 		'Um pregão fechou fora de uma Banda de Bollinger e o seguinte fechou de volta dentro dela com um candle forte, não maior que dois pregões comuns. Costuma iniciar um movimento de volta à média de 20 pregões.',

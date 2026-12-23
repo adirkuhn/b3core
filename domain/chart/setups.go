@@ -2,6 +2,7 @@ package chart
 
 import (
 	"math"
+	"slices"
 	"time"
 )
 
@@ -13,6 +14,22 @@ const (
 	// BollingerReentry is a close outside a Bollinger band followed by a strong
 	// candle that closes back inside it ("fechou fora, fechou dentro").
 	BollingerReentry SetupName = "bollinger_reentry"
+	// RSIEarlyBreakout is the RSI (IFR) breaking the line of its last two
+	// falling highs, or rising lows, while the price is still short of its
+	// highs, or lows, of the same stretch ("rompimento antecipado").
+	RSIEarlyBreakout SetupName = "rsi_early_breakout"
+	// RSIDivergence is a higher high of the price with a lower high of the RSI,
+	// or a lower low with a higher low.
+	RSIDivergence SetupName = "rsi_divergence"
+)
+
+// SetupStatus tells whether the price went on to break the level of a setup.
+type SetupStatus string
+
+// The statuses.
+const (
+	SetupPending   SetupStatus = "pending"
+	SetupConfirmed SetupStatus = "confirmed"
 )
 
 // Setup is a setup that completed in a session.
@@ -20,7 +37,18 @@ type Setup struct {
 	Name      SetupName
 	Direction Direction
 	Date      time.Time
+	// Level is the price whose close beyond confirms the RSI setups, and
+	// Status whether a close within setupConfirmBars sessions did.
+	Level  *float64
+	Status SetupStatus
+	// Line joins two values of the RSI: the line it broke, or its two swings
+	// of a divergence. Its points carry the RSI in Price.
+	Line *Line
 }
+
+// Breakout tells a setup that follows the move through a level from one that
+// turns at it.
+func (s Setup) Breakout() bool { return s.Name == RSIEarlyBreakout }
 
 // MaxSetups is how many of the latest setups Setups returns.
 const MaxSetups = 10
@@ -42,6 +70,10 @@ func Setups(bars []Bar) []Setup {
 			out = append(out, Setup{Name: BollingerReentry, Direction: d, Date: bars[i].Date})
 		}
 	}
+	values := rsiSeries(bars)
+	out = append(out, earlyBreakouts(bars, values)...)
+	out = append(out, divergences(bars, values)...)
+	slices.SortStableFunc(out, func(a, b Setup) int { return a.Date.Compare(b.Date) })
 	if len(out) > MaxSetups {
 		out = out[len(out)-MaxSetups:]
 	}

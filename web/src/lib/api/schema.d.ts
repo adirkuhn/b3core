@@ -1307,16 +1307,28 @@ export interface components {
             candle: components["schemas"]["Candle"];
         };
         /**
-         * @description A sequence of candles that calls for an entry. bollinger_reentry is a close outside a Bollinger band followed by a strong candle, not bigger than two usual sessions, that closes back inside it in the direction of the turn
+         * @description A sequence of sessions that calls for an entry. bollinger_reentry is a close outside a Bollinger band followed by a strong candle, not bigger than two usual sessions, that closes back inside it in the direction of the turn. rsi_early_breakout is the RSI (14) closing more than a point through the line of its last two falling swing highs, or rising swing lows, 5 to 60 sessions apart, while the close is still short of the highest high, or lowest low, since the first of them: the RSI breaks before the price. rsi_divergence is a higher swing high of the price with an RSI lower by more than a point, from above 50, or a lower swing low with a higher RSI, from below 50, known 5 sessions after the second swing. The RSI setups carry the level whose close beyond confirms them and the line of the RSI.
          * @example {
-         *       "name": "bollinger_reentry",
+         *       "name": "rsi_early_breakout",
          *       "direction": "bullish",
-         *       "date": "2026-12-18"
+         *       "date": "2026-12-18",
+         *       "level": 32.1,
+         *       "status": "pending",
+         *       "rsi_line": {
+         *         "from": {
+         *           "date": "2026-10-01",
+         *           "value": 68.2
+         *         },
+         *         "to": {
+         *           "date": "2026-12-18",
+         *           "value": 51.4
+         *         }
+         *       }
          *     }
          */
         Setup: {
             /** @enum {string} */
-            name: "bollinger_reentry";
+            name: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
             /** @enum {string} */
             direction: "bullish" | "bearish";
             /**
@@ -1324,6 +1336,24 @@ export interface components {
              * @description The session that completed the setup
              */
             date: string;
+            /** @description The price whose close beyond confirms the setup: the highest high or lowest low since the first swing of a breakout, the extreme between the two swings of a divergence */
+            level?: number;
+            /**
+             * @description Whether a close beyond the level followed within 10 sessions
+             * @enum {string}
+             */
+            status?: "pending" | "confirmed";
+            rsi_line?: components["schemas"]["RSILine"];
+        };
+        /** @description The line an early breakout broke, run to its session, or the two swings of the RSI of a divergence */
+        RSILine: {
+            from: components["schemas"]["RSIPoint"];
+            to: components["schemas"]["RSIPoint"];
+        };
+        RSIPoint: {
+            /** Format: date */
+            date: string;
+            value: number;
         };
         PricePoint: {
             /** Format: date */
@@ -2065,7 +2095,7 @@ export interface components {
              * @description The setup of the session that called for the suggestion
              * @enum {string}
              */
-            trigger?: "bollinger_reentry";
+            trigger?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
             /** @description Rate trades only: how far the share may fall before a loss, as a share of its price */
             protection?: number;
             /** @description Call backspreads only: the price at which the position loses most at the expiry, its long strike (the valley) */

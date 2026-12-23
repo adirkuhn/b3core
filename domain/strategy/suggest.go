@@ -105,7 +105,7 @@ func Suggest(s Situation) []Idea {
 		return nil
 	}
 	walls := wallsOf(s)
-	trigger := located(s, walls, setupOf(s))
+	trigger := located(s, walls, setupsOf(s))
 	var ideas []Idea
 	for _, structure := range structuresFor(s, usual.sessions, trigger) {
 		if twoExpiries(structure) && !atLevel(s, walls, callSide(structure)) {
@@ -167,22 +167,29 @@ func leveraged(structure Structure) bool {
 	return structure == CallBackspread || structure == MonsterSlide || structure == LeveragedFence
 }
 
-// setupOf returns the setup that completed in the session, if any.
-func setupOf(s Situation) *chart.Setup {
-	if n := len(s.Chart.Setups); n > 0 && s.Chart.Setups[n-1].Date.Equal(s.Date) {
-		return &s.Chart.Setups[n-1]
+// setupsOf returns the setups that completed in the session.
+func setupsOf(s Situation) []chart.Setup {
+	var out []chart.Setup
+	for _, setup := range s.Chart.Setups {
+		if setup.Date.Equal(s.Date) {
+			out = append(out, setup)
+		}
 	}
-	return nil
+	return out
 }
 
-// located keeps a setup only where it means something: within an ATR of a
-// level it can turn at. Below the price that is the support or the put
-// wall, above it the resistance or the call wall.
-func located(s Situation, walls *market.Gamma, setup *chart.Setup) *chart.Setup {
-	if setup == nil || !atLevel(s, walls, setup.Direction == chart.Bearish) {
-		return nil
+// located keeps the first setup that is where it means something: within an
+// ATR of its level. A setup that turns looks below the price when bullish,
+// at the support or the put wall, and above it when bearish, at the
+// resistance or the call wall. A breakout looks at the level it is to break:
+// above the price when bullish, below it when bearish.
+func located(s Situation, walls *market.Gamma, setups []chart.Setup) *chart.Setup {
+	for i, setup := range setups {
+		if atLevel(s, walls, (setup.Direction == chart.Bearish) != setup.Breakout()) {
+			return &setups[i]
+		}
 	}
-	return setup
+	return nil
 }
 
 // wallsOf reads the walls of the open options, nil without open interest.

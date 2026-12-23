@@ -32,6 +32,7 @@
 		nearPrices,
 		patternMarks,
 		setupMarks,
+		rsiLines,
 		placeLabels,
 		visibleBars,
 		type HorizonChoice,
@@ -334,6 +335,13 @@
 				const s = addLine(relativeStrength(data), color('--accent'), pane, LineStyle.Solid, 'RSI');
 				priceLine(s, 70, '70', color('--muted'));
 				priceLine(s, 30, '30', color('--muted'));
+				if (shown.patterns && interval === 'day') {
+					const days = new Set(data.map((b) => b.date));
+					for (const l of rsiLines(analysis.chart?.setups ?? [], days)) {
+						const c = color(l.bias === 'bearish' ? '--fall' : '--rise');
+						addLine(l.points, c, pane, LineStyle.Dashed);
+					}
+				}
 			} else if (p.key === 'macd') {
 				const m = macd(data);
 				const h = chart.addSeries(
@@ -802,7 +810,9 @@
 		{#if shown.patterns && interval === 'day' && analysis.chart?.setups.length}
 			<span class="plain">
 				{t('chart.key.setups')}
-				<Info label={t('setup.bollinger_reentry')}>{t('setup.bollinger_reentry.help')}</Info>
+				{#each [...new Set(analysis.chart.setups.map((s) => s.name))] as name (name)}
+					<Info label={t(`setup.${name}`)}>{t(`setup.${name}.help`)}</Info>
+				{/each}
 			</span>
 		{/if}
 		{#if figure}

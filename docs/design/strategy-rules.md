@@ -100,6 +100,19 @@ A horizontal booster uses the strike nearest to the money (delta within 0.12 of 
 
 When, as the user chose on 2026-12-23 after the videos: only while options are rich, since the near legs are sold (textbooks buy calendars while volatility is cheap, for their vega). And only at a level: the call versions (diagonal and horizontal with calls) within one ATR of the resistance or the call wall, the put versions within one ATR of the support or the put wall. Uptrend: diagonal, reverse diagonal, time slide, Slide Leão. Range: both horizontals. Each is unwound 5 sessions before the near expiry.
 
+## RSI setups (IFR)
+
+Two setups read the RSI of 14 sessions, whose swings are found like those of the price, 5 sessions on each side.
+
+- **Early breakout** (`rsi_early_breakout`, "rompimento antecipado"): the RSI closes more than a point through the line of its last two falling swing highs, the first at 60 or more, or its last two rising swing lows, the first at 40 or less, 5 to 60 sessions apart, and to the right side of 50. The price must still be short of the highest high, or lowest low, since the first swing: the RSI breaks before the price. Each line fires once.
+- **Divergence** (`rsi_divergence`): a higher swing high of the price with an RSI lower by more than a point, from above 50, or a lower swing low with a higher RSI, from below 50, 5 to 60 sessions apart. It is known 5 sessions after the second swing, while the price is still on the near side of the extreme between the two swings.
+
+Both carry `level`, the price whose close beyond confirms them, `status`, whether such a close followed within 10 sessions, and `rsi_line`, which the RSI pane draws dashed.
+
+In the suggestions a divergence turns at a level like a re-entry. An early breakout follows the move through a level, so it counts within an ATR of the resistance or the call wall when bullish and of the support or the put wall when bearish. Of several setups on the session, the first at its level calls for the spread.
+
+On one year of 60 liquid shares locally, with overlapping windows, the share of setups whose close 10 sessions later had moved their way was: early breakout 59% bullish and 53% bearish, divergence 68% bullish and 52% bearish, against 50% for any session. The sample is small; the setups are context, not a verdict.
+
 ## Gamma levels and the location of a setup
 
 `market.GammaOf` reads the open options of the last session, of every expiry, leaving out those without open interest or implied volatility:

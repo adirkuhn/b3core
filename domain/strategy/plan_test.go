@@ -252,3 +252,38 @@ func TestNoBoiThatLosesAtItsTarget(t *testing.T) {
 		}
 	}
 }
+
+// TestRSISetupsSuggestADebitSpread: a divergence turns at a level like a
+// re-entry. An early breakout of the RSI follows the move through it, so it
+// counts below the resistance when bullish and above the support when bearish.
+func TestRSISetupsSuggestADebitSpread(t *testing.T) {
+	for direction, structure := range map[chart.Direction]strategy.Structure{
+		chart.Bullish: strategy.BullCallSpread, chart.Bearish: strategy.BearPutSpread,
+	} {
+		opposite := chart.Bearish
+		if direction == chart.Bearish {
+			opposite = chart.Bullish
+		}
+		s := atLevel(situation(chart.Range, 0.1), direction)
+		s.Chart.Setups = []chart.Setup{{Name: chart.RSIDivergence, Direction: direction, Date: friday}}
+		if idea := find(t, strategy.Suggest(s), structure); idea.Plan.Trigger != chart.RSIDivergence {
+			t.Errorf("divergence %s: trigger %q", direction, idea.Plan.Trigger)
+		}
+		early := []chart.Setup{{Name: chart.RSIEarlyBreakout, Direction: direction, Date: friday}}
+		s.Chart.Setups = early
+		if got := structures(strategy.Suggest(s)); slices.Contains(got, structure) {
+			t.Errorf("early breakout %s at the level it turns at: %v", direction, got)
+		}
+		s = atLevel(situation(chart.Range, 0.1), opposite)
+		s.Chart.Setups = early
+		if idea := find(t, strategy.Suggest(s), structure); idea.Plan.Trigger != chart.RSIEarlyBreakout {
+			t.Errorf("early breakout %s: trigger %q", direction, idea.Plan.Trigger)
+		}
+		// Of two setups of the session, the one at its level counts.
+		s.Chart.Setups = []chart.Setup{early[0], {Name: chart.BollingerReentry, Direction: direction, Date: friday}}
+		s.Chart.Setups[0], s.Chart.Setups[1] = s.Chart.Setups[1], s.Chart.Setups[0]
+		if idea := find(t, strategy.Suggest(s), structure); idea.Plan.Trigger != chart.RSIEarlyBreakout {
+			t.Errorf("two setups %s: trigger %q", direction, idea.Plan.Trigger)
+		}
+	}
+}

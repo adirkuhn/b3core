@@ -95,7 +95,9 @@ func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmark
 			Ranges:   []chart.Extremes{{Sessions: 20, Low: 9, High: 12}, {Sessions: 50, Low: 8.5, High: 12}},
 			Pivots:   []chart.Pivot{{Index: 3, Date: friday, Price: 12, Kind: chart.SwingHigh}},
 			Patterns: []chart.Pattern{{Index: 3, Date: friday, Candle: chart.Hammer}},
-			Setups:   []chart.Setup{{Name: chart.BollingerReentry, Direction: chart.Bullish, Date: friday}},
+			Setups: []chart.Setup{{Name: chart.BollingerReentry, Direction: chart.Bullish, Date: friday},
+				{Name: chart.RSIEarlyBreakout, Direction: chart.Bullish, Date: friday, Level: new(12.5), Status: chart.SetupPending,
+					Line: &chart.Line{From: chart.Point{Date: friday.AddDate(0, 0, -20), Price: 70}, To: chart.Point{Date: friday, Price: 55.5}}}},
 			Trend:    &chart.Line{From: chart.Point{Date: friday, Price: 10}, To: chart.Point{Date: friday, Price: 11}},
 			Decision: chart.Decision{Action: chart.Enter, Direction: chart.Bullish, Reason: chart.AboveAverage, Trigger: new(9.0), Held: 50}},
 		Horizons: []chart.HorizonAnalysis{{Horizon: chart.Long, Trend: chart.TrendDown, Average: chart.SMA40W, AverageValue: 10.5,
@@ -235,6 +237,8 @@ func TestMarketParameters(t *testing.T) {
 		`"ranges":[{"sessions":20,"low":9,"high":12},{"sessions":50,"low":8.5,"high":12}]`,
 		`"pivots":[{"date":"2026-12-18","price":12,"kind":"high"}]`, `"patterns":[{"date":"2026-12-18","candle":"hammer"}]`,
 		`"trend":{"from":{"date":"2026-12-18","price":10},"to":{"date":"2026-12-18","price":11}}`,
+		`"setups":[{"name":"bollinger_reentry","direction":"bullish","date":"2026-12-18"},{"name":"rsi_early_breakout","direction":"bullish",` +
+			`"date":"2026-12-18","level":12.5,"status":"pending","rsi_line":{"from":{"date":"2026-11-28","value":70},"to":{"date":"2026-12-18","value":55.5}}}]`,
 		`"decision":{"action":"enter","direction":"bullish","reason":"above_average","trigger":9,"held":50,"against":["long"]}`,
 		`"horizons":[{"horizon":"long","interval":"week","trend":"down","average":{"name":"sma40w","value":10.5},"pivots":[{"date":"2026-12-18","price":9,"kind":"low"}],` +
 			`"zones":[{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]}],"support":{"low":9,"high":9.1,"strength":2,"touches":["2026-12-18","2027-01-15"]},` +
