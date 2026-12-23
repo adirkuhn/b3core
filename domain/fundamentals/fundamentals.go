@@ -57,6 +57,7 @@ func (c Company) Financial() bool {
 // and the statement of value added, consolidated.
 type Flow struct {
 	CNPJ  string
+	Basis Basis
 	Start time.Time
 	End   time.Time
 	// Revenue is the net revenue, EBIT the result before the financial result
@@ -80,6 +81,30 @@ type Flow struct {
 	ValueAdded bool
 }
 
+// Basis tells whether statements consolidate the subsidiaries. Companies
+// without subsidiaries file individual statements only.
+type Basis string
+
+const (
+	Consolidated Basis = "consolidated"
+	Individual   Basis = "individual"
+)
+
+// OneBasis keeps the statements of one basis: consolidated when a full year
+// of it was filed, else individual. A mix would add up different perimeters.
+func OneBasis(flows []Flow, balances []Balance) ([]Flow, []Balance, Basis) {
+	basis := Individual
+	for _, f := range flows {
+		if f.Basis == Consolidated && f.FullYear() {
+			basis = Consolidated
+			break
+		}
+	}
+	keptFlows := slices.DeleteFunc(slices.Clone(flows), func(f Flow) bool { return f.Basis != basis })
+	keptBalances := slices.DeleteFunc(slices.Clone(balances), func(b Balance) bool { return b.Basis != basis })
+	return keptFlows, keptBalances, basis
+}
+
 // FullYear reports whether the flow covers twelve months.
 func (f Flow) FullYear() bool { return f.End.Equal(f.Start.AddDate(1, 0, -1)) }
 
@@ -99,6 +124,7 @@ func (f Flow) plus(o Flow, sign Money) Flow {
 // Balance is the consolidated balance sheet at the end of a period.
 type Balance struct {
 	CNPJ        string
+	Basis       Basis
 	End         time.Time
 	Cash        Money
 	Investments Money
@@ -119,39 +145,155 @@ type Capital struct {
 	TreasuryPreferred int64
 }
 
-// Outstanding returns the shares outside the treasury. Some companies file
-// their count in thousands without saying so: when the profit and the profit
-// per share agree with a thousand times the count, and not with the count,
-// the count is multiplied.
-func (c Capital) Outstanding(controllerIncome Money, eps float64) (ordinary, preferred int64) {
-	ordinary, preferred = c.Ordinary-c.TreasuryOrdinary, c.Preferred-c.TreasuryPreferred
-	if eps <= 0 || controllerIncome <= 0 || ordinary+preferred <= 0 {
-		return ordinary, preferred
-	}
-	implied := float64(controllerIncome) / eps
-	near := func(n int64) bool { r := float64(n) / implied; return r > 0.7 && r < 1.3 }
-	if !near(ordinary+preferred) && near(1000*(ordinary+preferred)) {
-		return 1000 * ordinary, 1000 * preferred
-	}
-	return ordinary, preferred
+// ShareCount is the number of shares outstanding of the latest count.
+type ShareCount struct {
+	End       time.Time
+	Ordinary  int64
+	Preferred int64
+	// Verified reports that the unit of the count was checked against the
+	// profit per share. Without it the count is as filed and is not used.
+	Verified bool
+	// Jump reports a change of more than half or double between two counts,
+	// other than a change of unit: a split, a grouping or an offer.
+	Jump bool
+	// Split reports that a split or grouping since the count was applied.
+	Split bool
 }
 
-// SharesOf returns the shares outstanding of a count, checked against the
-// profit and the profit per share of the latest full year that states both.
-// Both must come from one period: a twelve months' profit against the
-// profit per share of a year would mistake a change of profit for a count
-// in thousands.
-func SharesOf(flows []Flow, c Capital) (ordinary, preferred int64) {
-	var year *Flow
-	for i, f := range flows {
-		if f.FullYear() && f.EPS > 0 && f.ControllerIncome > 0 && (year == nil || f.End.After(year.End)) {
-			year = &flows[i]
+// PriceGap is a session where the exchange marked a new distribution and
+// the price opened far from the last close: a split, a grouping or a bonus
+// in shares. Prices are not adjusted, so the gap tells the ratio.
+type PriceGap struct {
+	Date   time.Time
+	Before float64 // the close of the session before
+	After  float64 // the open of the session
+}
+
+// usualRatios are the new shares for each old one that companies use:
+// splits, bonuses in shares and their inverses, groupings.
+var usualRatios = func() []float64 {
+	out := []float64{1.2, 1.25, 1.5}
+	for _, n := range []float64{2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 16, 20, 25, 30, 40, 50, 60, 80, 100, 200, 250, 500, 1000} {
+		out = append(out, n)
+	}
+	for _, r := range slices.Clone(out) {
+		out = append(out, 1/r)
+	}
+	return out
+}()
+
+// splitTolerance allows a dividend or a move on the day of the event.
+const splitTolerance = 0.05
+
+// SplitRatio returns the new shares for each old one that a gap tells, and
+// false when the gap is no usual ratio.
+func SplitRatio(before, after float64) (float64, bool) {
+	if before <= 0 || after <= 0 {
+		return 0, false
+	}
+	x := before / after
+	for _, r := range usualRatios {
+		if math.Abs(math.Log(x/r)) < math.Log(1+splitTolerance) {
+			return r, true
 		}
 	}
-	if year == nil {
-		return c.Outstanding(0, 0)
+	return 0, false
+}
+
+// After applies the splits and groupings of each class since the count. A
+// gap of no usual ratio leaves the count unverified.
+func (s ShareCount) After(ordinary, preferred []PriceGap) ShareCount {
+	apply := func(n int64, gaps []PriceGap) int64 {
+		for _, g := range gaps {
+			if !g.Date.After(s.End) {
+				continue
+			}
+			r, ok := SplitRatio(g.Before, g.After)
+			if !ok {
+				s.Verified = false
+				continue
+			}
+			n = int64(math.Round(float64(n) * r))
+			s.Split = true
+		}
+		return n
 	}
-	return c.Outstanding(year.ControllerIncome, year.EPS)
+	s.Ordinary, s.Preferred = apply(s.Ordinary, ordinary), apply(s.Preferred, preferred)
+	return s
+}
+
+// Some companies file their count in thousands, and some change the unit
+// from one filing to the next. A count agrees with a unit when it lies
+// within half and double of the profit divided by the profit per share.
+const unitTolerance = 2
+
+func agrees(ratio float64) bool { return ratio >= 1/float64(unitTolerance) && ratio <= unitTolerance }
+
+func outstanding(c Capital) (int64, int64) {
+	return c.Ordinary - c.TreasuryOrdinary, c.Preferred - c.TreasuryPreferred
+}
+
+// SharesFrom returns the latest count of the shares outstanding in units.
+// The unit is decided on the count of the end of the latest full year whose
+// profit and profit per share have the same sign, both of that year, and is
+// then followed through each later count: a change of about a thousand times
+// between two counts is a change of unit.
+func SharesFrom(flows []Flow, capital []Capital) ShareCount {
+	counts := slices.Clone(capital)
+	slices.SortStableFunc(counts, func(a, b Capital) int { return a.End.Compare(b.End) })
+	if len(counts) == 0 {
+		return ShareCount{}
+	}
+	last := counts[len(counts)-1]
+	raw := ShareCount{End: last.End}
+	raw.Ordinary, raw.Preferred = outstanding(last)
+	years := slices.Clone(flows)
+	slices.SortFunc(years, func(a, b Flow) int { return b.End.Compare(a.End) })
+	base, factor := -1, int64(0)
+	for _, y := range years {
+		if !y.FullYear() || y.EPS == 0 || y.ControllerIncome == 0 || (y.EPS > 0) != (y.ControllerIncome > 0) {
+			continue
+		}
+		implied := float64(y.ControllerIncome) / y.EPS
+		for i, c := range counts {
+			on, pn := outstanding(c)
+			if !c.End.Equal(y.End) || on+pn <= 0 {
+				continue
+			}
+			switch ratio := float64(on+pn) / implied; {
+			case agrees(ratio):
+				base, factor = i, 1
+			case agrees(1000 * ratio):
+				base, factor = i, 1000
+			}
+		}
+		if base >= 0 {
+			break
+		}
+	}
+	if base < 0 {
+		return raw
+	}
+	on, pn := outstanding(counts[base])
+	prev := float64(on+pn) * float64(factor)
+	jump := false
+	for _, c := range counts[base+1:] {
+		on, pn := outstanding(c)
+		if on+pn <= 0 {
+			continue
+		}
+		change := float64(on+pn) * float64(factor) / prev
+		switch {
+		case change >= 500 && change <= 2000 && factor == 1000:
+			factor = 1
+		case change >= 1.0/2000 && change <= 1.0/500 && factor == 1:
+			factor = 1000
+		case change < 0.5 || change > 2:
+			jump = true
+		}
+		prev = float64(on+pn) * float64(factor)
+	}
+	return ShareCount{End: last.End, Ordinary: raw.Ordinary * factor, Preferred: raw.Preferred * factor, Verified: true, Jump: jump}
 }
 
 // Trailing returns the last twelve months: the latest full year, or the
@@ -426,6 +568,8 @@ type Filing struct {
 	CVMCode  string
 	FiledFor time.Time
 	Version  int
+	// Scale is the unit the filer stated for its amounts, MIL or UNIDADE.
+	Scale string
 }
 
 // Newer reports whether the filing replaces another.

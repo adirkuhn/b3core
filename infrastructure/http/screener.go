@@ -209,6 +209,8 @@ type fundamentalsCompanyView struct {
 	Activity string `json:"activity"`
 	// Financial companies file another chart: margin, cash and debt do not apply.
 	Financial bool `json:"financial"`
+	// Basis of the statements: individual for companies without subsidiaries.
+	Basis string `json:"basis"`
 }
 
 type balanceView struct {
@@ -225,6 +227,9 @@ type sharesView struct {
 	End       string `json:"end"`
 	Ordinary  int64  `json:"ordinary"`
 	Preferred int64  `json:"preferred"`
+	Verified  bool   `json:"verified"`
+	Split     bool   `json:"split"`
+	Jump      bool   `json:"jump"`
 }
 
 type fundamentalsView struct {
@@ -253,7 +258,7 @@ func (d API) getFundamentals(c *gin.Context) {
 	}
 	co := detail.Company
 	view := fundamentalsView{Company: fundamentalsCompanyView{CNPJ: co.CNPJ, CVMCode: co.CVMCode, Name: co.Name, Sector: co.Sector, Activity: co.Activity,
-		Financial: co.Financial()},
+		Financial: co.Financial(), Basis: string(detail.Basis)},
 		Tickers: []fundamentalsTickerView{}, Evaluation: viewEvaluation(detail.Evaluation),
 		Thresholds: viewThresholds(detail.Thresholds, 0, 0)}
 	view.Thresholds.MinLiquidity, view.Thresholds.LiquiditySessions = 0, 1
@@ -279,9 +284,9 @@ func (d API) getFundamentals(c *gin.Context) {
 		view.Balance = &balanceView{End: formatDate(b.End), Cash: float64(b.Cash), Investments: float64(b.Investments),
 			ShortDebt: float64(b.ShortDebt), LongDebt: float64(b.LongDebt), Equity: float64(b.Equity), Minority: float64(b.Minority)}
 	}
-	if k := detail.Capital; k != nil {
-		on, pn := fundamentals.SharesOf(detail.Flows, *k)
-		view.Shares = &sharesView{End: formatDate(k.End), Ordinary: max(on, 0), Preferred: max(pn, 0)}
+	if k := detail.Shares; !k.End.IsZero() {
+		view.Shares = &sharesView{End: formatDate(k.End), Ordinary: max(k.Ordinary, 0), Preferred: max(k.Preferred, 0),
+			Verified: k.Verified, Split: k.Split, Jump: k.Jump}
 	}
 	c.JSON(http.StatusOK, view)
 }

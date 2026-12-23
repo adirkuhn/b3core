@@ -12,13 +12,17 @@ import (
 	"github.com/adirkuhn/b3core/domain/settings"
 )
 
-// CompanyData is what is stored of a company: its periods, and its last
-// balance sheet and share count.
+// CompanyData is what is stored of a company: its periods, its last
+// balance sheet, its share counts and the price gaps of its tickers since
+// the last count.
 type CompanyData struct {
-	Company fundamentals.Company
-	Flows   []fundamentals.Flow
-	Balance *fundamentals.Balance
-	Capital *fundamentals.Capital
+	Company  fundamentals.Company
+	Flows    []fundamentals.Flow
+	Balance  *fundamentals.Balance
+	Capitals []fundamentals.Capital
+	Gaps     map[string][]fundamentals.PriceGap
+	// Basis of the flows and the balance sheet.
+	Basis fundamentals.Basis
 }
 
 // Quote is the last close of a ticker and its average traded value.
@@ -145,7 +149,7 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 	fresh := freshQuotes(quotes)
 	sectors := map[string]bool{}
 	for _, c := range companies {
-		if c.Balance == nil || c.Capital == nil || len(c.Flows) == 0 {
+		if c.Balance == nil || len(c.Capitals) == 0 || len(c.Flows) == 0 {
 			continue
 		}
 		var liquid []fundamentals.Listing
@@ -212,22 +216,49 @@ func Evaluate(c CompanyData, quotes map[string]Quote, th fundamentals.Thresholds
 	if c.Balance != nil {
 		in.Balance = *c.Balance
 	}
-	if c.Capital != nil {
-		in.Shares[fundamentals.Ordinary], in.Shares[fundamentals.Preferred] = fundamentals.SharesOf(c.Flows, *c.Capital)
+	priced := pricedTickers(c.Company, quotes)
+	for class, ticker := range priced {
+		in.Prices[class] = quotes[ticker].Close
 	}
-	traded := map[fundamentals.Class]float64{}
-	for _, l := range c.Company.Listings {
-		if q, ok := quotes[l.Ticker]; ok && q.Liquidity >= traded[l.Class] {
-			in.Prices[l.Class], traded[l.Class] = q.Close, q.Liquidity
-		}
+	// A count whose unit could not be checked would price the company a
+	// thousand times off: its market value is left unknown.
+	if shares := Shares(c, quotes); shares.Verified {
+		in.Shares[fundamentals.Ordinary], in.Shares[fundamentals.Preferred] = shares.Ordinary, shares.Preferred
 	}
 	return fundamentals.Evaluate(in, th)
+}
+
+// pricedTickers returns the most traded ticker of each class with a quote.
+func pricedTickers(company fundamentals.Company, quotes map[string]Quote) map[fundamentals.Class]string {
+	out, traded := map[fundamentals.Class]string{}, map[fundamentals.Class]float64{}
+	for _, l := range company.Listings {
+		if q, ok := quotes[l.Ticker]; ok && (out[l.Class] == "" || q.Liquidity > traded[l.Class]) {
+			out[l.Class], traded[l.Class] = l.Ticker, q.Liquidity
+		}
+	}
+	return out
+}
+
+// Shares returns the shares outstanding of a company today: its last count,
+// in units, after the splits and groupings since then. A class without a
+// quoted ticker follows the gaps of the other.
+func Shares(c CompanyData, quotes map[string]Quote) fundamentals.ShareCount {
+	priced := pricedTickers(c.Company, quotes)
+	on, pn := priced[fundamentals.Ordinary], priced[fundamentals.Preferred]
+	if on == "" {
+		on = pn
+	}
+	if pn == "" {
+		pn = on
+	}
+	return fundamentals.SharesFrom(c.Flows, c.Capitals).After(c.Gaps[on], c.Gaps[pn])
 }
 
 // Detail is a company with its periods and evaluation.
 type Detail struct {
 	CompanyData
 	Quotes     map[string]Quote
+	Shares     fundamentals.ShareCount
 	Evaluation fundamentals.Evaluation
 	Thresholds fundamentals.Thresholds
 }
@@ -266,5 +297,6 @@ func (uc *Screen) Company(ctx context.Context, user identity.Identity, ticker st
 		return Detail{}, err
 	}
 	d.Evaluation, d.Thresholds = Evaluate(d.CompanyData, d.Quotes, th), th
+	d.Shares = Shares(d.CompanyData, d.Quotes)
 	return d, nil
 }

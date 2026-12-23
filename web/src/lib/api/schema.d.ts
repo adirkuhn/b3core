@@ -2419,6 +2419,11 @@ export interface components {
         };
         Fundamentals: {
             company: {
+                /**
+                 * @description Companies without subsidiaries file individual statements only
+                 * @enum {string}
+                 */
+                basis: "consolidated" | "individual";
                 /** @description Banks, insurers and other financial companies. Their charts have no margin, cash or debt in the usual sense */
                 financial: boolean;
                 cnpj: string;
@@ -2443,12 +2448,22 @@ export interface components {
                 /** @description Part of the equity of non-controlling shareholders */
                 minority: number;
             };
+            /** @description The last count filed, in units, after the splits and groupings since then. Some companies file their count in thousands: the unit is checked against the profit per share of a full year. */
             shares?: {
-                /** Format: date */
+                /**
+                 * Format: date
+                 * @description Day of the count filed
+                 */
                 end: string;
                 /** @description Outstanding */
                 ordinary: number;
                 preferred: number;
+                /** @description The unit of the count was checked. Without it the count is as filed and the market value is unknown */
+                verified: boolean;
+                /** @description A split or grouping since the count was applied */
+                split: boolean;
+                /** @description The count changed by more than half or double between filings */
+                jump: boolean;
             };
             thresholds: components["schemas"]["ScreenerThresholds"];
         };

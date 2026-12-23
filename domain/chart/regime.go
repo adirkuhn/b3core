@@ -67,6 +67,10 @@ const (
 	exGap = 0.15
 )
 
+// CorporateActionGap is the move between a close and the next open, with a
+// new distribution, from which the session counts as a split or grouping.
+const CorporateActionGap = exGap
+
 // Analyse classifies the chart. It returns false when the history is too short.
 func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
 	if len(bars) < minBars {

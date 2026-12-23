@@ -2,7 +2,7 @@
 // prints what it found for one company, to check the account mapping against
 // the published statements. It writes nothing to the database.
 //
-//	go run ./cmd/cvmcheck -cnpj 00.000.000/0001-00 -dfp 2025 -itr 2026 -fca 2026
+//	go run ./cmd/cvmcheck -cnpj 00.000.000/0001-00 -dfp 2025,2026 -itr 2026 -fca 2026
 //
 // With -all instead of -cnpj it audits every listed company: one JSON line
 // for each company with a flag, then a summary. Add -unlisted to audit the
@@ -22,6 +22,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
@@ -31,8 +33,8 @@ import (
 
 func main() {
 	cnpj := flag.String("cnpj", "", "CNPJ of the company, as 00.000.000/0001-00")
-	dfp := flag.Int("dfp", 0, "year of the DFP to read, 0 for none")
-	itr := flag.Int("itr", 0, "year of the ITR to read, 0 for none")
+	dfp := flag.String("dfp", "", "years of the DFP to read, such as 2025,2026")
+	itr := flag.String("itr", "", "years of the ITR to read, such as 2025,2026")
 	fca := flag.Int("fca", 0, "year of the FCA to read, 0 for none")
 	dir := flag.String("dir", "", "folder with the archives, instead of downloading them")
 	all := flag.Bool("all", false, "audit every company instead of reporting one")
@@ -47,10 +49,17 @@ func main() {
 	src := source{dir: *dir, client: cvm.NewClient(cvm.Host)}
 	var statements fundamentals.Statements
 	var companies []fundamentals.Company
-	for _, a := range []appfundamentals.Archive{{Document: appfundamentals.Yearly, Year: *dfp}, {Document: appfundamentals.Quarterly, Year: *itr}} {
-		if a.Year == 0 {
-			continue
-		}
+	archives, err := archivesOf(appfundamentals.Yearly, *dfp)
+	if err == nil {
+		var quarterly []appfundamentals.Archive
+		quarterly, err = archivesOf(appfundamentals.Quarterly, *itr)
+		archives = append(archives, quarterly...)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	for _, a := range archives {
 		s, err := src.statements(ctx, a)
 		if err != nil {
 			fail(a, err)
@@ -61,12 +70,10 @@ func main() {
 	}
 	if *fca != 0 {
 		a := appfundamentals.Archive{Document: appfundamentals.Register, Year: *fca}
-		var err error
 		if companies, err = src.register(ctx, a); err != nil {
 			fail(a, err)
 		}
 	}
-	var err error
 	if *all {
 		err = audit(os.Stdout, statements, companies, !*unlisted)
 	} else {
@@ -76,6 +83,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// archivesOf reads a list of years such as 2025,2026.
+func archivesOf(doc appfundamentals.Document, years string) ([]appfundamentals.Archive, error) {
+	var out []appfundamentals.Archive
+	for _, text := range strings.Split(years, ",") {
+		if text = strings.TrimSpace(text); text == "" {
+			continue
+		}
+		year, err := strconv.Atoi(text)
+		if err != nil || year < 2010 || year > 2100 {
+			return nil, fmt.Errorf("%s: %q is no year", doc, text)
+		}
+		out = append(out, appfundamentals.Archive{Document: doc, Year: year})
+	}
+	return out, nil
 }
 
 func fail(a appfundamentals.Archive, err error) {
@@ -120,16 +143,16 @@ type filed struct {
 }
 
 type summary struct {
-	Company           *fundamentals.Company `json:"company,omitempty"`
-	Flows             []filed               `json:"flows"`
-	Balances          []filed               `json:"balances"`
-	Capital           []filed               `json:"capital"`
-	Trailing          *fundamentals.Flow    `json:"trailing,omitempty"`
-	OutstandingON     int64                 `json:"outstanding_on"`
-	OutstandingPN     int64                 `json:"outstanding_pn"`
-	SharesInThousands bool                  `json:"shares_in_thousands"`
-	Financial         bool                  `json:"financial"`
-	CompaniesInFCA    int                   `json:"companies_in_fca"`
+	Company           *fundamentals.Company   `json:"company,omitempty"`
+	Basis             fundamentals.Basis      `json:"basis"`
+	Flows             []filed                 `json:"flows"`
+	Balances          []filed                 `json:"balances"`
+	Capital           []filed                 `json:"capital"`
+	Trailing          *fundamentals.Flow      `json:"trailing,omitempty"`
+	Shares            fundamentals.ShareCount `json:"shares"`
+	SharesInThousands bool                    `json:"shares_in_thousands"`
+	Financial         bool                    `json:"financial"`
+	CompaniesInFCA    int                     `json:"companies_in_fca"`
 }
 
 // report prints, as JSON, every value read for the company, the trailing
@@ -143,23 +166,36 @@ func report(w io.Writer, cnpj string, s fundamentals.Statements, companies []fun
 		}
 	}
 	var flows []fundamentals.Flow
+	var balances []fundamentals.Balance
+	var capital []fundamentals.Capital
 	for _, f := range s.Flows {
 		if f.Value.CNPJ == cnpj {
-			out.Flows = append(out.Flows, filed{f.FiledFor.Format(time.DateOnly), f.Version, f.Value})
 			flows = append(flows, f.Value)
 		}
 	}
 	for _, b := range s.Balances {
 		if b.Value.CNPJ == cnpj {
+			balances = append(balances, b.Value)
+		}
+	}
+	flows, _, out.Basis = fundamentals.OneBasis(flows, balances)
+	for _, f := range s.Flows {
+		if f.Value.CNPJ == cnpj && f.Value.Basis == out.Basis {
+			out.Flows = append(out.Flows, filed{f.FiledFor.Format(time.DateOnly), f.Version, f.Value})
+		}
+	}
+	for _, b := range s.Balances {
+		if b.Value.CNPJ == cnpj && b.Value.Basis == out.Basis {
 			out.Balances = append(out.Balances, filed{b.FiledFor.Format(time.DateOnly), b.Version, b.Value})
 		}
 	}
-	var last *fundamentals.Capital
-	for i, c := range s.Capital {
+	var last fundamentals.Capital
+	for _, c := range s.Capital {
 		if c.Value.CNPJ == cnpj {
 			out.Capital = append(out.Capital, filed{c.FiledFor.Format(time.DateOnly), c.Version, c.Value})
-			if last == nil || c.Value.End.After(last.End) {
-				last = &s.Capital[i].Value
+			capital = append(capital, c.Value)
+			if c.Value.End.After(last.End) {
+				last = c.Value
 			}
 		}
 	}
@@ -169,10 +205,8 @@ func report(w io.Writer, cnpj string, s fundamentals.Statements, companies []fun
 	if ttm, ok := fundamentals.Trailing(flows); ok {
 		out.Trailing = &ttm
 	}
-	if last != nil {
-		out.OutstandingON, out.OutstandingPN = fundamentals.SharesOf(flows, *last)
-		out.SharesInThousands = out.OutstandingON+out.OutstandingPN > last.Ordinary+last.Preferred
-	}
+	out.Shares = fundamentals.SharesFrom(flows, capital)
+	out.SharesInThousands = out.Shares.Ordinary+out.Shares.Preferred > last.Ordinary-last.TreasuryOrdinary+last.Preferred-last.TreasuryPreferred
 	e := json.NewEncoder(w)
 	e.SetIndent("", "  ")
 	return e.Encode(out)

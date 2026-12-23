@@ -41,22 +41,6 @@ func TestTrailingTakesAYearOrAddsTheQuarters(t *testing.T) {
 	}
 }
 
-func TestOutstandingSharesFixesCountsInThousands(t *testing.T) {
-	c := fundamentals.Capital{Ordinary: 2028544, Preferred: 886884, TreasuryOrdinary: 52, TreasuryPreferred: 23}
-	// 6,558,475 thousand reais at 2.29 a share is about 2.9 billion shares.
-	on, pn := c.Outstanding(6_558_475_000, 2.29)
-	if on != 2028492000 || pn != 886861000 {
-		t.Errorf("shares = %d, %d", on, pn)
-	}
-	units := fundamentals.Capital{Ordinary: 7442231382, Preferred: 5446501379}
-	if on, pn := units.Outstanding(110_129_000_000, 8.54); on != 7442231382 || pn != 5446501379 {
-		t.Errorf("units = %d, %d", on, pn)
-	}
-	if on, _ := units.Outstanding(0, 0); on != 7442231382 {
-		t.Errorf("without a profit = %d", on)
-	}
-}
-
 func approx(t *testing.T, name string, m fundamentals.Metric, want float64, status fundamentals.Status) {
 	t.Helper()
 	if m.Status != status || m.Value == nil || math.Abs(*m.Value-want) > 1e-6 {
@@ -171,22 +155,53 @@ func TestRatiosOverNoBaseAreUnknown(t *testing.T) {
 	}
 }
 
-// AXIA files its count in thousands. Its last twelve months earned far more
-// than its last year, so the check must use the profit and the profit per
-// share of the same year.
-func TestSharesOfUseOneYear(t *testing.T) {
-	flows := []fundamentals.Flow{
-		{Start: d(2025, 1, 1), End: d(2025, 12, 31), ControllerIncome: 6_558_475_000, EPS: 2.29},
-		{Start: d(2025, 1, 1), End: d(2025, 9, 30), ControllerIncome: -7_127_116_000},
-		{Start: d(2026, 1, 1), End: d(2026, 9, 30), ControllerIncome: 4_931_662_000},
+// Cases from the audit of the real archives of 2025 and 2026.
+func TestSharesFindTheUnitOfEachCount(t *testing.T) {
+	year := func(income fundamentals.Money, eps float64) fundamentals.Flow {
+		return fundamentals.Flow{Start: d(2025, 1, 1), End: d(2025, 12, 31), ControllerIncome: income, EPS: eps}
 	}
-	c := fundamentals.Capital{Ordinary: 2_372_787, Preferred: 449_179}
-	if on, pn := fundamentals.SharesOf(flows, c); on != 2_372_787_000 || pn != 449_179_000 {
-		t.Errorf("shares = %d, %d", on, pn)
+	count := func(end time.Time, on, pn int64) fundamentals.Capital {
+		return fundamentals.Capital{End: end, Ordinary: on, Preferred: pn}
 	}
-	// Without a year with a profit per share the count stays as filed.
-	if on, pn := fundamentals.SharesOf(flows[1:], c); on != 2_372_787 || pn != 449_179 {
-		t.Errorf("without a year = %d, %d", on, pn)
+	ye, q1, q3 := d(2025, 12, 31), d(2026, 3, 31), d(2026, 9, 30)
+	for name, tt := range map[string]struct {
+		flows    []fundamentals.Flow
+		capital  []fundamentals.Capital
+		on, pn   int64
+		verified bool
+		jump     bool
+	}{
+		// A twelve months' profit far from the year's must not decide.
+		"axia": {[]fundamentals.Flow{year(6_558_475_000, 2.29), {Start: d(2026, 1, 1), End: q3, ControllerIncome: 4_931_662_000}},
+			[]fundamentals.Capital{count(ye, 2_372_787, 449_179)}, 2_372_787_000, 449_179_000, true, false},
+		// A loss decides as well as a profit.
+		"mrv": {[]fundamentals.Flow{year(-1_042_256_000, -1.85183)}, []fundamentals.Capital{count(ye, 562_835, 0)}, 562_835_000, 0, true, false},
+		// A thousand times off is far outside any tolerance around one.
+		"eneva": {[]fundamentals.Flow{year(2_000_000_000, 1.05)}, []fundamentals.Capital{count(ye, 3_165_000, 0)}, 3_165_000_000, 0, true, false},
+		// A count that agrees with neither unit is returned as filed, not verified.
+		"far": {[]fundamentals.Flow{year(2_000_000_000, 1.05)}, []fundamentals.Capital{count(ye, 3_165, 0)}, 3_165, 0, false, false},
+		"units": {[]fundamentals.Flow{year(110_129_000_000, 8.54)}, []fundamentals.Capital{count(ye, 7_442_231_382, 5_446_501_379)},
+			7_442_231_382, 5_446_501_379, true, false},
+		// The unit changes between filings: thousands at the year end, units later.
+		"orizon": {[]fundamentals.Flow{year(96_000_000, 1)}, []fundamentals.Capital{count(ye, 96_127, 0), count(q1, 137_324, 0), count(q3, 137_400_000, 0)},
+			137_400_000, 0, true, false},
+		// And the other way.
+		"randon": {[]fundamentals.Flow{year(330_000_000, 1)}, []fundamentals.Capital{count(ye, 330_000_000, 0), count(q3, 330_000, 0)},
+			330_000_000, 0, true, false},
+		// A reverse split since the year end is told, but not undone.
+		"toky": {[]fundamentals.Flow{year(-216_786_000, -1)}, []fundamentals.Capital{count(ye, 216_786_000, 0), count(q3, 2_709_000, 0)},
+			2_709_000, 0, true, true},
+		// Profit and EPS of opposite signs, or a count of another date, decide nothing.
+		"signs": {[]fundamentals.Flow{year(1_000, -1)}, []fundamentals.Capital{count(ye, 1, 0)}, 1, 0, false, false},
+		"none":  {nil, []fundamentals.Capital{count(ye, 100, 0)}, 100, 0, false, false},
+		// An earlier year decides when the last one cannot.
+		"earlier": {[]fundamentals.Flow{{Start: d(2024, 1, 1), End: d(2024, 12, 31), ControllerIncome: 50_000, EPS: 0.5}, year(70_000, 0)},
+			[]fundamentals.Capital{count(d(2024, 12, 31), 100, 0), count(ye, 100, 0)}, 100_000, 0, true, false},
+	} {
+		got := fundamentals.SharesFrom(tt.flows, tt.capital)
+		if got.Ordinary != tt.on || got.Preferred != tt.pn || got.Verified != tt.verified || got.Jump != tt.jump {
+			t.Errorf("%s: %+v, want %d %d verified %v jump %v", name, got, tt.on, tt.pn, tt.verified, tt.jump)
+		}
 	}
 }
 
@@ -211,5 +226,65 @@ func TestWithoutTheValueAddedDividendsAndEBITDAAreUnknown(t *testing.T) {
 		if m := got.Metrics[c]; m.Status != fundamentals.Unknown || m.Value != nil {
 			t.Errorf("%s = %+v", c, m)
 		}
+	}
+}
+
+func TestSplitsSinceTheCountScaleIt(t *testing.T) {
+	count := fundamentals.ShareCount{End: d(2026, 9, 30), Ordinary: 1000, Preferred: 500, Verified: true}
+	gap := func(day time.Time, before, after float64) fundamentals.PriceGap {
+		return fundamentals.PriceGap{Date: day, Before: before, After: after}
+	}
+	// A split of 2 for 1 of the ON in November, a grouping of 10 for 1 of the PN
+	// in December, and an older gap that the count already holds.
+	got := count.After(
+		[]fundamentals.PriceGap{gap(d(2026, 9, 1), 30, 10), gap(d(2026, 11, 3), 40, 19.6)},
+		[]fundamentals.PriceGap{gap(d(2026, 12, 1), 3, 31)})
+	if got.Ordinary != 2000 || got.Preferred != 50 || !got.Verified || !got.Split {
+		t.Errorf("after splits = %+v", got)
+	}
+	// A gap of no usual ratio cannot be followed.
+	if got := count.After([]fundamentals.PriceGap{gap(d(2026, 11, 3), 40, 24)}, nil); got.Verified {
+		t.Errorf("odd gap = %+v", got)
+	}
+	if got := count.After(nil, nil); got != count {
+		t.Errorf("no gap = %+v", got)
+	}
+}
+
+func TestSplitRatioRoundsToUsualRatios(t *testing.T) {
+	for _, tt := range []struct {
+		before, after, want float64
+		ok                  bool
+	}{
+		{40, 19.6, 2, true},   // a dividend on the day moves the gap a little
+		{3, 31, 0.1, true},    // grouping of 10 for 1
+		{0.5, 49, 0.01, true}, // grouping of 100 for 1
+		{12, 10, 1.2, true},   // bonus of 20%
+		{30, 20.3, 1.5, true}, // 3 for 2
+		{40, 24, 0, false},    // 1.67 is no usual ratio
+	} {
+		got, ok := fundamentals.SplitRatio(tt.before, tt.after)
+		if ok != tt.ok || ok && math.Abs(got-tt.want) > 1e-9 {
+			t.Errorf("%v → %v: %v %v, want %v %v", tt.before, tt.after, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// A company that does not consolidate files individual statements only. One
+// basis is used per company, never a mix.
+func TestOneBasisPerCompany(t *testing.T) {
+	year := func(b fundamentals.Basis, y int) fundamentals.Flow {
+		return fundamentals.Flow{Basis: b, Start: d(y, 1, 1), End: d(y, 12, 31), Revenue: 1}
+	}
+	quarter := fundamentals.Flow{Basis: fundamentals.Consolidated, Start: d(2026, 1, 1), End: d(2026, 3, 31), Revenue: 1}
+	balances := []fundamentals.Balance{{Basis: fundamentals.Consolidated, End: d(2026, 3, 31)}, {Basis: fundamentals.Individual, End: d(2025, 12, 31)}}
+	// A consolidated quarter without a consolidated year (DÖHLER): individual.
+	flows, kept, basis := fundamentals.OneBasis([]fundamentals.Flow{year(fundamentals.Individual, 2025), quarter}, balances)
+	if basis != fundamentals.Individual || len(flows) != 1 || len(kept) != 1 || kept[0].Basis != fundamentals.Individual {
+		t.Errorf("individual = %v %+v %+v", basis, flows, kept)
+	}
+	flows, kept, basis = fundamentals.OneBasis([]fundamentals.Flow{year(fundamentals.Individual, 2025), year(fundamentals.Consolidated, 2025), quarter}, balances)
+	if basis != fundamentals.Consolidated || len(flows) != 2 || len(kept) != 1 || kept[0].Basis != fundamentals.Consolidated {
+		t.Errorf("consolidated = %v %+v %+v", basis, flows, kept)
 	}
 }

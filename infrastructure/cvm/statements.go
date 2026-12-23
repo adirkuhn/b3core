@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,7 @@ type account struct {
 // period holds the accounts of one statement of one filing.
 type period struct {
 	cvm      string
+	scale    string
 	version  int
 	start    time.Time
 	end      time.Time
@@ -54,20 +56,34 @@ type period struct {
 
 type periodKey struct {
 	filing
+	basis      fundamentals.Basis
 	version    int
 	start, end time.Time
 }
 
+// zero reports a statement whose accounts are all zero, as some companies
+// file for a basis they do not use.
+func (p *period) zero() bool {
+	for _, a := range p.accounts {
+		if a.value != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *period) filing(key periodKey) fundamentals.Filing {
-	return fundamentals.Filing{CVMCode: p.cvm, FiledFor: key.filedFor, Version: key.version}
+	return fundamentals.Filing{CVMCode: p.cvm, FiledFor: key.filedFor, Version: key.version, Scale: p.scale}
 }
 
 // maxDepth keeps the accounts down to 3.99.01.01; deeper ones are details.
 const maxDepth = 4
 
-// ReadStatements reads the consolidated income statements, statements of
-// value added, balance sheets and share counts of an archive. Of each filing
-// only the highest version is kept.
+// ReadStatements reads the income statements, statements of value added,
+// balance sheets and share counts of an archive, consolidated and
+// individual: companies without subsidiaries file only the latter. Of each
+// filing only the highest version is kept, and statements of zeros are left
+// out.
 func ReadStatements(archive *zip.Reader) (fundamentals.Statements, error) {
 	flows, balances := map[periodKey]*period{}, map[periodKey]*period{}
 	latest := map[filing]int{}
@@ -76,9 +92,13 @@ func ReadStatements(archive *zip.Reader) (fundamentals.Statements, error) {
 		var err error
 		switch {
 		case strings.Contains(f.Name, "_DRE_con_"), strings.Contains(f.Name, "_DVA_con_"):
-			err = readAccounts(f, flows, latest)
+			err = readAccounts(f, fundamentals.Consolidated, flows, latest)
+		case strings.Contains(f.Name, "_DRE_ind_"), strings.Contains(f.Name, "_DVA_ind_"):
+			err = readAccounts(f, fundamentals.Individual, flows, latest)
 		case strings.Contains(f.Name, "_BPA_con_"), strings.Contains(f.Name, "_BPP_con_"):
-			err = readAccounts(f, balances, latest)
+			err = readAccounts(f, fundamentals.Consolidated, balances, latest)
+		case strings.Contains(f.Name, "_BPA_ind_"), strings.Contains(f.Name, "_BPP_ind_"):
+			err = readAccounts(f, fundamentals.Individual, balances, latest)
 		case strings.Contains(f.Name, "_composicao_capital_"):
 			err = readCapital(f, capital)
 		}
@@ -88,13 +108,13 @@ func ReadStatements(archive *zip.Reader) (fundamentals.Statements, error) {
 	}
 	var out fundamentals.Statements
 	for key, p := range flows {
-		if latest[key.filing] == key.version {
-			out.Flows = append(out.Flows, fundamentals.Filed[fundamentals.Flow]{Value: flowOf(key.cnpj, p), Filing: p.filing(key)})
+		if latest[key.filing] == key.version && !p.zero() {
+			out.Flows = append(out.Flows, fundamentals.Filed[fundamentals.Flow]{Value: flowOf(key.cnpj, key.basis, p), Filing: p.filing(key)})
 		}
 	}
 	for key, p := range balances {
-		if latest[key.filing] == key.version {
-			out.Balances = append(out.Balances, fundamentals.Filed[fundamentals.Balance]{Value: balanceOf(key.cnpj, p), Filing: p.filing(key)})
+		if latest[key.filing] == key.version && !p.zero() {
+			out.Balances = append(out.Balances, fundamentals.Filed[fundamentals.Balance]{Value: balanceOf(key.cnpj, key.basis, p), Filing: p.filing(key)})
 		}
 	}
 	for _, c := range capital {
@@ -103,7 +123,7 @@ func ReadStatements(archive *zip.Reader) (fundamentals.Statements, error) {
 	return out, nil
 }
 
-func readAccounts(f *zip.File, periods map[periodKey]*period, latest map[filing]int) error {
+func readAccounts(f *zip.File, basis fundamentals.Basis, periods map[periodKey]*period, latest map[filing]int) error {
 	return readCSV(f, func(row func(string) string) {
 		code := row("CD_CONTA")
 		if strings.Count(code, ".")+1 > maxDepth || row("MOEDA") != "REAL" {
@@ -117,10 +137,10 @@ func readAccounts(f *zip.File, periods map[periodKey]*period, latest map[filing]
 			return
 		}
 		start, _ := parseDate(row("DT_INI_EXERC")) // zero for a balance sheet
-		key := periodKey{filing{row("CNPJ_CIA"), filedFor}, version, start, end}
+		key := periodKey{filing{row("CNPJ_CIA"), filedFor}, basis, version, start, end}
 		p := periods[key]
 		if p == nil {
-			p = &period{cvm: row("CD_CVM"), version: version, start: start, end: end, accounts: map[string]account{}}
+			p = &period{cvm: row("CD_CVM"), scale: row("ESCALA_MOEDA"), version: version, start: start, end: end, accounts: map[string]account{}}
 			periods[key] = p
 		}
 		p.accounts[code] = account{row("DS_CONTA"), value}
@@ -211,18 +231,25 @@ func (p *period) child(parent, text string) float64 {
 	return 0
 }
 
-func flowOf(cnpj string, p *period) fundamentals.Flow {
-	f := fundamentals.Flow{CNPJ: cnpj, Start: p.start, End: p.end,
+func flowOf(cnpj string, basis fundamentals.Basis, p *period) fundamentals.Flow {
+	f := fundamentals.Flow{CNPJ: cnpj, Basis: basis, Start: p.start, End: p.end,
 		Revenue: money(p.find("3.01", "")),
 		EBIT:    money(p.find("3.05", "Resultado Antes do Resultado Financeiro")),
-		EPS:     p.find("3.99.01.01", "")}
+		EPS:     p.eps()}
 	// The profit of the period sits at 3.11 for most companies and elsewhere
 	// for banks and insurers; its first child is the share of the controller.
-	if code, v, ok := p.named("3", "consolidado do período", true); ok {
-		f.NetIncome, f.ControllerIncome = money(v), money(p.child(code, "controladora"))
+	// Individual statements name it without "consolidado" and have no share
+	// of minorities.
+	code, v, ok := p.named("3", "consolidado do período", true)
+	if !ok {
+		code, v, ok = p.named("3", "do período", true)
 	}
-	if _, v, ok := p.named("7", "depreciação, amortização", false); ok {
-		f.DandA = money(v)
+	if ok {
+		f.NetIncome, f.ControllerIncome = money(v), money(p.child(code, "controladora"))
+		// Some filers leave both shares blank: the whole profit is the controller's.
+		if f.ControllerIncome == 0 && p.child(code, "não controladores") == 0 {
+			f.ControllerIncome = f.NetIncome
+		}
 	}
 	for code := range p.accounts {
 		if strings.HasPrefix(code, "7.") {
@@ -234,11 +261,40 @@ func flowOf(cnpj string, p *period) fundamentals.Flow {
 		f.InterestOnEquity = money(p.child(code, "juros sobre o capital próprio"))
 		f.Dividends = money(p.child(code, "dividendos"))
 	}
+	if _, v, ok := p.named("7", "depreciação, amortização", false); ok {
+		f.DandA = money(v)
+	}
 	return f
 }
 
-func balanceOf(cnpj string, p *period) fundamentals.Balance {
-	b := fundamentals.Balance{CNPJ: cnpj, End: p.end,
+// eps returns the basic profit per ordinary share: the first line under
+// 3.99.01 named ON that is not zero, else the first line under 3.99 that is
+// not zero. Some companies put the classes in another order, and some file
+// only the total.
+func (p *period) eps() float64 {
+	codes := make([]string, 0)
+	for code := range p.accounts {
+		if code == "3.99" || strings.HasPrefix(code, "3.99.") {
+			codes = append(codes, code)
+		}
+	}
+	slices.Sort(codes)
+	for _, code := range codes {
+		a := p.accounts[code]
+		if strings.HasPrefix(code, "3.99.01.") && a.value != 0 && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(a.name)), "ON") {
+			return a.value
+		}
+	}
+	for _, code := range codes {
+		if v := p.accounts[code].value; v != 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+func balanceOf(cnpj string, basis fundamentals.Basis, p *period) fundamentals.Balance {
+	b := fundamentals.Balance{CNPJ: cnpj, Basis: basis, End: p.end,
 		Cash:        money(p.find("1.01.01", "Caixa e Equivalentes")),
 		Investments: money(p.find("1.01.02", "Aplicações Financeiras")),
 		ShortDebt:   money(p.find("2.01.04", "Empréstimos e Financiamentos")),

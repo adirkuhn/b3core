@@ -47,6 +47,15 @@ func (r *reader) Quotes(_ context.Context, sessions int) (map[string]appfundamen
 	return r.quotes, nil
 }
 
+// perShare gives each year the profit per share of a count, so that the
+// count can be checked.
+func perShare(flows []fundamentals.Flow, shares float64) []fundamentals.Flow {
+	for i := range flows {
+		flows[i].EPS = float64(flows[i].ControllerIncome) / shares
+	}
+	return flows
+}
+
 func years(income ...fundamentals.Money) []fundamentals.Flow {
 	var out []fundamentals.Flow
 	for i, v := range income {
@@ -71,12 +80,12 @@ func company(cnpj, sector string, tickers ...string) fundamentals.Company {
 
 func TestScreenRanksTheLiquidShares(t *testing.T) {
 	end := calendar.Date(2025, 12, 31)
-	good := appfundamentals.CompanyData{Company: company("good", "Petróleo e Gás", "GOOD3", "GOOD4"), Flows: years(50, 60, 70, 80, 90, 100),
-		Balance: &fundamentals.Balance{End: end, Equity: 500}, Capital: &fundamentals.Capital{End: end, Ordinary: 50, Preferred: 50}}
-	weak := appfundamentals.CompanyData{Company: company("weak", "Bancos", "WEAK3"), Flows: years(100, 90, 80, 70, 60, 10),
-		Balance: &fundamentals.Balance{End: end, Equity: 1000}, Capital: &fundamentals.Capital{End: end, Ordinary: 100}}
-	thin := appfundamentals.CompanyData{Company: company("thin", "Bancos", "THIN3"), Flows: years(1, 1, 1, 1, 1, 1),
-		Balance: &fundamentals.Balance{End: end, Equity: 10}, Capital: &fundamentals.Capital{End: end, Ordinary: 10}}
+	good := appfundamentals.CompanyData{Company: company("good", "Petróleo e Gás", "GOOD3", "GOOD4"), Flows: perShare(years(50, 60, 70, 80, 90, 100), 100),
+		Balance: &fundamentals.Balance{End: end, Equity: 500}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 50, Preferred: 50}}}
+	weak := appfundamentals.CompanyData{Company: company("weak", "Bancos", "WEAK3"), Flows: perShare(years(100, 90, 80, 70, 60, 10), 100),
+		Balance: &fundamentals.Balance{End: end, Equity: 1000}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 100}}}
+	thin := appfundamentals.CompanyData{Company: company("thin", "Bancos", "THIN3"), Flows: perShare(years(1, 1, 1, 1, 1, 1), 10),
+		Balance: &fundamentals.Balance{End: end, Equity: 10}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 10}}}
 	day := calendar.Date(2026, 12, 22)
 	r := &reader{companies: []appfundamentals.CompanyData{weak, good, thin}, quotes: map[string]appfundamentals.Quote{
 		"GOOD3": {Close: 8, Day: day, Liquidity: 3e6}, "GOOD4": {Close: 7, Day: day, Liquidity: 9e6},
@@ -118,8 +127,8 @@ func TestScreenRanksTheLiquidShares(t *testing.T) {
 
 func TestScreenLeavesOutStaleQuotes(t *testing.T) {
 	end := calendar.Date(2025, 12, 31)
-	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3", "OLDY4"), Flows: years(1, 1, 1, 1, 1, 1),
-		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capital: &fundamentals.Capital{End: end, Ordinary: 5, Preferred: 5}}
+	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3", "OLDY4"), Flows: perShare(years(1, 1, 1, 1, 1, 1), 10),
+		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 5, Preferred: 5}}}
 	r := &reader{companies: []appfundamentals.CompanyData{c}, quotes: map[string]appfundamentals.Quote{
 		"GOOD3": {Close: 1, Day: calendar.Date(2026, 12, 22), Liquidity: 3e6},
 		"OLDY4": {Close: 1, Day: calendar.Date(2026, 1, 2), Liquidity: 3e6}, // no longer trades
@@ -134,8 +143,8 @@ func TestScreenLeavesOutStaleQuotes(t *testing.T) {
 
 func TestCompanyShowsTheNumbersBehindTheEvaluation(t *testing.T) {
 	end := calendar.Date(2025, 12, 31)
-	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3"), Flows: years(1, 1, 1, 1, 1, 2),
-		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capital: &fundamentals.Capital{End: end, Ordinary: 5}}
+	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3"), Flows: perShare(years(1, 1, 1, 1, 1, 2), 5),
+		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 5}}}
 	r := &reader{companies: []appfundamentals.CompanyData{c}, quotes: map[string]appfundamentals.Quote{
 		"GOOD3": {Close: 2, Day: calendar.Date(2026, 12, 22), Liquidity: 1}}}
 	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
@@ -157,9 +166,26 @@ func TestScreenPricesCountsInThousandsWithTheProfitOfOneYear(t *testing.T) {
 		fundamentals.Flow{Start: calendar.Date(2025, 1, 1), End: calendar.Date(2025, 9, 30), ControllerIncome: -7_127_116_000, NetIncome: -7_127_116_000},
 		fundamentals.Flow{Start: calendar.Date(2026, 1, 1), End: calendar.Date(2026, 9, 30), ControllerIncome: 4_931_662_000, NetIncome: 4_931_662_000})
 	c := appfundamentals.CompanyData{Company: company("axia", "Energia", "AXIA3"), Flows: flows,
-		Balance: &fundamentals.Balance{End: end, Equity: 1}, Capital: &fundamentals.Capital{End: end, Ordinary: 2_372_787}}
+		Balance: &fundamentals.Balance{End: end, Equity: 1}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 2_372_787}}}
 	got := appfundamentals.Evaluate(c, map[string]appfundamentals.Quote{"AXIA3": {Close: 10}}, fundamentals.DefaultThresholds())
 	if got.MarketCap == nil || *got.MarketCap != 23_727_870_000 {
 		t.Errorf("market cap = %v", got.MarketCap)
+	}
+}
+
+func TestScreenFollowsSplitsAndLeavesUnclearCountsUnpriced(t *testing.T) {
+	end := calendar.Date(2025, 12, 31)
+	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3"), Flows: perShare(years(1, 1, 1, 1, 1, 100), 100),
+		Balance: &fundamentals.Balance{End: end, Equity: 500}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 100}},
+		Gaps: map[string][]fundamentals.PriceGap{"GOOD3": {{Date: calendar.Date(2026, 5, 4), Before: 20, After: 10}}}}
+	quotes := map[string]appfundamentals.Quote{"GOOD3": {Close: 10, Liquidity: 1}}
+	// A split of 2 for 1: 200 shares at 10.
+	if got := appfundamentals.Evaluate(c, quotes, fundamentals.DefaultThresholds()); got.MarketCap == nil || *got.MarketCap != 2000 {
+		t.Errorf("after the split = %v", got.MarketCap)
+	}
+	c.Flows = years(1, 1, 1, 1, 1, 100) // no profit per share: the unit cannot be checked
+	if got := appfundamentals.Evaluate(c, quotes, fundamentals.DefaultThresholds()); got.MarketCap != nil ||
+		got.Metrics[fundamentals.PriceEarnings].Status != fundamentals.Unknown {
+		t.Errorf("unverified count = %+v", got)
 	}
 }

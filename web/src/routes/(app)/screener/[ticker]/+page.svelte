@@ -60,6 +60,7 @@
 	<strong>{f.company.name}</strong>
 	<span class="hint">{f.company.sector}</span>
 </p>
+{#if f.company.basis === 'individual'}<p class="intro hint">{t('screener.individual')}</p>{/if}
 {#if f.company.activity}<p class="intro hint">{f.company.activity}</p>{/if}
 
 <div class="summary">
@@ -174,6 +175,9 @@
 				<dt>{t('screener.preferred')}</dt>
 				<dd>{formatWhole(f.shares.preferred)}</dd>
 			</dl>
+			{#if !f.shares.verified}<p class="hint">{t('screener.shares_unverified')}</p>{/if}
+			{#if f.shares.split}<p class="hint">{t('screener.shares_split')}</p>{/if}
+			{#if f.shares.jump}<p class="hint">{t('screener.shares_jump')}</p>{/if}
 		</section>
 	{/if}
 </div>

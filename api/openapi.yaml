@@ -2599,8 +2599,12 @@ components:
         company:
           type: object
           additionalProperties: false
-          required: [cnpj, cvm_code, name, sector, activity, financial]
+          required: [cnpj, cvm_code, name, sector, activity, financial, basis]
           properties:
+            basis:
+              type: string
+              enum: [consolidated, individual]
+              description: Companies without subsidiaries file individual statements only
             financial:
               type: boolean
               description: Banks, insurers and other financial companies. Their charts have no margin, cash or debt in the usual sense
@@ -2632,11 +2636,19 @@ components:
         shares:
           type: object
           additionalProperties: false
-          required: [end, ordinary, preferred]
+          required: [end, ordinary, preferred, verified, split, jump]
+          description: >-
+            The last count filed, in units, after the splits and groupings since then. Some companies file their count
+            in thousands: the unit is checked against the profit per share of a full year.
           properties:
-            end: { type: string, format: date }
+            end: { type: string, format: date, description: Day of the count filed }
             ordinary: { type: integer, minimum: 0, description: Outstanding, without the treasury }
             preferred: { type: integer, minimum: 0 }
+            verified:
+              type: boolean
+              description: The unit of the count was checked. Without it the count is as filed and the market value is unknown
+            split: { type: boolean, description: A split or grouping since the count was applied }
+            jump: { type: boolean, description: The count changed by more than half or double between filings }
         thresholds: { $ref: "#/components/schemas/ScreenerThresholds" }
     PortfolioFileKind:
       type: string

@@ -84,7 +84,12 @@ const en = {
 	'screener.ordinary': 'Ordinary',
 	'screener.preferred': 'Preferred',
 	'screener.source': 'Source: open data of the CVM, DFP and ITR, CNPJ {cnpj}.',
-	'screener.unknown': 'No company with statements lists this share.'
+	'screener.unknown': 'No company with statements lists this share.',
+	'screener.individual': 'Individual statements: the company files no consolidated ones.',
+	'screener.shares_unverified':
+		'The unit of this count could not be checked against the profit per share, so the market value is unknown.',
+	'screener.shares_split': 'Includes a split or grouping since the count, read from the gap in the price.',
+	'screener.shares_jump': 'The count changed by more than half or double between filings: check it.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -173,7 +178,12 @@ const pt: Record<keyof typeof en, string> = {
 	'screener.ordinary': 'Ordinárias',
 	'screener.preferred': 'Preferenciais',
 	'screener.source': 'Fonte: dados abertos da CVM, DFP e ITR, CNPJ {cnpj}.',
-	'screener.unknown': 'Nenhuma empresa com demonstrações lista esta ação.'
+	'screener.unknown': 'Nenhuma empresa com demonstrações lista esta ação.',
+	'screener.individual': 'Demonstrações individuais: a empresa não entrega consolidadas.',
+	'screener.shares_unverified':
+		'Não foi possível conferir a unidade desta contagem com o lucro por ação, então o valor de mercado é desconhecido.',
+	'screener.shares_split': 'Inclui um desdobramento ou grupamento desde a contagem, lido do salto no preço.',
+	'screener.shares_jump': 'A contagem mudou mais da metade ou do dobro entre as entregas: confira.'
 };
 
 export default { en, pt };

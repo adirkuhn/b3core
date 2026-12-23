@@ -51,8 +51,10 @@ func (f fakeScreener) Company(_ context.Context, _ identity.Identity, ticker str
 			Listings: []fundamentals.Listing{{Ticker: ticker, Class: fundamentals.Preferred}, {Ticker: "BANK3", Class: fundamentals.Ordinary}}},
 		Flows: []fundamentals.Flow{{Start: calendar.Date(2025, 1, 1), End: end, Revenue: 100, NetIncome: 10, ControllerIncome: 10, EPS: 1.2, ValueAdded: true},
 			{Start: calendar.Date(2026, 1, 1), End: calendar.Date(2026, 9, 30), Revenue: 80, NetIncome: 8, ControllerIncome: 8}},
-		Balance: &fundamentals.Balance{End: end, Equity: 50},
-		Capital: &fundamentals.Capital{End: end, Ordinary: 5, Preferred: 5}},
+		Balance:  &fundamentals.Balance{End: end, Equity: 50},
+		Capitals: []fundamentals.Capital{{End: end, Ordinary: 5, Preferred: 5}},
+		Basis:    fundamentals.Individual},
+		Shares:     fundamentals.ShareCount{End: end, Ordinary: 5000, Preferred: 5000, Verified: true, Split: true},
 		Quotes:     map[string]appfundamentals.Quote{ticker: {Close: 30, Day: calendar.Date(2026, 12, 22), Liquidity: 9e6}},
 		Evaluation: sampleEvaluation(), Thresholds: fundamentals.DefaultThresholds()}, f.err
 }
@@ -131,6 +133,12 @@ func TestFundamentalsLeaveOutWhatWasNotFiled(t *testing.T) {
 	}
 	if _, ok := got.Periods[1]["dividends"]; !ok {
 		t.Errorf("filed figures are missing: %v", got.Periods[1])
+	}
+	if !strings.Contains(w.Body.String(), `"shares":{"end":"2025-12-31","ordinary":5000,"preferred":5000,"verified":true,"split":true,"jump":false}`) {
+		t.Errorf("shares: %s", w.Body)
+	}
+	if !strings.Contains(w.Body.String(), `"basis":"individual"`) {
+		t.Errorf("basis: %s", w.Body)
 	}
 	if !got.Company.Financial {
 		t.Error("a bank is not marked financial")

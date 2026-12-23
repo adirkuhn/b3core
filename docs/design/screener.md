@@ -14,7 +14,15 @@ It runs on Fridays at the time of the rates job, and an admin can run it by hand
 
 Only consolidated statements are read: DRE, DVA, BPA, BPP and the composition of the capital. A filed period replaces a stored one only when its filing is as new or newer (`filed_for`, then `version`), so a restatement in a later DFP wins over the original. The tables (`companies`, `company_tickers`, `company_flows`, `company_balances`, `company_capital`, `cvm_archives`) hold public data and have no RLS, like the market tables. The app role may only read them.
 
-Amounts are kept in whole reais. The CVM files state their scale (`MIL` or `UNIDADE`). Profit per share is never scaled. Some companies state their share count in thousands; the count is corrected when the profit divided by the EPS of the latest full year agrees with the count times a thousand. Both come from that one year: the twelve months' profit against a year's EPS would mistake a change of profit for a count in thousands, as it did for AXIA.
+Amounts are kept in whole reais. The CVM files state their scale (`MIL` or `UNIDADE`). Profit per share is never scaled: it is the first line under 3.99.01 named ON that is not zero, else the first line under 3.99 that is not zero.
+
+Consolidated and individual statements are both kept. A company uses consolidated statements when it filed a full year of them, else individual ones, which companies without subsidiaries file; the two are never mixed. Statements whose accounts are all zero are left out. When a filer leaves both shares of the profit blank, the whole profit counts as the shareholders'.
+
+## Share counts
+
+Some companies file their count in thousands, and some change the unit from one filing to the next. The unit is decided on the count at the end of the latest full year whose profit and profit per share have the same sign, losses included: the count agrees with profit / EPS of that year within half and double, as filed or times a thousand. It is then followed through each later count, where a change of about a thousand times is a change of unit and any other change beyond half or double is reported as a jump. A count whose unit cannot be decided is not used: the market value is unknown, and so are the dividend yield and P/E.
+
+Prices are not adjusted, and counts lag the price by up to a quarter. A session with a new distribution and an open more than 15% from the last close, after the count, is read as a split or grouping: the gap, rounded to a usual ratio (2, 10, 1/10, 1.2 and so on, within 5%), scales the count of that class. A gap of no usual ratio leaves the count unverified. Bonuses in shares below 15% are not seen.
 
 The statement of value added is filed for the year to date only. A single quarter has no depreciation, interest on equity or dividends, so the API leaves them out and the page shows a dash. Without it, the dividend yield and net debt to EBITDA are `unknown`. Banks file cash and loans under other codes, so the page shows only their equity.
 
@@ -55,5 +63,9 @@ The thresholds and the liquidity gate are settings of the `screener` group. Each
 - `GET /api/v1/assets/{ticker}/fundamentals`: the company that lists a share, its periods, last balance sheet and share count, and its evaluation.
 
 ## Not built
+
+- Units such as SANB11 and TAEE11: the price and liquidity come from the ON and PN.
+- ON and PN with different rights are priced as the same shares.
+- History adjusted for splits: the analysis still starts after the last one.
 
 - Ceiling prices (Bazin, Graham, Lynch, DCF) with a margin of safety.

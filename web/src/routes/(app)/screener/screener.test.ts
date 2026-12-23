@@ -99,7 +99,8 @@ it('shows the numbers behind the evaluation of a company', () => {
 			name: 'Bank S.A.',
 			sector: 'Bancos',
 			activity: '',
-			financial: true
+			financial: true,
+			basis: 'individual'
 		},
 		tickers: [
 			{ ticker: 'BANK4', class: 'PN', close: 30, close_day: '2026-12-22', liquidity: 9e6 },
@@ -148,7 +149,14 @@ it('shows the numbers behind the evaluation of a company', () => {
 			equity: 5e8,
 			minority: 0
 		},
-		shares: { end: '2025-12-31', ordinary: 50, preferred: 50 },
+		shares: {
+			end: '2025-12-31',
+			ordinary: 50,
+			preferred: 50,
+			verified: false,
+			split: true,
+			jump: false
+		},
 		thresholds
 	};
 	render(Detail, { props: { data: { ticker: 'BANK4', fundamentals } } as never });
@@ -171,4 +179,7 @@ it('shows the numbers behind the evaluation of a company', () => {
 	// A bank files no cash or debt in this sense.
 	expect(screen.queryByText('Short-term debt')).toBeNull();
 	expect(screen.getByText('Equity')).toBeTruthy();
+	expect(screen.getByText(/Individual statements/)).toBeTruthy();
+	expect(screen.getByText(/could not be checked/)).toBeTruthy();
+	expect(screen.getByText(/split or grouping since/)).toBeTruthy();
 });

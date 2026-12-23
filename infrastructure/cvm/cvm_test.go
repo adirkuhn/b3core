@@ -119,10 +119,10 @@ func TestReadStatements(t *testing.T) {
 		t.Fatalf("flows = %+v", got.Flows)
 	}
 	oil25 := flows["11.111.111/0001-112025"]
-	want := fundamentals.Flow{CNPJ: "11.111.111/0001-11", Start: calendar.Date(2025, 1, 1), End: calendar.Date(2025, 12, 31),
+	want := fundamentals.Flow{CNPJ: "11.111.111/0001-11", Basis: fundamentals.Consolidated, Start: calendar.Date(2025, 1, 1), End: calendar.Date(2025, 12, 31),
 		Revenue: 497_549_000_000, EBIT: 145_628_000_000, NetIncome: 110_605_000_000, ControllerIncome: 110_129_000_000,
 		DandA: -84_388_000_000, InterestOnEquity: 30_682_000_000, Dividends: 10_554_000_000, EPS: 8.54, ValueAdded: true}
-	if oil25.Value != want || oil25.Version != 2 || !oil25.FiledFor.Equal(calendar.Date(2025, 12, 31)) || oil25.CVMCode != "009999" {
+	if oil25.Value != want || oil25.Version != 2 || !oil25.FiledFor.Equal(calendar.Date(2025, 12, 31)) || oil25.CVMCode != "009999" || oil25.Scale != "MIL" {
 		t.Errorf("oil 2025 = %+v", oil25)
 	}
 	// Without a statement of value added, its figures are unknown, not zero.
@@ -180,5 +180,61 @@ func TestReadRegister(t *testing.T) {
 	want := []fundamentals.Listing{{Ticker: "OLEO3", Class: fundamentals.Ordinary}, {Ticker: "OLEO4", Class: fundamentals.Preferred}}
 	if len(c.Listings) != 2 || c.Listings[0] != want[0] || c.Listings[1] != want[1] {
 		t.Errorf("listings = %+v", c.Listings)
+	}
+}
+
+// Cases from the audit of the real archives.
+func TestReadStatementsOfEveryKind(t *testing.T) {
+	const (
+		solo   = "33.333.333/0001-33;2025-12-31;1;SOLO S.A.;003333;DF Individual;REAL;MIL;ÚLTIMO;"
+		zeros  = "44.444.444/0001-44;2025-12-31;1;ZERO S.A.;004444;DF Consolidado;REAL;MIL;ÚLTIMO;"
+		zerosI = "44.444.444/0001-44;2025-12-31;1;ZERO S.A.;004444;DF Individual;REAL;MIL;ÚLTIMO;"
+		blank  = "55.555.555/0001-55;2025-12-31;1;BLANK S.A.;005555;DF Consolidado;REAL;MIL;ÚLTIMO;"
+	)
+	conDRE := flowHeader +
+		// All zero: as if not filed (RIO PARANAPANEMA).
+		rows(zeros+"2025-01-01;2025-12-31;", "3.01;Receita;0.0000000000;S", "3.11;Lucro/Prejuízo Consolidado do Período;0.0000000000;S") +
+		// The controller's share left blank (MOVIDA), and the ON profit per
+		// share on the second line (VALE).
+		rows(blank+"2025-01-01;2025-12-31;",
+			"3.01;Receita de Venda de Bens e/ou Serviços;1000.0000000000;S",
+			"3.11;Lucro/Prejuízo Consolidado do Período;318364.0000000000;S",
+			"3.11.01;Atribuído a Sócios da Empresa Controladora;0.0000000000;S",
+			"3.11.02;Atribuído a Sócios Não Controladores;0.0000000000;S",
+			"3.99.01.01;PNA;0.0000000000;S",
+			"3.99.01.02;ON;3.24;S")
+	indDRE := flowHeader +
+		rows(solo+"2025-01-01;2025-12-31;",
+			"3.01;Receita de Venda de Bens e/ou Serviços;1259476.0000000000;S",
+			"3.05;Resultado Antes do Resultado Financeiro e dos Tributos;389782.0000000000;S",
+			"3.11;Lucro/Prejuízo do Período;250847.0000000000;S",
+			"3.99.01.01;ON;1.5;S") +
+		rows(zerosI+"2025-01-01;2025-12-31;", "3.01;Receita;77.0000000000;S", "3.11;Lucro/Prejuízo do Período;7.0000000000;S")
+	indBPP := balanceHeader + rows(solo+"2025-12-31;", "2.03;Patrimônio Líquido;1240831.0000000000;S")
+	got, err := ReadStatements(archive(t, map[string]string{
+		"dfp_cia_aberta_DRE_con_2025.csv": conDRE, "dfp_cia_aberta_DRE_ind_2025.csv": indDRE, "dfp_cia_aberta_BPP_ind_2025.csv": indBPP,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flows := map[string]fundamentals.Flow{}
+	for _, f := range got.Flows {
+		flows[f.Value.CNPJ[:2]+string(f.Value.Basis)] = f.Value
+	}
+	if len(got.Flows) != 3 {
+		t.Fatalf("flows = %+v", got.Flows)
+	}
+	if f := flows["33individual"]; f.Revenue != 1_259_476_000 || f.EBIT != 389_782_000 || f.NetIncome != 250_847_000 ||
+		f.ControllerIncome != 250_847_000 || f.EPS != 1.5 {
+		t.Errorf("individual = %+v", f)
+	}
+	if f := flows["44individual"]; f.Revenue != 77_000 {
+		t.Errorf("all zero consolidated, real individual = %+v", flows)
+	}
+	if f := flows["55consolidated"]; f.ControllerIncome != 318_364_000 || f.EPS != 3.24 {
+		t.Errorf("blank controller = %+v", f)
+	}
+	if len(got.Balances) != 1 || got.Balances[0].Value.Basis != fundamentals.Individual || got.Balances[0].Value.Equity != 1_240_831_000 {
+		t.Errorf("balances = %+v", got.Balances)
 	}
 }

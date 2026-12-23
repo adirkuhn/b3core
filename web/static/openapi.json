@@ -4799,9 +4799,18 @@
 							"name",
 							"sector",
 							"activity",
-							"financial"
+							"financial",
+							"basis"
 						],
 						"properties": {
+							"basis": {
+								"type": "string",
+								"enum": [
+									"consolidated",
+									"individual"
+								],
+								"description": "Companies without subsidiaries file individual statements only"
+							},
 							"financial": {
 								"type": "boolean",
 								"description": "Banks, insurers and other financial companies. Their charts have no margin, cash or debt in the usual sense"
@@ -4893,12 +4902,17 @@
 						"required": [
 							"end",
 							"ordinary",
-							"preferred"
+							"preferred",
+							"verified",
+							"split",
+							"jump"
 						],
+						"description": "The last count filed, in units, after the splits and groupings since then. Some companies file their count in thousands: the unit is checked against the profit per share of a full year.",
 						"properties": {
 							"end": {
 								"type": "string",
-								"format": "date"
+								"format": "date",
+								"description": "Day of the count filed"
 							},
 							"ordinary": {
 								"type": "integer",
@@ -4909,6 +4923,18 @@
 							"preferred": {
 								"type": "integer",
 								"minimum": 0
+							},
+							"verified": {
+								"type": "boolean",
+								"description": "The unit of the count was checked. Without it the count is as filed and the market value is unknown"
+							},
+							"split": {
+								"type": "boolean",
+								"description": "A split or grouping since the count was applied"
+							},
+							"jump": {
+								"type": "boolean",
+								"description": "The count changed by more than half or double between filings"
 							}
 						}
 					},

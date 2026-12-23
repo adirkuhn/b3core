@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/fundamentals"
 	"github.com/adirkuhn/b3core/internal/txctx"
 )
@@ -131,12 +133,14 @@ func latest[T any, K comparable](values []fundamentals.Filed[T], key func(T) K) 
 
 type flowKey struct {
 	cnpj       string
+	basis      fundamentals.Basis
 	start, end time.Time
 }
 
 type endKey struct {
-	cnpj string
-	end  time.Time
+	cnpj  string
+	basis fundamentals.Basis
+	end   time.Time
 }
 
 // SaveStatements implements appfundamentals.Store. A row replaces a stored
@@ -144,6 +148,7 @@ type endKey struct {
 func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals.Statements) (int, error) {
 	type flowRow struct {
 		CNPJ             string  `json:"cnpj"`
+		Basis            string  `json:"basis"`
 		Start            isoDate `json:"start_date"`
 		End              isoDate `json:"end_date"`
 		FiledFor         isoDate `json:"filed_for"`
@@ -160,6 +165,7 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 	}
 	type balanceRow struct {
 		CNPJ        string  `json:"cnpj"`
+		Basis       string  `json:"basis"`
 		End         isoDate `json:"end_date"`
 		FiledFor    isoDate `json:"filed_for"`
 		Version     int     `json:"version"`
@@ -181,23 +187,23 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 		TreasuryPreferred int64   `json:"treasury_preferred"`
 	}
 	var flows []flowRow
-	for _, f := range latest(s.Flows, func(f fundamentals.Flow) flowKey { return flowKey{f.CNPJ, f.Start, f.End} }) {
+	for _, f := range latest(s.Flows, func(f fundamentals.Flow) flowKey { return flowKey{f.CNPJ, f.Basis, f.Start, f.End} }) {
 		v := f.Value
-		if cnpjPattern.MatchString(v.CNPJ) && !v.End.Before(v.Start) {
-			flows = append(flows, flowRow{v.CNPJ, isoDate(v.Start), isoDate(v.End), isoDate(f.FiledFor), f.Version, int64(v.Revenue),
+		if cnpjPattern.MatchString(v.CNPJ) && !v.End.Before(v.Start) && validBasis(v.Basis) {
+			flows = append(flows, flowRow{v.CNPJ, string(v.Basis), isoDate(v.Start), isoDate(v.End), isoDate(f.FiledFor), f.Version, int64(v.Revenue),
 				int64(v.EBIT), int64(v.NetIncome), int64(v.ControllerIncome), int64(v.DandA), int64(v.InterestOnEquity), int64(v.Dividends), v.EPS, v.ValueAdded})
 		}
 	}
 	var balances []balanceRow
-	for _, b := range latest(s.Balances, func(b fundamentals.Balance) endKey { return endKey{b.CNPJ, b.End} }) {
+	for _, b := range latest(s.Balances, func(b fundamentals.Balance) endKey { return endKey{b.CNPJ, b.Basis, b.End} }) {
 		v := b.Value
-		if cnpjPattern.MatchString(v.CNPJ) {
-			balances = append(balances, balanceRow{v.CNPJ, isoDate(v.End), isoDate(b.FiledFor), b.Version, int64(v.Cash), int64(v.Investments),
+		if cnpjPattern.MatchString(v.CNPJ) && validBasis(v.Basis) {
+			balances = append(balances, balanceRow{v.CNPJ, string(v.Basis), isoDate(v.End), isoDate(b.FiledFor), b.Version, int64(v.Cash), int64(v.Investments),
 				int64(v.ShortDebt), int64(v.LongDebt), int64(v.Equity), int64(v.Minority)})
 		}
 	}
 	var capital []capitalRow
-	for _, c := range latest(s.Capital, func(c fundamentals.Capital) endKey { return endKey{c.CNPJ, c.End} }) {
+	for _, c := range latest(s.Capital, func(c fundamentals.Capital) endKey { return endKey{c.CNPJ, "", c.End} }) {
 		v := c.Value
 		if cnpjPattern.MatchString(v.CNPJ) && min(v.Ordinary, v.Preferred, v.TreasuryOrdinary, v.TreasuryPreferred) >= 0 {
 			capital = append(capital, capitalRow{v.CNPJ, isoDate(v.End), isoDate(c.FiledFor), c.Version, v.Ordinary, v.Preferred,
@@ -210,20 +216,25 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 		count int
 		query string
 	}{
-		{flows, len(flows), `INSERT INTO company_flows AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text, start_date date,
+		{flows, len(flows), `INSERT INTO company_flows AS t (cnpj, basis, start_date, end_date, filed_for, version, revenue, ebit, net_income,
+			controller_income, d_and_a, interest_on_equity, dividends, eps, value_added)
+			SELECT * FROM json_to_recordset(?::json) AS r(cnpj text, basis text, start_date date,
 			end_date date, filed_for date, version int, revenue bigint, ebit bigint, net_income bigint, controller_income bigint,
 			d_and_a bigint, interest_on_equity bigint, dividends bigint, eps float8, value_added boolean)
-			ON CONFLICT (cnpj, start_date, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version,
+			ON CONFLICT (cnpj, basis, start_date, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version,
 			revenue = excluded.revenue, ebit = excluded.ebit, net_income = excluded.net_income, controller_income = excluded.controller_income,
 			d_and_a = excluded.d_and_a, interest_on_equity = excluded.interest_on_equity, dividends = excluded.dividends, eps = excluded.eps,
 			value_added = excluded.value_added` + newer},
-		{balances, len(balances), `INSERT INTO company_balances AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text,
-			end_date date, filed_for date, version int, cash bigint, investments bigint, short_debt bigint, long_debt bigint,
+		{balances, len(balances), `INSERT INTO company_balances AS t (cnpj, basis, end_date, filed_for, version, cash, investments, short_debt,
+			long_debt, equity, minority)
+			SELECT * FROM json_to_recordset(?::json) AS r(cnpj text, basis text, end_date date, filed_for date, version int, cash bigint, investments bigint, short_debt bigint, long_debt bigint,
 			equity bigint, minority bigint)
-			ON CONFLICT (cnpj, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version, cash = excluded.cash,
+			ON CONFLICT (cnpj, basis, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version, cash = excluded.cash,
 			investments = excluded.investments, short_debt = excluded.short_debt, long_debt = excluded.long_debt,
 			equity = excluded.equity, minority = excluded.minority` + newer},
-		{capital, len(capital), `INSERT INTO company_capital AS t SELECT * FROM json_to_recordset(?::json) AS r(cnpj text,
+		{capital, len(capital), `INSERT INTO company_capital AS t (cnpj, end_date, filed_for, version, ordinary, preferred, treasury_ordinary,
+			treasury_preferred)
+			SELECT * FROM json_to_recordset(?::json) AS r(cnpj text,
 			end_date date, filed_for date, version int, ordinary bigint, preferred bigint, treasury_ordinary bigint, treasury_preferred bigint)
 			ON CONFLICT (cnpj, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version,
 			ordinary = excluded.ordinary, preferred = excluded.preferred, treasury_ordinary = excluded.treasury_ordinary,
@@ -240,6 +251,10 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 		total += step.count
 	}
 	return total, nil
+}
+
+func validBasis(b fundamentals.Basis) bool {
+	return b == fundamentals.Consolidated || b == fundamentals.Individual
 }
 
 func clip(s string, n int) string {
@@ -261,6 +276,7 @@ type companyRow struct {
 
 type flowRecord struct {
 	CNPJ             string
+	Basis            string
 	StartDate        time.Time
 	EndDate          time.Time
 	Revenue          int64
@@ -276,6 +292,7 @@ type flowRecord struct {
 
 type balanceRecord struct {
 	CNPJ        string
+	Basis       string
 	EndDate     time.Time
 	Cash        int64
 	Investments int64
@@ -332,12 +349,12 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 		into  any
 	}{
 		{`SELECT ticker, cnpj, class FROM company_tickers ` + where + ` ORDER BY ticker`, &tickers},
-		{`SELECT cnpj, start_date, end_date, revenue, ebit, net_income, controller_income, d_and_a, interest_on_equity, dividends, eps, value_added
+		{`SELECT cnpj, basis, start_date, end_date, revenue, ebit, net_income, controller_income, d_and_a, interest_on_equity, dividends, eps, value_added
 			FROM company_flows ` + where + ` ORDER BY cnpj, end_date, start_date`, &flows},
-		{`SELECT DISTINCT ON (cnpj) cnpj, end_date, cash, investments, short_debt, long_debt, equity, minority
-			FROM company_balances ` + where + ` ORDER BY cnpj, end_date DESC`, &balances},
-		{`SELECT DISTINCT ON (cnpj) cnpj, end_date, ordinary, preferred, treasury_ordinary, treasury_preferred
-			FROM company_capital ` + where + ` ORDER BY cnpj, end_date DESC`, &capital},
+		{`SELECT cnpj, basis, end_date, cash, investments, short_debt, long_debt, equity, minority
+			FROM company_balances ` + where + ` ORDER BY cnpj, end_date`, &balances},
+		{`SELECT cnpj, end_date, ordinary, preferred, treasury_ordinary, treasury_preferred
+			FROM company_capital ` + where + ` ORDER BY cnpj, end_date`, &capital},
 	}
 	for _, q := range queries {
 		if err := tx.Raw(q.query, args...).Scan(q.into).Error; err != nil {
@@ -357,23 +374,59 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 	}
 	for _, f := range flows {
 		if c := byCNPJ[f.CNPJ]; c != nil {
-			c.Flows = append(c.Flows, fundamentals.Flow{CNPJ: f.CNPJ, Start: f.StartDate, End: f.EndDate, Revenue: fundamentals.Money(f.Revenue),
+			c.Flows = append(c.Flows, fundamentals.Flow{CNPJ: f.CNPJ, Basis: fundamentals.Basis(f.Basis), Start: f.StartDate, End: f.EndDate, Revenue: fundamentals.Money(f.Revenue),
 				EBIT: fundamentals.Money(f.EBIT), NetIncome: fundamentals.Money(f.NetIncome), ControllerIncome: fundamentals.Money(f.ControllerIncome),
 				DandA: fundamentals.Money(f.DAndA), InterestOnEquity: fundamentals.Money(f.InterestOnEquity), Dividends: fundamentals.Money(f.Dividends), EPS: f.EPS,
 				ValueAdded: f.ValueAdded})
 		}
 	}
+	all := map[string][]fundamentals.Balance{}
 	for _, b := range balances {
-		if c := byCNPJ[b.CNPJ]; c != nil {
-			c.Balance = &fundamentals.Balance{CNPJ: b.CNPJ, End: b.EndDate, Cash: fundamentals.Money(b.Cash), Investments: fundamentals.Money(b.Investments),
-				ShortDebt: fundamentals.Money(b.ShortDebt), LongDebt: fundamentals.Money(b.LongDebt), Equity: fundamentals.Money(b.Equity),
-				Minority: fundamentals.Money(b.Minority)}
+		all[b.CNPJ] = append(all[b.CNPJ], fundamentals.Balance{CNPJ: b.CNPJ, Basis: fundamentals.Basis(b.Basis), End: b.EndDate,
+			Cash: fundamentals.Money(b.Cash), Investments: fundamentals.Money(b.Investments), ShortDebt: fundamentals.Money(b.ShortDebt),
+			LongDebt: fundamentals.Money(b.LongDebt), Equity: fundamentals.Money(b.Equity), Minority: fundamentals.Money(b.Minority)})
+	}
+	// One basis per company: consolidated when a year of it was filed.
+	for i := range out {
+		c := &out[i]
+		var kept []fundamentals.Balance
+		c.Flows, kept, c.Basis = fundamentals.OneBasis(c.Flows, all[c.Company.CNPJ])
+		if len(kept) > 0 {
+			c.Balance = &kept[len(kept)-1]
 		}
 	}
 	for _, k := range capital {
 		if c := byCNPJ[k.CNPJ]; c != nil {
-			c.Capital = &fundamentals.Capital{CNPJ: k.CNPJ, End: k.EndDate, Ordinary: k.Ordinary, Preferred: k.Preferred,
-				TreasuryOrdinary: k.TreasuryOrdinary, TreasuryPreferred: k.TreasuryPreferred}
+			c.Capitals = append(c.Capitals, fundamentals.Capital{CNPJ: k.CNPJ, End: k.EndDate, Ordinary: k.Ordinary, Preferred: k.Preferred,
+				TreasuryOrdinary: k.TreasuryOrdinary, TreasuryPreferred: k.TreasuryPreferred})
+		}
+	}
+	var gaps []struct {
+		CNPJ, Ticker  string
+		Date          time.Time
+		Before, After float64
+	}
+	// The sessions with a new distribution and a far open since the last
+	// count of the company: the ten days before give the close to compare.
+	err = tx.Raw(`SELECT cnpj, ticker, date, before, after FROM (
+			SELECT t.cnpj, b.ticker, b.date, b.open AS after, b.distribution, t.since,
+				lag(b.close) OVER w AS before, lag(b.distribution) OVER w AS prior
+			FROM daily_bars b
+			JOIN (SELECT ticker, cnpj, (SELECT max(end_date) FROM company_capital k WHERE k.cnpj = ct.cnpj) AS since
+				FROM company_tickers ct `+where+`) t ON t.ticker = b.ticker
+			WHERE b.date >= t.since - 10
+			WINDOW w AS (PARTITION BY b.ticker ORDER BY b.date)) x
+		WHERE date > since AND distribution <> prior AND abs(after / before - 1) > ?
+		ORDER BY ticker, date`, append(slices.Clone(args), chart.CorporateActionGap)...).Scan(&gaps).Error
+	if err != nil {
+		return nil, fmt.Errorf("read price gaps: %w", err)
+	}
+	for _, g := range gaps {
+		if c := byCNPJ[g.CNPJ]; c != nil {
+			if c.Gaps == nil {
+				c.Gaps = map[string][]fundamentals.PriceGap{}
+			}
+			c.Gaps[g.Ticker] = append(c.Gaps[g.Ticker], fundamentals.PriceGap{Date: g.Date, Before: g.Before, After: g.After})
 		}
 	}
 	return out, nil

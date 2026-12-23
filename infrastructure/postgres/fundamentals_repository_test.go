@@ -22,8 +22,8 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	}
 	year := func(y int, income fundamentals.Money, filing fundamentals.Filing) fundamentals.Filed[fundamentals.Flow] {
 		return fundamentals.Filed[fundamentals.Flow]{Filing: filing, Value: fundamentals.Flow{CNPJ: cnpj, Start: calendar.Date(y, 1, 1),
-			End: calendar.Date(y, 12, 31), Revenue: 10 * income, EBIT: 2 * income, NetIncome: income, ControllerIncome: income,
-			DandA: -income, InterestOnEquity: income / 2, Dividends: income / 4, EPS: 1.5, ValueAdded: y == 2025}}
+			End: calendar.Date(y, 12, 31), Basis: fundamentals.Consolidated, Revenue: 10 * income, EBIT: 2 * income, NetIncome: income, ControllerIncome: income,
+			DandA: -income, InterestOnEquity: income / 2, Dividends: income / 4, EPS: float64(income) / 200, ValueAdded: y == 2025}}
 	}
 	var repo postgres.FundamentalsRepository
 	write := asSystem(t, pgtest.IngestRole)
@@ -37,7 +37,7 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 		_, err := repo.SaveStatements(ctx, fundamentals.Statements{
 			Flows: []fundamentals.Filed[fundamentals.Flow]{year(2024, 80, filed(2025, 1)), year(2025, 100, filed(2025, 1)), year(2024, 70, filed(2024, 3))},
 			Balances: []fundamentals.Filed[fundamentals.Balance]{{Filing: filed(2025, 1), Value: fundamentals.Balance{CNPJ: cnpj,
-				End: calendar.Date(2025, 12, 31), Equity: 1000, Minority: 10, ShortDebt: 50, Cash: 20}}},
+				Basis: fundamentals.Consolidated, End: calendar.Date(2025, 12, 31), Equity: 1000, Minority: 10, ShortDebt: 50, Cash: 20}}},
 			Capital: []fundamentals.Filed[fundamentals.Capital]{{Filing: filed(2025, 1), Value: fundamentals.Capital{CNPJ: cnpj,
 				End: calendar.Date(2025, 12, 31), Ordinary: 100, Preferred: 100}}},
 		})
@@ -47,6 +47,15 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 		// A negative count cannot be stored: the row is left out, the rest saved.
 		if _, err := repo.SaveStatements(ctx, fundamentals.Statements{Capital: []fundamentals.Filed[fundamentals.Capital]{{Filing: filed(2024, 1),
 			Value: fundamentals.Capital{CNPJ: cnpj, End: calendar.Date(2024, 12, 31), Ordinary: -1}}}}); err != nil {
+			t.Fatal(err)
+		}
+		// The individual statements of the same company are kept, but not used
+		// next to the consolidated ones.
+		solo := year(2025, 999, filed(2025, 1))
+		solo.Value.Basis = fundamentals.Individual
+		if _, err := repo.SaveStatements(ctx, fundamentals.Statements{Flows: []fundamentals.Filed[fundamentals.Flow]{solo},
+			Balances: []fundamentals.Filed[fundamentals.Balance]{{Filing: filed(2025, 1), Value: fundamentals.Balance{CNPJ: cnpj,
+				Basis: fundamentals.Individual, End: calendar.Date(2025, 12, 31), Equity: 5}}}}); err != nil {
 			t.Fatal(err)
 		}
 		// An older archive read later does not undo the restatement.
@@ -68,6 +77,10 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 		return nil
 	})
 
+	// The last session of ABCD4 opens at half the close before, with a new
+	// distribution: a split of 2 for 1 after the count.
+	exec(t, admin, `UPDATE daily_bars SET distribution = 1, open = open / 2
+		WHERE ticker = 'ABCD4' AND date = (SELECT max(date) FROM daily_bars WHERE ticker = 'ABCD4')`)
 	app := postgres.NewTransactor(openAs(t, pgtest.AppRole))
 	screen := appfundamentals.NewScreen(app, repo, postgres.NewSettingsRepository(nil))
 	user := seedUser(t).identity()
@@ -75,9 +88,12 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Flows) != 2 || detail.Flows[0].NetIncome != 80 || detail.Flows[1].Dividends != 25 || detail.Flows[1].EPS != 1.5 || !detail.Flows[1].ValueAdded || detail.Flows[0].ValueAdded ||
-		detail.Balance.Minority != 10 || detail.Capital.Preferred != 100 || len(detail.Company.Listings) != 2 {
+	if detail.Basis != fundamentals.Consolidated || detail.Balance.Equity != 1000 || len(detail.Flows) != 2 || detail.Flows[0].NetIncome != 80 || detail.Flows[1].Dividends != 25 || detail.Flows[1].EPS != 0.5 || !detail.Flows[1].ValueAdded || detail.Flows[0].ValueAdded ||
+		detail.Balance.Minority != 10 || len(detail.Capitals) != 1 || detail.Capitals[0].Preferred != 100 || len(detail.Company.Listings) != 2 {
 		t.Fatalf("detail = %+v", detail)
+	}
+	if g := detail.Gaps["ABCD4"]; len(g) != 1 || g[0].Before/g[0].After < 1.9 || g[0].Before/g[0].After > 2.1 {
+		t.Errorf("gaps = %+v", detail.Gaps)
 	}
 	if q, ok := detail.Quotes["ABCD4"]; !ok || q.Close <= 0 {
 		t.Errorf("quotes = %+v", detail.Quotes)
