@@ -5,6 +5,7 @@ import common from './messages/common.ts';
 import components from './messages/components.ts';
 import docs from './messages/docs.ts';
 import errors from './messages/errors.ts';
+import fundamentals from './messages/fundamentals.ts';
 import journal from './messages/journal.ts';
 import market from './messages/market.ts';
 import portfolio from './messages/portfolio.ts';
@@ -24,6 +25,7 @@ export const messages = {
 		...journal.en,
 		...portfolio.en,
 		...screener.en,
+		...fundamentals.en,
 		...errors.en
 	},
 	pt: {
@@ -37,6 +39,7 @@ export const messages = {
 		...journal.pt,
 		...portfolio.pt,
 		...screener.pt,
+		...fundamentals.pt,
 		...errors.pt
 	}
 };

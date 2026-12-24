@@ -6,6 +6,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, locales, t, type Locale } from '#lib/i18n/i18n.svelte.ts';
 	import AssetSearch from '#lib/market/AssetSearch.svelte';
+	import { theme, themes, type Theme } from '#lib/theme.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -63,6 +64,10 @@
 		<label class="reader" for="language">{t('common.language')}</label>
 		<select id="language" value={i18n.locale} onchange={(e) => i18n.set(e.currentTarget.value as Locale)}>
 			{#each locales as l (l.value)}<option value={l.value} lang={l.value}>{l.label}</option>{/each}
+		</select>
+		<label class="reader" for="theme">{t('common.theme')}</label>
+		<select id="theme" value={theme.choice} onchange={(e) => theme.set(e.currentTarget.value as Theme)}>
+			{#each themes as value (value)}<option {value}>{t(`common.theme.${value}`)}</option>{/each}
 		</select>
 		<button type="button" class="quiet" onclick={logOut} disabled={action.busy}>{t('common.log_out')}</button>
 	</nav>
@@ -128,7 +133,8 @@
 	.menu {
 		display: none;
 	}
-	#language {
+	#language,
+	#theme {
 		width: auto;
 	}
 	@media (max-width: 60rem) {

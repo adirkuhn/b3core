@@ -1,10 +1,5 @@
-import { api } from '#lib/api/client.ts';
-import { loaded } from '#lib/api/load.ts';
+import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, params }) => {
-	const fundamentals = await loaded(
-		api.GET('/api/v1/assets/{ticker}/fundamentals', { fetch, params: { path: { ticker: params.ticker } } })
-	);
-	return { ticker: params.ticker, fundamentals };
-};
+// The statements moved to the page of the asset; old links still land there.
+export const load: PageLoad = ({ params }) => redirect(308, `/assets/${encodeURIComponent(params.ticker)}`);

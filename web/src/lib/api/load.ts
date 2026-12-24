@@ -35,6 +35,17 @@ export async function loaded<T>(request: Parameters<typeof call<T>>[0]): Promise
 	}
 }
 
+/** Like loaded, but what does not exist, such as the statements of a fund, is undefined. */
+export async function loadedIfFound<T>(request: Parameters<typeof call<T>>[0]): Promise<T | undefined> {
+	try {
+		return await call(request);
+	} catch (e) {
+		if (e instanceof ApiError && e.status === 404) return undefined;
+		if (e instanceof ApiError && e.status === 401) redirect(303, '/login');
+		return showError(e);
+	}
+}
+
 function showError(e: unknown): never {
 	error(e instanceof ApiError ? e.status : 500, describeError(e));
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { theme } from '#lib/theme.svelte.ts';
 	import {
 		CandlestickSeries,
 		ColorType,
@@ -105,7 +106,7 @@
 		{ key: 'ladder', label: t('chart.ladder') }
 	]);
 
-	// The default is quiet: one average and the patterns; everything else is a click away.
+	// The default is quiet: one average, the volume and the patterns; everything else is a click away.
 	const usual: Record<Overlay | Pane | Mark, boolean> = {
 		ema9: false,
 		ema21: false,
@@ -113,7 +114,7 @@
 		sma50: false,
 		sma200: false,
 		bollinger: false,
-		volume: false,
+		volume: true,
 		rsi: false,
 		macd: false,
 		stochastic: false,
@@ -121,7 +122,7 @@
 		obv: false,
 		patterns: true,
 		swings: false,
-		ladder: true
+		ladder: false
 	};
 	let shown = $state({ ...usual });
 	let menuOpen = $state(false);
@@ -171,7 +172,7 @@
 	);
 
 	let box = $state<HTMLDivElement>();
-	let dark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
+	const dark = $derived(theme.dark);
 	// Small screens have no room for names beside the chart, only for prices on the axis.
 	let narrow = $state(matchMedia('(max-width: 62rem)').matches);
 	let hovered = $state<string>();
@@ -184,18 +185,10 @@
 	);
 
 	$effect(() => {
-		const scheme = matchMedia('(prefers-color-scheme: dark)');
 		const size = matchMedia('(max-width: 62rem)');
-		const update = () => {
-			dark = scheme.matches;
-			narrow = size.matches;
-		};
-		scheme.addEventListener('change', update);
+		const update = () => (narrow = size.matches);
 		size.addEventListener('change', update);
-		return () => {
-			scheme.removeEventListener('change', update);
-			size.removeEventListener('change', update);
-		};
+		return () => size.removeEventListener('change', update);
 	});
 
 	// The canvas cannot use CSS variables, so this resolves them.
@@ -254,7 +247,11 @@
 				timeVisible: isIntraday(interval),
 				secondsVisible: false
 			},
-			localization: { locale, priceFormatter: formatPrice },
+			// One formatter serves every scale: volumes and OBV by the million are told short.
+			localization: {
+				locale,
+				priceFormatter: (p: number) => (Math.abs(p) >= 1e6 ? formatCompact(p) : formatPrice(p))
+			},
 			crosshair: { mode: 0 },
 			handleScroll: { mouseWheel: false },
 			handleScale: { mouseWheel: false }
@@ -280,7 +277,16 @@
 				return { ...candle, color: fill, borderColor: edge, wickColor: edge };
 			})
 		);
-		const addLine = (points: Point[], c: string, pane = 0, style = LineStyle.Solid, title = '') => {
+		// Volumes are in reais by the billion: the axis tells them short.
+		const compact = { type: 'custom' as const, formatter: formatCompact, minMove: 1 };
+		const addLine = (
+			points: Point[],
+			c: string,
+			pane = 0,
+			style = LineStyle.Solid,
+			title = '',
+			format?: typeof compact
+		) => {
 			const s = chart.addSeries(
 				LineSeries,
 				{
@@ -290,7 +296,8 @@
 					priceLineVisible: false,
 					lastValueVisible: pane > 0,
 					crosshairMarkerVisible: false,
-					title
+					title,
+					...(format ? { priceFormat: format } : {})
 				},
 				pane
 			);
@@ -313,7 +320,6 @@
 			}
 		}
 
-		const compact = { type: 'custom' as const, formatter: formatCompact, minMove: 1 };
 		// Indicators with their own scale get their own pane, never a second axis.
 		openPanes.forEach((p, k) => {
 			const pane = k + 1;
@@ -330,7 +336,14 @@
 						color: color(b.close >= b.open ? '--rise' : '--fall')
 					}))
 				);
-				addLine(volumeAverage(official), color('--average-2'), pane, LineStyle.Solid, t('ind.volume'));
+				addLine(
+					volumeAverage(official),
+					color('--average-2'),
+					pane,
+					LineStyle.Solid,
+					t('ind.volume'),
+					compact
+				);
 			} else if (p.key === 'rsi') {
 				const s = addLine(relativeStrength(data), color('--accent'), pane, LineStyle.Solid, 'RSI');
 				priceLine(s, 70, '70', color('--muted'));

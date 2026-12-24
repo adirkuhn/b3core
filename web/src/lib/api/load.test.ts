@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { answerWith, problem } from '#lib/testing.ts';
 import { api } from './client';
-import { findUser, loaded, requireAdmin, requireUser } from './load';
+import { findUser, loaded, loadedIfFound, requireAdmin, requireUser } from './load';
 
 const user = {
 	id: 'u',
@@ -40,4 +40,11 @@ it('sends the user to the login when the session has ended', async () => {
 it('shows other errors on the error page', async () => {
 	answerWith(404, problem(404, 'NOT_FOUND'));
 	await expect(loaded(api.GET('/api/v1/admin/outbox'))).rejects.toMatchObject({ status: 404 });
+});
+
+it('leaves out what does not exist when it is optional', async () => {
+	answerWith(404, problem(404, 'NOT_FOUND'));
+	expect(await loadedIfFound(api.GET('/api/v1/admin/outbox'))).toBeUndefined();
+	answerWith(500, problem(500, 'INTERNAL'));
+	await expect(loadedIfFound(api.GET('/api/v1/admin/outbox'))).rejects.toMatchObject({ status: 500 });
 });

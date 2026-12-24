@@ -272,7 +272,7 @@
 				{#each data.page.items as row (row.ticker)}
 					<tr>
 						<th scope="row" class="share-col">
-							<a href="/screener/{row.ticker}">{row.ticker}</a>
+							<a href="/assets/{row.ticker}">{row.ticker}</a>
 							<small title={row.company.sector}>{row.company.name}</small>
 							<small class="card-only">{row.company.sector}</small>
 						</th>

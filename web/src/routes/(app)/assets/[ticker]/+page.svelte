@@ -13,6 +13,8 @@
 	import { freshQuote } from '#lib/market/today.ts';
 	import { headline, strikeInterest, summary } from '#lib/market/workspace.ts';
 	import Backtest from '#lib/backtest/Backtest.svelte';
+	import Fundamentals from '#lib/fundamentals/Fundamentals.svelte';
+	import Overview from '#lib/market/Overview.svelte';
 	import Builder from './Builder.svelte';
 	import Details from './Details.svelte';
 	import Gamma from './Gamma.svelte';
@@ -93,7 +95,11 @@
 		<div class="who">
 			<h1 id="ticker">
 				{asset.ticker}
-				<small>{asset.name} {asset.class}</small>
+				<small>
+					{data.fundamentals?.company.name ?? asset.name}
+					{asset.class}{#if data.fundamentals?.company.sector}
+						<span class="sector">{data.fundamentals.company.sector}</span>{/if}
+				</small>
 			</h1>
 			<p class="price">
 				<strong>{formatPrice(main.price)}</strong>
@@ -121,11 +127,18 @@
 					})}
 				</p>
 			{/if}
+			<Overview
+				bars={data.bars}
+				price={main.price}
+				quote={fresh}
+				evaluation={data.fundamentals?.evaluation}
+			/>
 			{#if outdated}
-				<div class="outdated" role="alert">
-					<strong>{t('page.outdated_title', { day: formatDay(main.closeDay) })}</strong>
+				<!-- One line; the reason is a click away. -->
+				<details class="outdated" role="alert">
+					<summary>{t('page.outdated_title', { day: formatDay(main.closeDay) })}</summary>
 					<p>{t('page.outdated_body')}</p>
-				</div>
+				</details>
 			{:else}
 				<p class="sentence">{summary(data.analysis)}</p>
 			{/if}
@@ -165,6 +178,8 @@
 		quote={fresh}
 		gamma={outdated ? undefined : data.gamma.levels}
 	/>
+
+	{#if data.fundamentals}<Fundamentals fundamentals={data.fundamentals} />{/if}
 
 	{#if !outdated}
 		<Horizons analysis={data.analysis} />
@@ -246,14 +261,27 @@
 
 <style>
 	.outdated {
-		margin: 0.75rem 0 0;
-		padding: 0.85rem 1rem;
+		margin: 0.5rem 0 0;
+		padding: 0.4rem 0.75rem;
 		border-left: 4px solid var(--fall);
 		border-radius: var(--radius);
-		background: var(--paper);
+		background: var(--surface);
+		font-size: 0.9rem;
+	}
+	.outdated summary {
+		cursor: pointer;
+		font-weight: 600;
 	}
 	.outdated p {
 		margin: 0.25rem 0 0;
+		max-width: 60rem;
+	}
+	.sector {
+		margin-left: 0.5rem;
+		padding: 0.05rem 0.5rem;
+		border-radius: 9px;
+		background: var(--band);
+		font-size: 0.8rem;
 	}
 	.page {
 		display: grid;
