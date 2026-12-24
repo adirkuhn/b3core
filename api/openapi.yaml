@@ -556,10 +556,11 @@ paths:
         - name: sort
           in: query
           description: >-
-            The order: the MGD rank (the default), the score, the traded value, or one criterion, the better values first
-            (lower price to earnings and net debt to EBITDA) and the unknown last. Ties follow the MGD rank
-          schema: { type: string, enum: [rank, score, liquidity, dividend_yield, price_earnings, return_on_equity, net_margin,
-            net_debt_to_ebitda, profit_growth] }
+            The order: the MGD rank (the default), the score, the traded value, the change of the last session, the market
+            value, the P/VP (lowest first), or one criterion, the better values first (lower price to earnings and net debt to
+            EBITDA) and the unknown last. Ties follow the MGD rank
+          schema: { type: string, enum: [rank, score, liquidity, change, market_cap, price_to_book, dividend_yield, price_earnings,
+            return_on_equity, net_margin, net_debt_to_ebitda, profit_growth] }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -2801,6 +2802,12 @@ components:
         close_day: { type: string, format: date }
         liquidity: { type: number, minimum: 0, description: Average traded value per session, in reais }
         evaluation: { $ref: "#/components/schemas/Evaluation" }
+        closes:
+          type: array
+          maxItems: 63
+          items: { type: number, minimum: 0 }
+          description: The last closes, about three months, oldest first
+        change: { type: number, description: "Change of the last close since the previous one, such as 0.01 for 1%" }
     ScreenerPage:
       type: object
       additionalProperties: false
@@ -2823,6 +2830,8 @@ components:
             close: 41.57
             close_day: "2026-12-21"
             liquidity: 1500000000
+            closes: [40.98, 41.57]
+            change: 0.014
             evaluation:
               score: 6
               applicable: 6

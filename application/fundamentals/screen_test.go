@@ -3,6 +3,7 @@ package fundamentals_test
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -23,6 +24,16 @@ type reader struct {
 	companies []appfundamentals.CompanyData
 	quotes    map[string]appfundamentals.Quote
 	sessions  int
+	closes    map[string][]float64
+	asked     []string
+}
+
+func (r *reader) Closes(_ context.Context, tickers []string, sessions int) (map[string][]float64, error) {
+	r.asked = append(r.asked, tickers...)
+	if sessions != 63 {
+		return nil, errors.New("not three months")
+	}
+	return r.closes, nil
 }
 
 func (r *reader) Companies(ctx context.Context) ([]appfundamentals.CompanyData, error) {
@@ -281,5 +292,60 @@ func TestScreenFiltersSortsAndIgnores(t *testing.T) {
 	}
 	if appfundamentals.Sort("tenant_id").Valid() {
 		t.Error("an unknown sort is valid")
+	}
+}
+
+// Each share comes with its last three months of closes, for a small
+// chart, and the change of its last session; the order can follow the
+// change, the market value and the P/VP too.
+func TestScreenShowsTheTrendAndSortsByMarketMeasures(t *testing.T) {
+	end := calendar.Date(2025, 12, 31)
+	company := func(name, ticker string, equity fundamentals.Money) appfundamentals.CompanyData {
+		return appfundamentals.CompanyData{Company: company(name, "x", ticker), Flows: perShare(years(50, 60, 70, 80, 90, 100), 100),
+			Balance: &fundamentals.Balance{End: end, Equity: equity}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 100}}}
+	}
+	day := calendar.Date(2026, 12, 22)
+	r := &reader{companies: []appfundamentals.CompanyData{company("a", "AAAA3", 100), company("b", "BBBB3", 1000)},
+		quotes: map[string]appfundamentals.Quote{"AAAA3": {Close: 10, Day: day, Liquidity: 3e6}, "BBBB3": {Close: 20, Day: day, Liquidity: 3e6}},
+		closes: map[string][]float64{"AAAA3": {8, 9, 9, 10}, "BBBB3": {22, 20}}}
+	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
+	user := identity.Identity{TenantID: uuid.New()}
+	order := func(sort appfundamentals.Sort) []string {
+		t.Helper()
+		got, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user, Sort: sort})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, row := range got.Rows {
+			out = append(out, row.Ticker)
+		}
+		return out
+	}
+	got, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user, Sort: appfundamentals.ByChange})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := got.Rows[0]
+	if a.Ticker != "AAAA3" || !slices.Equal(a.Closes, []float64{8, 9, 9, 10}) || a.Change == nil || math.Abs(*a.Change-1.0/9) > 1e-9 {
+		t.Errorf("first = %s %v %v", a.Ticker, a.Closes, a.Change)
+	}
+	if b := got.Rows[1]; b.Change == nil || math.Abs(*b.Change+1.0/11) > 1e-9 {
+		t.Errorf("second change = %v", b.Change)
+	}
+	// AAAA3 is worth 1,000 for an equity of 100: P/VP 10; BBBB3 2,000 for 1,000: P/VP 2.
+	if got := order(appfundamentals.ByPriceToBook); !slices.Equal(got, []string{"BBBB3", "AAAA3"}) {
+		t.Errorf("by P/VP = %v", got)
+	}
+	if got := order(appfundamentals.ByMarketCap); !slices.Equal(got, []string{"BBBB3", "AAAA3"}) {
+		t.Errorf("by market value = %v", got)
+	}
+	if !slices.Contains(r.asked, "AAAA3") || !slices.Contains(r.asked, "BBBB3") {
+		t.Errorf("closes asked for %v", r.asked)
+	}
+	for _, s := range []appfundamentals.Sort{appfundamentals.ByChange, appfundamentals.ByPriceToBook, appfundamentals.ByMarketCap} {
+		if !s.Valid() {
+			t.Errorf("%s is not valid", s)
+		}
 	}
 }

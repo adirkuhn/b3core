@@ -48,6 +48,9 @@ export const sorts: readonly Sort[] = [
 	'net_margin',
 	'net_debt_to_ebitda',
 	'profit_growth',
+	'price_to_book',
+	'market_cap',
+	'change',
 	'liquidity'
 ];
 

@@ -54,7 +54,7 @@ func (f fakeScreener) Execute(_ context.Context, in appfundamentals.ScreenInput)
 	row := appfundamentals.Row{Ticker: "BANK4", Class: fundamentals.Preferred, Rank: 3, Position: 1,
 		Company:    fundamentals.Company{CNPJ: "11.111.111/0001-11", Name: "Bank", Sector: "Bancos"},
 		Quote:      appfundamentals.Quote{Close: 30, Day: calendar.Date(2026, 12, 22), Liquidity: 9e6},
-		Evaluation: sampleEvaluation()}
+		Evaluation: sampleEvaluation(), Closes: []float64{29, 30}, Change: new(1.0 / 29)}
 	second := row
 	second.Ticker, second.Class, second.Position = "BANK3", fundamentals.Ordinary, 2
 	return appfundamentals.Screened{Rows: []appfundamentals.Row{row, second}, Sectors: []string{"Bancos"},
@@ -98,6 +98,7 @@ func TestScreenerResponsesMatchTheContract(t *testing.T) {
 		"bad criterion": {"/api/v1/screener?require=tenant_id", nil, 400, "INVALID_PARAMETER"},
 		"both modes":    {"/api/v1/screener?require=net_margin&ignore=net_margin", nil, 400, "INVALID_PARAMETER"},
 		"bad sort":      {"/api/v1/screener?sort=name", nil, 400, "INVALID_PARAMETER"},
+		"market sort":   {"/api/v1/screener?sort=price_to_book", nil, 200, ""},
 		"bad score":     {"/api/v1/screener?min_score=best", nil, 400, "INVALID_PARAMETER"},
 		"fundamentals":  {"/api/v1/assets/BANK4/fundamentals", nil, 200, ""},
 		"unknown":       {"/api/v1/assets/BANK4/fundamentals", fundamentals.ErrUnknownCompany, 404, "NOT_FOUND"},
@@ -189,5 +190,17 @@ func TestFundamentalsLeaveOutWhatWasNotFiled(t *testing.T) {
 	}
 	if !got.Company.Financial {
 		t.Error("a bank is not marked financial")
+	}
+}
+
+func TestScreenerRowsCarryTheirTrend(t *testing.T) {
+	f := newFakes()
+	r, w := withSession(jsonRequest("GET", "/api/v1/screener?sort=change", "")), httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `"closes":[29,30]`) || !strings.Contains(w.Body.String(), `"change":0.0344`) {
+		t.Errorf("body = %s", w.Body)
+	}
+	if f.screened.Sort != appfundamentals.ByChange {
+		t.Errorf("sort = %s", f.screened.Sort)
 	}
 }

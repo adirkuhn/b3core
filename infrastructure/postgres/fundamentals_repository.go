@@ -440,6 +440,36 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 }
 
 // Quotes implements appfundamentals.Reader.
+// Closes returns the last closes of each ticker, oldest first.
+func (FundamentalsRepository) Closes(ctx context.Context, tickers []string, sessions int) (map[string][]float64, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]float64{}
+	if len(tickers) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		Ticker string
+		Close  float64
+	}
+	// The sessions fall within twice their length in calendar days; the
+	// bound keeps the window off the whole history.
+	err = tx.Raw(`SELECT ticker, close FROM (
+			SELECT ticker, date, close, row_number() OVER (PARTITION BY ticker ORDER BY date DESC) AS n
+			FROM daily_bars
+			WHERE ticker IN ? AND date >= (SELECT max(date) FROM daily_bars) - make_interval(days => ? * 2)
+		) recent WHERE n <= ? ORDER BY ticker, date`, tickers, sessions, sessions).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read closes: %w", err)
+	}
+	for _, r := range rows {
+		out[r.Ticker] = append(out[r.Ticker], r.Close)
+	}
+	return out, nil
+}
+
 func (FundamentalsRepository) Quotes(ctx context.Context, sessions int) (map[string]appfundamentals.Quote, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {

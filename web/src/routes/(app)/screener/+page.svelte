@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import Pager from '#lib/components/Pager.svelte';
 	import {
+		formatChange,
 		formatCompactMoney,
 		formatDay,
 		formatDecimal,
@@ -27,15 +28,56 @@
 		toQuery,
 		without,
 		type Choice,
+		type Criterion,
 		type Filters,
 		type Limit,
 		type Mode,
 		type Preset,
 		type Sort
 	} from '#lib/screener/screener.ts';
+	import type { Schemas } from '#lib/api/client.ts';
+	import { sparkline } from '#lib/market/workspace.ts';
+	import { chooseColumns, columns, columnsKey, sortOf, toggled, type Column } from '#lib/screener/columns.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// Which columns show is a choice of this browser, like the language.
+	function storedColumns(): string | null {
+		try {
+			return globalThis.localStorage?.getItem(columnsKey) ?? null;
+		} catch {
+			return null;
+		}
+	}
+	let shownColumns = $state<Column[]>(chooseColumns(storedColumns()));
+	function toggleColumn(c: Column) {
+		shownColumns = toggled(shownColumns, c);
+		try {
+			globalThis.localStorage?.setItem(columnsKey, JSON.stringify(shownColumns));
+		} catch {
+			// Without storage the choice lasts the visit.
+		}
+	}
+	const isCriterion = (c: Column): c is Criterion => (criteria as readonly string[]).includes(c);
+	const columnName = (c: Column) =>
+		isCriterion(c) ? t(`screener.criterion_${c}`) : t(`screener.column_${c}`);
+	const direction = (change: number | undefined) =>
+		change === undefined || change === 0 ? '' : change > 0 ? 'rise' : 'fall';
+	const trendOf = (closes: number[]) => direction((closes.at(-1) ?? 0) - (closes[0] ?? 0));
+	// Most shares close on the same day: it is told once, and a share of another day in its row.
+	const closeDay = $derived.by(() => {
+		const count = new Map<string, number>();
+		for (const r of data.page.items) count.set(r.close_day, (count.get(r.close_day) ?? 0) + 1);
+		return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+	});
+	const percentOr = (v: number | undefined) => (v === undefined ? '—' : formatPercent(v));
+	const warning = (e: Schemas['Evaluation']) =>
+		e.flags.includes('dividend_may_not_repeat')
+			? t('fund.flag.dividend_may_not_repeat')
+			: e.flags.includes('short_history')
+				? t('fund.flag.short_history')
+				: undefined;
 	// The settings, without the limits of this screen: what the form calls default.
 	const th = $derived(data.page.defaults);
 	const decimal = $derived(i18n.locale === 'pt-BR' ? ',' : '.');
@@ -108,6 +150,63 @@
 </script>
 
 <svelte:head><title>{t('screener.title')} | b3core</title></svelte:head>
+
+{#snippet head(c: Column, by: Sort | undefined)}
+	<th
+		scope="col"
+		class={[c !== 'score' && c !== 'trend' && 'number', isCriterion(c) && ignored.has(c) && 'ignored']}
+		aria-sort={by ? ariaSort(by) : undefined}
+	>
+		{#if by}
+			<a href={link(sortedBy(page.url.searchParams, by))} data-sveltekit-reset="false">{columnName(c)}</a>
+		{:else}
+			{columnName(c)}
+		{/if}
+		{#if isCriterion(c) && ignored.has(c)}<small>{t('screener.ignored')}</small>{/if}
+	</th>
+{/snippet}
+
+{#snippet cell(c: Column, row: Schemas['ScreenerRow'], e: Schemas['Evaluation'])}
+	{#if c === 'change'}
+		<td class={['number', direction(row.change)]} data-label={columnName(c)}>
+			{row.change === undefined ? '—' : formatChange(row.change)}
+		</td>
+	{:else if c === 'trend'}
+		<td class="trend" data-label={columnName(c)}>
+			{#if (row.closes?.length ?? 0) > 1}
+				<svg viewBox="0 0 64 20" width="64" height="20" aria-hidden="true">
+					<polyline points={sparkline(row.closes ?? [], 64, 20)} class={trendOf(row.closes ?? [])} />
+				</svg>
+			{/if}
+		</td>
+	{:else if c === 'score'}
+		<td data-label={columnName(c)}><ScoreBadge evaluation={e} /></td>
+	{:else if isCriterion(c)}
+		<td
+			class={['number', 'criterion', isCriterion(c) && ignored.has(c) && 'ignored']}
+			data-label={columnName(c)}
+		>
+			<CriterionValue criterion={c} result={e.criteria[c]} />
+			{#if c === 'dividend_yield' && warning(e)}
+				<span class="flag" title={warning(e)} aria-label={warning(e)}>!</span>
+			{/if}
+		</td>
+	{:else if c === 'trailing_yield' || c === 'payout'}
+		<td class="number" data-label={columnName(c)}>{percentOr(e[c])}</td>
+	{:else if c === 'price_to_book'}
+		<td class="number" data-label={columnName(c)}>
+			{e.price_to_book === undefined ? '—' : t('screener.times', { n: formatDecimal(e.price_to_book) })}
+		</td>
+	{:else if c === 'liquidity'}
+		<td class="number" data-label={columnName(c)}>{formatCompactMoney(row.liquidity)}</td>
+	{:else if c === 'market_cap'}
+		<td class="number" data-label={columnName(c)}>
+			{e.market_cap === undefined ? '—' : formatCompactMoney(e.market_cap)}
+		</td>
+	{:else}
+		<td class="number" data-label={columnName(c)}>{t('screener.rank_sum', { rank: row.rank })}</td>
+	{/if}
+{/snippet}
 
 <header class="head">
 	<h1>{t('screener.title')}</h1>
@@ -233,39 +332,34 @@
 {/if}
 
 {#if data.page.items.length}
-	<p class="hint count">
-		{t('screener.count', { n: data.page.total })}
-		{#if data.page.unknown_left_out}{t('screener.unknown_left_out', { n: data.page.unknown_left_out })}{/if}
-	</p>
+	<div class="tools">
+		<p class="hint count">
+			{t('screener.count', { n: data.page.total })}
+			{#if closeDay}· {t('screener.closes_delayed', { day: formatDay(closeDay) })}{/if}
+			{#if data.page.unknown_left_out}{t('screener.unknown_left_out', { n: data.page.unknown_left_out })}{/if}
+		</p>
+		<details class="columns-menu">
+			<summary>{t('screener.columns')}</summary>
+			<fieldset>
+				<legend class="reader">{t('screener.columns')}</legend>
+				{#each columns as c (c)}
+					<label>
+						<input type="checkbox" checked={shownColumns.includes(c)} onchange={() => toggleColumn(c)} />
+						{columnName(c)}
+					</label>
+				{/each}
+			</fieldset>
+		</details>
+	</div>
 	<div class="scroll">
 		<table class="results">
 			<thead>
 				<tr>
 					<th scope="col" class="share-col">{t('screener.share')}</th>
 					<th scope="col" class="number">{t('screener.close')}</th>
-					<th scope="col" class="number" aria-sort={ariaSort('liquidity')}>
-						<a href={link(sortedBy(page.url.searchParams, 'liquidity'))} data-sveltekit-reset="false">
-							{t('screener.traded_column')}
-						</a>
-					</th>
-					<th scope="col" aria-sort={ariaSort('score')}>
-						<a href={link(sortedBy(page.url.searchParams, 'score'))} data-sveltekit-reset="false">
-							{t('screener.score')}
-						</a>
-					</th>
-					{#each criteria as c (c)}
-						<th scope="col" class={['number', ignored.has(c) && 'ignored']} aria-sort={ariaSort(c)}>
-							<a href={link(sortedBy(page.url.searchParams, c))} data-sveltekit-reset="false">
-								{t(`screener.criterion_${c}`)}
-							</a>
-							{#if ignored.has(c)}<small>{t('screener.ignored')}</small>{/if}
-						</th>
+					{#each shownColumns as c (c)}
+						{@render head(c, sortOf(c))}
 					{/each}
-					<th scope="col" class="number" aria-sort={ariaSort('rank')}>
-						<a href={link(sortedBy(page.url.searchParams, 'rank'))} data-sveltekit-reset="false">
-							{t('screener.rank')}
-						</a>
-					</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -273,33 +367,18 @@
 					<tr>
 						<th scope="row" class="share-col">
 							<a href="/assets/{row.ticker}">{row.ticker}</a>
-							<small title={row.company.sector}>{row.company.name}</small>
+							<small class="name" title={row.company.sector}>{row.company.name}</small>
 							<small class="card-only">{row.company.sector}</small>
 						</th>
 						<td class="number" data-label={t('screener.close')}>
 							{formatPrice(row.close)}
-							<small>{t('screener.delayed_short', { day: formatDay(row.close_day) })}</small>
+							{#if row.close_day !== closeDay}
+								<small>{t('screener.delayed_short', { day: formatDay(row.close_day) })}</small>
+							{/if}
 						</td>
-						<td class="number" data-label={t('screener.traded_column')}>
-							{formatCompactMoney(row.liquidity)}
-						</td>
-						<td data-label={t('screener.score')}><ScoreBadge evaluation={row.evaluation} /></td>
-						{#each criteria as c (c)}
-							<td
-								class={[
-									'number',
-									'criterion',
-									row.evaluation.criteria[c].status,
-									ignored.has(c) && 'ignored'
-								]}
-								data-label={t(`screener.criterion_${c}`)}
-							>
-								<CriterionValue criterion={c} result={row.evaluation.criteria[c]} />
-							</td>
+						{#each shownColumns as c (c)}
+							{@render cell(c, row, row.evaluation)}
 						{/each}
-						<td class="number" data-label={t('screener.rank')}>
-							{t('screener.rank_sum', { rank: row.rank })}
-						</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -582,7 +661,7 @@
 	}
 	th,
 	td {
-		padding: 0.5rem 0.65rem;
+		padding: 0.3rem 0.6rem;
 		text-align: left;
 		font-weight: normal;
 		vertical-align: middle;
@@ -645,12 +724,84 @@
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 	}
-	/* A soft tint tells pass and fail at a glance; the mark and words tell it too. */
-	td.criterion.pass {
-		background: color-mix(in srgb, var(--rise) 9%, var(--surface));
+	.rise {
+		color: var(--rise-text);
 	}
-	td.criterion.fail {
-		background: color-mix(in srgb, var(--fall) 9%, var(--surface));
+	.fall {
+		color: var(--fall-text);
+	}
+	.trend polyline {
+		fill: none;
+		stroke: var(--muted);
+		stroke-width: 1.5;
+	}
+	.trend polyline.rise {
+		stroke: var(--rise);
+	}
+	.trend polyline.fall {
+		stroke: var(--fall);
+	}
+	.flag {
+		display: inline-grid;
+		place-items: center;
+		width: 1.1rem;
+		height: 1.1rem;
+		margin-left: 0.3rem;
+		border-radius: 50%;
+		background: var(--warn-tint);
+		color: var(--warn);
+		font-size: 0.75rem;
+		font-weight: 700;
+		cursor: help;
+	}
+	.tools {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+		margin: 1rem 0 0.5rem;
+	}
+	.tools .count {
+		margin: 0;
+	}
+	/* The name follows the ticker on its line, cut when long. */
+	th[scope='row'] .name {
+		display: inline-block;
+		max-width: 9rem;
+		margin-left: 0.4rem;
+		vertical-align: bottom;
+		white-space: nowrap;
+	}
+	.columns-menu {
+		position: relative;
+	}
+	.columns-menu summary {
+		cursor: pointer;
+		padding: 0.3rem 0.7rem;
+		border: 1px solid var(--line);
+		border-radius: var(--radius);
+		font-size: 0.9rem;
+	}
+	.columns-menu fieldset {
+		position: absolute;
+		right: 0;
+		z-index: 5;
+		display: grid;
+		gap: 0.25rem;
+		min-width: 14rem;
+		margin: 0.3rem 0 0;
+		padding: 0.75rem;
+		border: 1px solid var(--line);
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
+	}
+	.columns-menu label {
+		display: flex;
+		gap: 0.5rem;
+		align-items: center;
+		font-size: 0.9rem;
 	}
 	/* A phone shows each share as a card. */
 	@media (max-width: 40rem) {
@@ -687,11 +838,6 @@
 			text-align: left;
 			position: static;
 			white-space: normal;
-		}
-		td.criterion.pass,
-		td.criterion.fail {
-			padding: 0.15rem 0.35rem;
-			border-radius: 4px;
 		}
 		.results th[scope='row'] {
 			grid-column: 1 / -1;

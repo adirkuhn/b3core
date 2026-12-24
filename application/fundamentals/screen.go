@@ -40,6 +40,8 @@ type Reader interface {
 	Company(ctx context.Context, ticker string) (CompanyData, error)
 	// Quotes averages the traded value over the last sessions of each ticker.
 	Quotes(ctx context.Context, sessions int) (map[string]Quote, error)
+	// Closes returns the last closes of each ticker, oldest first.
+	Closes(ctx context.Context, tickers []string, sessions int) (map[string][]float64, error)
 }
 
 // Settings reads the platform settings.
@@ -83,12 +85,21 @@ const (
 	ByScore Sort = "score"
 	// ByLiquidity puts the most traded first.
 	ByLiquidity Sort = "liquidity"
+	// ByChange puts the best last session first, ByMarketCap the most
+	// valuable, ByPriceToBook the lowest P/VP.
+	ByChange      Sort = "change"
+	ByMarketCap   Sort = "market_cap"
+	ByPriceToBook Sort = "price_to_book"
 )
 
 // Valid tells a known order.
 func (s Sort) Valid() bool {
-	return s == ByRank || s == ByScore || s == ByLiquidity || slices.Contains(fundamentals.Criteria(), fundamentals.Criterion(s))
+	return slices.Contains([]Sort{ByRank, ByScore, ByLiquidity, ByChange, ByMarketCap, ByPriceToBook}, s) ||
+		slices.Contains(fundamentals.Criteria(), fundamentals.Criterion(s))
 }
+
+// trendSessions are the closes of a row: about three months.
+const trendSessions = 63
 
 // higherFirst tells the criteria whose higher values sort first.
 var higherFirst = map[fundamentals.Criterion]bool{fundamentals.DividendYield: true, fundamentals.ReturnOnEquity: true,
@@ -122,6 +133,10 @@ type Row struct {
 	// place of the row: the lowest sum first.
 	Rank     int
 	Position int
+	// Closes are the last closes, oldest first, and Change the change of
+	// the last session; nil without two closes.
+	Closes []float64
+	Change *float64
 }
 
 // Screened is the result of a screen.
@@ -219,6 +234,9 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 			out.Rows = append(out.Rows, Row{Ticker: l.Ticker, Class: l.Class, Company: company, Quote: fresh[l.Ticker], Evaluation: evaluation})
 		}
 	}
+	if err := uc.trends(ctx, input.User, out.Rows); err != nil {
+		return Screened{}, err
+	}
 	evaluations := make([]fundamentals.Evaluation, len(out.Rows))
 	for i, r := range out.Rows {
 		evaluations[i] = r.Evaluation
@@ -240,6 +258,33 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 	return out, nil
 }
 
+// trends gives each row its last closes and the change of its last session.
+func (uc *Screen) trends(ctx context.Context, user identity.Identity, rows []Row) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tickers := make([]string, len(rows))
+	for i, r := range rows {
+		tickers[i] = r.Ticker
+	}
+	var closes map[string][]float64
+	err := uc.tx.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
+		closes, err = uc.reader.Closes(ctx, tickers, trendSessions)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		c := closes[rows[i].Ticker]
+		rows[i].Closes = c
+		if n := len(c); n >= 2 && c[n-2] > 0 {
+			rows[i].Change = new(c[n-1]/c[n-2] - 1)
+		}
+	}
+	return nil
+}
+
 // compareBy orders two rows by the chosen sort, the unknown values last. The
 // rank, the default, is left to the caller.
 func compareBy(s Sort, a, b Row) int {
@@ -250,9 +295,20 @@ func compareBy(s Sort, a, b Row) int {
 		return cmp.Compare(b.Evaluation.Score, a.Evaluation.Score)
 	case ByLiquidity:
 		return cmp.Compare(b.Quote.Liquidity, a.Quote.Liquidity)
+	case ByChange:
+		return unknownLast(a.Change, b.Change, true)
+	case ByMarketCap:
+		return unknownLast(a.Evaluation.MarketCap, b.Evaluation.MarketCap, true)
+	case ByPriceToBook:
+		return unknownLast(a.Evaluation.PriceToBook, b.Evaluation.PriceToBook, false)
 	}
 	c := fundamentals.Criterion(s)
-	x, y := a.Evaluation.Metrics[c].Value, b.Evaluation.Metrics[c].Value
+	return unknownLast(a.Evaluation.Metrics[c].Value, b.Evaluation.Metrics[c].Value, higherFirst[c])
+}
+
+// unknownLast compares two values, the higher first when asked, the
+// unknown ones last.
+func unknownLast(x, y *float64, higher bool) int {
 	switch {
 	case x == nil && y == nil:
 		return 0
@@ -260,7 +316,7 @@ func compareBy(s Sort, a, b Row) int {
 		return 1
 	case y == nil:
 		return -1
-	case higherFirst[c]:
+	case higher:
 		return cmp.Compare(*y, *x)
 	}
 	return cmp.Compare(*x, *y)

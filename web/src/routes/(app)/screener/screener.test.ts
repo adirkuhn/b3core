@@ -81,8 +81,10 @@ it('shows the score, the criteria in words and the delayed close', () => {
 	// A bank has no margin: n/a, and the reason in words for screen readers.
 	expect(screen.getAllByText('does not apply').length).toBe(4);
 	expect(screen.getAllByText(/8\.1%/).length).toBe(2);
-	expect(screen.getAllByText('delayed, Dec 22, 2026').length).toBe(2);
-	expect(screen.getByText('2 shares')).toBeTruthy();
+	// Every close is of one day, told once.
+	expect(screen.getByText(/delayed closes of Dec 22, 2026/)).toBeTruthy();
+	expect(screen.queryByText('delayed, Dec 22, 2026')).toBeNull();
+	expect(screen.getByText(/2 shares/)).toBeTruthy();
 });
 
 it('sends the filters in the units of the API, without the defaults', async () => {
@@ -91,7 +93,7 @@ it('sends the filters in the units of the API, without the defaults', async () =
 	const liquidity = screen.getByLabelText('Traded per session, at least') as HTMLInputElement;
 	expect(liquidity.value).toBe('2.5');
 	expect(screen.getAllByText('default').length).toBe(6); // the bar shows the traded value without the tag
-	await fireEvent.input(screen.getByLabelText('Dividend yield above'), { target: { value: '8' } });
+	await fireEvent.input(screen.getByLabelText('DY 5 years above'), { target: { value: '8' } });
 	await fireEvent.change(screen.getByLabelText('Sector'), { target: { value: 'Bancos' } });
 	await fireEvent.click(screen.getAllByLabelText('Required')[2] as HTMLElement); // the return on equity
 	await fireEvent.click(screen.getAllByLabelText('Ignore')[5] as HTMLElement); // the profit growth
@@ -110,10 +112,10 @@ it('sums up the choices of the address and marks the preset and the ignored crit
 		'http://localhost/screener?require=dividend_yield,net_debt_to_ebitda&min_dividend_yield=0.06&max_net_debt_to_ebitda=2.5&sort=dividend_yield&ignore=profit_growth'
 	);
 	show([row], ['Bancos'], 3);
-	expect(screen.getByText('Dividend yield > 6.0%, required')).toBeTruthy();
+	expect(screen.getByText('DY 5 years > 6.0%, required')).toBeTruthy();
 	expect(screen.getByText('Net debt / EBITDA < 2.5×, required')).toBeTruthy();
 	expect(screen.getByText('Profit growth ignored')).toBeTruthy();
-	expect(screen.getByText('By Dividend yield')).toBeTruthy();
+	expect(screen.getByText('By DY 5 years')).toBeTruthy();
 	expect(screen.getByText(/3 more left out/)).toBeTruthy();
 	expect(screen.getAllByText('ignored').length).toBe(1);
 	// The address is the dividends preset only with nothing else.
@@ -141,4 +143,25 @@ it('removes a choice from its chip and orders by a column header', () => {
 	const pe = screen.getByRole('link', { name: 'P/E' });
 	expect(pe.getAttribute('href')).toBe('?sector=Bancos&sort=price_earnings');
 	expect(screen.getByRole('button', { name: 'Criteria (1)' })).toBeTruthy();
+});
+
+it('shows the day, the trend and a warning on a yield that may not repeat, and lets the columns be chosen', async () => {
+	localStorage.removeItem('b3core.screener.columns');
+	show([
+		{
+			...row,
+			closes: [28, 29, 30],
+			change: 30 / 29 - 1,
+			evaluation: { ...bank, price_to_book: 1.25, flags: ['dividend_may_not_repeat'] }
+		}
+	]);
+	expect(screen.getByText('+3.4%')).toBeTruthy();
+	expect(document.querySelector('.trend polyline.rise')).toBeTruthy();
+	expect(screen.getByLabelText(/this yield may not repeat/)).toBeTruthy();
+	expect(screen.getByText('1.3×')).toBeTruthy();
+	// The rank waits in the menu; choosing it shows it and keeps the choice.
+	expect(screen.queryByRole('columnheader', { name: /MGD rank/ })).toBeNull();
+	await fireEvent.click(screen.getByRole('checkbox', { name: 'MGD rank' }));
+	expect(screen.getByRole('columnheader', { name: /MGD rank/ })).toBeTruthy();
+	expect(localStorage.getItem('b3core.screener.columns')).toContain('rank');
 });

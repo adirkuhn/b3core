@@ -96,6 +96,8 @@ type screenerRowView struct {
 	CloseDay   string                     `json:"close_day"`
 	Liquidity  float64                    `json:"liquidity"`
 	Evaluation fundamentalsEvaluationView `json:"evaluation"`
+	Closes     []float64                  `json:"closes,omitempty"`
+	Change     *float64                   `json:"change,omitempty"`
 }
 
 type screenerPageView struct {
@@ -239,7 +241,8 @@ func (d API) screenShares(c *gin.Context) {
 func viewScreenerRow(r appfundamentals.Row) screenerRowView {
 	return screenerRowView{Position: r.Position, Rank: r.Rank, Ticker: r.Ticker, Class: string(r.Class),
 		Company: screenerCompanyView{CNPJ: r.Company.CNPJ, Name: r.Company.Name, Sector: r.Company.Sector},
-		Close:   r.Quote.Close, CloseDay: formatDate(r.Quote.Day), Liquidity: r.Quote.Liquidity, Evaluation: viewEvaluation(r.Evaluation)}
+		Close:   r.Quote.Close, CloseDay: formatDate(r.Quote.Day), Liquidity: r.Quote.Liquidity, Evaluation: viewEvaluation(r.Evaluation),
+		Closes: r.Closes, Change: finite(r.Change)}
 }
 
 type periodView struct {

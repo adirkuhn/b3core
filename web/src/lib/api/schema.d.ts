@@ -2550,6 +2550,10 @@ export interface components {
             /** @description Average traded value per session */
             liquidity: number;
             evaluation: components["schemas"]["Evaluation"];
+            /** @description The last closes, about three months, oldest first */
+            closes?: number[];
+            /** @description Change of the last close since the previous one, such as 0.01 for 1% */
+            change?: number;
         };
         /**
          * @example {
@@ -2567,6 +2571,11 @@ export interface components {
          *           "close": 41.57,
          *           "close_day": "2026-12-21",
          *           "liquidity": 1500000000,
+         *           "closes": [
+         *             40.98,
+         *             41.57
+         *           ],
+         *           "change": 0.014,
          *           "evaluation": {
          *             "score": 6,
          *             "applicable": 6,
@@ -3812,8 +3821,8 @@ export interface operations {
                 ignore?: components["schemas"]["Criterion"][];
                 /** @description The lowest score listed, by the criteria that apply and were not passed: fair allows two missed, good none */
                 min_score?: "fair" | "good";
-                /** @description The order: the MGD rank (the default), the score, the traded value, or one criterion, the better values first (lower price to earnings and net debt to EBITDA) and the unknown last. Ties follow the MGD rank */
-                sort?: "rank" | "score" | "liquidity" | "dividend_yield" | "price_earnings" | "return_on_equity" | "net_margin" | "net_debt_to_ebitda" | "profit_growth";
+                /** @description The order: the MGD rank (the default), the score, the traded value, the change of the last session, the market value, the P/VP (lowest first), or one criterion, the better values first (lower price to earnings and net debt to EBITDA) and the unknown last. Ties follow the MGD rank */
+                sort?: "rank" | "score" | "liquidity" | "change" | "market_cap" | "price_to_book" | "dividend_yield" | "price_earnings" | "return_on_equity" | "net_margin" | "net_debt_to_ebitda" | "profit_growth";
                 /** @description The next_cursor of the previous page */
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];

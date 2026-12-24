@@ -7,11 +7,11 @@
 	type Props = { criterion: Criterion; result: Schemas['CriterionResult'] };
 	let { criterion, result }: Props = $props();
 
-	const marks = { pass: '✓', fail: '✗', unknown: '?', not_applicable: '–' } as const;
+	const marks = { pass: '✓', fail: '✗', unknown: '', not_applicable: '' } as const;
 	const text = $derived.by(() => {
 		const v = result.value;
 		if (result.status === 'not_applicable') return t('screener.na');
-		if (v === undefined) return '';
+		if (v === undefined) return '—';
 		if (criterion === 'net_debt_to_ebitda' && v < 0) return t('screener.net_cash');
 		if (fractions.has(criterion)) return formatPercent(v);
 		return t('screener.times', { n: formatDecimal(v) });

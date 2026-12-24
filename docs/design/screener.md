@@ -75,6 +75,10 @@ Each criterion is required, counted or ignored. A required criterion leaves out 
 
 The form writes the settings in every limit and marks them as the default, and the page sends only the limits that differ. The response carries the limits in force and the settings apart. The choices that differ from the settings are summed up above the form, which starts closed on a phone. Three ready screens fill the form: dividends, value and quality.
 
+## The table
+
+The results are a dense table, like the screeners of brokers: the share and its name on one line, the close, the change of the day and a small chart of three months, then the score and the figures, with the head and the first column fixed while the table scrolls sideways. A criterion shows its mark (✓ or ✗) and value without tinting the cell; an unknown value is a dash. A dividend yield that may not repeat carries a warning mark with the reason. The columns are a choice of the browser, kept beside the language and the theme: the twelve-month yield, the payout and the MGD rank wait in the menu. The order can also follow the change of the day, the market value and the P/VP. A phone shows each share as a card. The statements of a company are on the page of the asset, and the old fundamentals page sends there.
+
 ## Not built
 
 - Units such as SANB11 and TAEE11: the price and liquidity come from the ON and PN.

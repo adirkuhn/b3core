@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 
@@ -132,4 +133,22 @@ func TestRegisterSavesARepeatedTickerOnce(t *testing.T) {
 	if want := "CRTE3 11.111.111/0001-11 " + string(fundamentals.Ordinary) + ", OTHR3 22.222.222/0001-22 " + string(fundamentals.Ordinary); got != want {
 		t.Errorf("tickers = %s, want %s", got, want)
 	}
+}
+
+// The closes of a row come oldest first, the last ones only.
+func TestClosesAreTheLastSessionsOldestFirst(t *testing.T) {
+	fillMarket(t, 70) // ABCD4 closes at 40, 40.1, 40.2 and on
+	var repo postgres.FundamentalsRepository
+	read := asSystem(t, pgtest.AppRole)
+	read(func(ctx context.Context) error {
+		got, err := repo.Closes(ctx, []string{"ABCD4", "NONE3"}, 63)
+		if err != nil {
+			return err
+		}
+		c := got["ABCD4"]
+		if len(c) != 63 || math.Abs(c[0]-40.7) > 1e-9 || math.Abs(c[62]-46.9) > 1e-9 || len(got["NONE3"]) != 0 {
+			t.Errorf("closes = %d %v", len(c), c)
+		}
+		return nil
+	})
 }
