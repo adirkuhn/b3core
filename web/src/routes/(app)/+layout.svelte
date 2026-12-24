@@ -5,6 +5,7 @@
 	import { api, call } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, locales, t, type Locale } from '#lib/i18n/i18n.svelte.ts';
+	import AlertsLink from '#lib/alerts/AlertsLink.svelte';
 	import AssetSearch from '#lib/market/AssetSearch.svelte';
 	import { theme, themes, type Theme } from '#lib/theme.svelte.ts';
 	import type { LayoutProps } from './$types';
@@ -19,6 +20,7 @@
 		{ href: '/assets', label: t('common.market') },
 		{ href: '/suggestions', label: t('common.ideas') },
 		{ href: '/screener', label: t('common.screener') },
+		{ href: '/signals', label: t('common.signals') },
 		{ href: '/journal', label: t('common.journal') },
 		{ href: '/portfolio', label: t('common.portfolio') }
 	]);
@@ -58,6 +60,7 @@
 		{t('common.menu')}
 	</button>
 	<nav class={['tools', { open }]} id="tools" aria-label={t('common.nav_account')}>
+		<AlertsLink current={isCurrent('/alerts')} />
 		{#each tools as { href, label } (href)}
 			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a>
 		{/each}

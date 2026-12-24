@@ -65,9 +65,23 @@ it('has a name and a help for every known setting and group, in both languages',
 		'strategy.rate_min_yield',
 		'strategy.rich_iv_percentile',
 		'strategy.rich_iv_rank',
-		'strategy.short_premium'
+		'strategy.short_premium',
+		'signals.min_liquidity',
+		'telegram.bot_token',
+		'telegram.bot_username'
 	];
-	const groups = ['history', 'schedule', 'quotes', 'chart', 'strategy', 'api', 'site', 'other'];
+	const groups = [
+		'history',
+		'schedule',
+		'quotes',
+		'chart',
+		'strategy',
+		'screener',
+		'alerts',
+		'api',
+		'site',
+		'other'
+	];
 	for (const lang of [messages.en, messages.pt] as Record<string, string>[]) {
 		for (const k of keys) {
 			expect(lang[`setting.${k}.label`], k).toBeTruthy();

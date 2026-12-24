@@ -43,6 +43,7 @@ type fakes struct {
 	googleLink  app.LinkGoogleInput
 	imported    appportfolio.ImportInput
 	screened    appfundamentals.ScreenInput
+	alerts      fakeAlerts
 }
 
 func newFakes() *fakes {
@@ -90,11 +91,17 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		SuggestStrategies: fakeSuggest{&f.desk}, MarketIdeas: fakeIdeas{&f.desk}, EvaluateStrategy: fakeEvaluate{&f.desk}, StrategyHistory: fakeHistory{&f.desk}, SaveStrategy: fakeSave{&f.desk}, IgnoreSuggestion: fakeIgnore{&f.desk}, Suggestions: fakeSuggestions{&f.desk},
 		OpenTrade: fakeOpenTrade{&f.desk}, CloseTrade: fakeCloseTrade{&f.desk}, Trades: fakeTrades{&f.desk},
 		AdjustTrade: fakeAdjust{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk}, BacktestHistory: fakeBacktestHistory{&f.desk},
-		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}, Screener: fakeScreener{f}})
+		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}, Screener: fakeScreener{f},
+		Signals: f.alertFakes(), AlertRules: f.alertFakes(), Notifications: fakeInbox{f.alertFakes()}, Telegram: fakeTelegram{f.alertFakes()}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return router
+}
+
+func (f *fakes) alertFakes() *fakeAlerts {
+	f.alerts.fakes = f
+	return &f.alerts
 }
 
 func (f *fakes) admin(t *testing.T) *gin.Engine {

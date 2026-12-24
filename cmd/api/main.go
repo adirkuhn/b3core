@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/adirkuhn/b3core/application/alerts"
 	"github.com/adirkuhn/b3core/application/fundamentals"
 	"github.com/adirkuhn/b3core/application/identity"
 	"github.com/adirkuhn/b3core/application/journal"
@@ -82,6 +83,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 	trades := journal.Store{Transactor: transactor, Suggestions: postgres.SuggestionRepository{}, Trades: postgres.TradeRepository{},
 		Recorder: recorder, Clock: now}
 	folio := portfolio.Deps{Transactor: transactor, Store: postgres.PortfolioRepository{}, Recorder: recorder, Clock: now}
+	// The API only reads and links: the worker sends the messages.
+	alertDeps := alerts.Deps{Transactor: transactor, Repository: postgres.AlertRepository{}, Chats: postgres.AlertRepository{},
+		Settings: values, Recorder: recorder, Clock: now}
 	router, err := httpapi.NewAPIRouter(httpapi.API{
 		Base:         httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
 		LogIn:        identity.NewLogIn(directory, hasher, limiter, transactor, sessions, recorder, now),
@@ -119,6 +123,11 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}, postgres.MarketRepository{}),
 
 		Screener: screener,
+
+		Signals:       market.NewBrowseSignals(transactor, postgres.SignalRepository{}, now),
+		AlertRules:    alerts.NewRules(alertDeps),
+		Notifications: alerts.NewInbox(alertDeps),
+		Telegram:      alerts.NewTelegram(alertDeps),
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
 		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),

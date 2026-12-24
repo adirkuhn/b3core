@@ -83,3 +83,11 @@ func (v Values) Screen() (th fundamentals.Thresholds, minLiquidity float64, sess
 	th.MinROE, th.MinNetMargin, th.MaxNetDebt = v.number(ScreenMinROE), v.number(ScreenMinNetMargin), v.number(ScreenMaxNetDebt)
 	return th, v.number(ScreenMinLiquidity), int(v.number(ScreenSessions))
 }
+
+// SignalsMinLiquidity returns the least traded value of a scanned share.
+func (v Values) SignalsMinLiquidity() float64 { return v.number(SignalsMinLiquidity) }
+
+// Telegram returns the token and the username of the bot, empty when unset.
+func (v Values) Telegram() (token, username string) {
+	return v.Get(TelegramBotToken), v.Get(TelegramBotUsername)
+}

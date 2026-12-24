@@ -47,6 +47,8 @@ func typeName(t reflect.Type) (string, error) {
 		return "string", nil
 	case reflect.Int:
 		return "integer", nil
+	case reflect.Float64:
+		return "number", nil
 	case reflect.Map:
 		value, err := typeName(t.Elem())
 		if t.Key().Kind() != reflect.String || err != nil {

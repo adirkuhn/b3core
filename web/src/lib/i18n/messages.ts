@@ -1,5 +1,6 @@
 import account from './messages/account.ts';
 import admin from './messages/admin.ts';
+import alerts from './messages/alerts.ts';
 import auth from './messages/auth.ts';
 import common from './messages/common.ts';
 import components from './messages/components.ts';
@@ -26,6 +27,7 @@ export const messages = {
 		...portfolio.en,
 		...screener.en,
 		...fundamentals.en,
+		...alerts.en,
 		...errors.en
 	},
 	pt: {
@@ -40,6 +42,7 @@ export const messages = {
 		...portfolio.pt,
 		...screener.pt,
 		...fundamentals.pt,
+		...alerts.pt,
 		...errors.pt
 	}
 };

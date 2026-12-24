@@ -238,3 +238,27 @@ func TestTransactionFollowsContextCancellation(t *testing.T) {
 		t.Errorf("WithTenant() error = %v, want context.Canceled", err)
 	}
 }
+
+// A detached context leaves the transaction behind, so that a consumer of an
+// event of one tenant can open transactions of others.
+func TestDetachedLeavesTheTransaction(t *testing.T) {
+	db := openApp(t)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(2) // the second transaction needs its own connection
+	err = tenant.WithTenant(t.Context(), db, uuid.New(), func(ctx context.Context) error {
+		detached := tenant.Detached(ctx)
+		if _, err := txctx.FromContext(detached); !errors.Is(err, txctx.ErrNoTransaction) {
+			t.Errorf("FromContext() = %v", err)
+		}
+		return tenant.WithTenant(detached, db, uuid.New(), func(ctx context.Context) error {
+			_, err := txctx.FromContext(ctx)
+			return err
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

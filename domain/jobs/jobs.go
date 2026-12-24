@@ -40,6 +40,7 @@ const (
 	B3PriceReport Name = "b3_pr"
 	Intraday      Name = "intraday_prices"
 	Fundamentals  Name = "fundamentals"
+	Signals       Name = "signals"
 )
 
 // Definition describes a job.
@@ -60,6 +61,7 @@ func Definitions() []Definition {
 		{B3Premiums, "Reference premium and volatility of equity options from B3 (PE)"},
 		{B3PriceReport, "Open interest and best offers of options from the price report of B3 (PR)"},
 		{Fundamentals, "Register and statements of listed companies from the open data of the CVM, for the screener; archives that did not change are skipped"},
+		{Signals, "Early breakouts of the RSI in every liquid share after a session, which the alerts tell users about"},
 		{Intraday, "Candles of five minutes of one session from the trades of B3, which stay online for about 20 sessions"},
 	}
 }

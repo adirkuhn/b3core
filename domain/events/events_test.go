@@ -88,3 +88,43 @@ func TestCatalogIsWellFormed(t *testing.T) {
 		t.Errorf("types are not sorted and unique: %v", types)
 	}
 }
+
+func TestNewSignalEvents(t *testing.T) {
+	origin := events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
+	at := time.Date(2026, 12, 23, 21, 30, 0, 0, time.UTC)
+	payload := events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish", Date: "2026-12-23", Level: 38.5}
+	uri := "urn:b3lab:signal:PETR4:rsi_early_breakout:bullish:2026-12-23"
+	detected, err := events.NewSignalDetected(uuid.New(), uri, payload, origin, at)
+	if err != nil || detected.Type != "chart.signal.detected" || detected.EntityURI != uri || detected.Payload != payload {
+		t.Errorf("NewSignalDetected() = %+v, %v", detected, err)
+	}
+	payload.ConfirmedOn = "2026-12-24"
+	confirmed, err := events.NewSignalConfirmed(uuid.New(), uri, payload, origin, at)
+	if err != nil || confirmed.Type != "chart.signal.confirmed" || confirmed.Payload != payload {
+		t.Errorf("NewSignalConfirmed() = %+v, %v", confirmed, err)
+	}
+}
+
+func TestNewAlertEvents(t *testing.T) {
+	origin := events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
+	tenant, user, id := uuid.New(), uuid.New(), uuid.New()
+	at := time.Date(2026, 12, 23, 21, 30, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		build func() (events.Event, error)
+		typ   string
+		uri   string
+	}{
+		"created":   {func() (events.Event, error) { return events.NewNotificationCreated(tenant, id, user, origin, at) }, "alert.notification.created", "urn:b3lab:notification:" + id.String()},
+		"read":      {func() (events.Event, error) { return events.NewNotificationsRead(tenant, user, 3, origin, at) }, "alert.notifications.read", "urn:b3lab:user:" + user.String()},
+		"saved":     {func() (events.Event, error) { return events.NewAlertRuleSaved(tenant, user, origin, at) }, "alert.rule.saved", "urn:b3lab:user:" + user.String()},
+		"removed":   {func() (events.Event, error) { return events.NewAlertRuleRemoved(tenant, user, origin, at) }, "alert.rule.removed", "urn:b3lab:user:" + user.String()},
+		"requested": {func() (events.Event, error) { return events.NewTelegramLinkRequested(tenant, user, origin, at) }, "alert.telegram.link_requested", "urn:b3lab:user:" + user.String()},
+		"linked":    {func() (events.Event, error) { return events.NewTelegramLinked(tenant, user, origin, at) }, "alert.telegram.linked", "urn:b3lab:user:" + user.String()},
+		"unlinked":  {func() (events.Event, error) { return events.NewTelegramUnlinked(tenant, user, origin, at) }, "alert.telegram.unlinked", "urn:b3lab:user:" + user.String()},
+	} {
+		got, err := tc.build()
+		if err != nil || got.Type != tc.typ || got.EntityURI != tc.uri || got.TenantID != tenant {
+			t.Errorf("%s: got %+v, %v", name, got, err)
+		}
+	}
+}

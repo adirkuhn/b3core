@@ -46,3 +46,10 @@ func WithTenant(ctx context.Context, db *gorm.DB, id uuid.UUID, fn func(ctx cont
 		return fn(txctx.With(context.WithValue(ctx, contextKey{}, id), tx))
 	})
 }
+
+// Detached returns a context without the transaction and the tenant of ctx,
+// for work that opens transactions of other tenants. Its cancellation and
+// values otherwise stay.
+func Detached(ctx context.Context) context.Context {
+	return txctx.With(context.WithValue(ctx, contextKey{}, nil), nil)
+}

@@ -23,6 +23,7 @@ func TestDue(t *testing.T) {
 	premiums := jobs.Slot{Job: jobs.B3Premiums, Date: friday, At: at(18, 21, 0)}
 	prices := jobs.Slot{Job: jobs.DailyPrices, Date: friday, At: at(18, 21, 0)}
 	intraday := jobs.Slot{Job: jobs.Intraday, Date: friday, At: at(18, 21, 30)}
+	signals := jobs.Slot{Job: jobs.Signals, Date: friday, At: at(18, 21, 30)}
 	for name, tt := range map[string]struct {
 		now      time.Time
 		schedule jobs.Schedule
@@ -32,12 +33,12 @@ func TestDue(t *testing.T) {
 		"morning":    {at(18, 9, 30), schedule, []jobs.Slot{rates, report, funds}},
 		"trading":    {at(18, 14, 37), schedule, []jobs.Slot{rates, report, funds, {Job: jobs.DelayedQuotes, Date: friday, At: at(18, 14, 30)}}},
 		"quotes off": {at(18, 14, 37), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt}, []jobs.Slot{rates, report, funds}},
-		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday,
+		"late evening": {at(18, 23, 59), schedule, []jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, signals, intraday,
 			{Job: jobs.History, Date: calendar.Date(2024, 12, 18), At: at(18, 21, 30)}}},
 		"history off": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt},
-			[]jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday}},
+			[]jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, signals, intraday}},
 		"all history": {at(18, 23, 59), jobs.Schedule{RatesAt: schedule.RatesAt, PricesAt: schedule.PricesAt, HistoryYears: 40},
-			[]jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, intraday,
+			[]jobs.Slot{rates, report, funds, prices, premiums, {Job: jobs.Scenarios, Date: friday, At: at(18, 21, 30)}, signals, intraday,
 				{Job: jobs.History, Date: jobs.FirstSession, At: at(18, 21, 30)}}},
 		"monday": {at(21, 9, 30), schedule, []jobs.Slot{{Job: jobs.Rates, Date: calendar.Date(2026, 12, 21), At: at(21, 9, 30)},
 			{Job: jobs.B3PriceReport, Date: friday, At: at(21, 9, 30)}}},

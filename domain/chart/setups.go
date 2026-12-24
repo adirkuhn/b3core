@@ -41,6 +41,8 @@ type Setup struct {
 	// Status whether a close within setupConfirmBars sessions did.
 	Level  *float64
 	Status SetupStatus
+	// ConfirmedOn is the session whose close confirmed the setup.
+	ConfirmedOn *time.Time
 	// Line joins two values of the RSI: the line it broke, or its two swings
 	// of a divergence. Its points carry the RSI in Price.
 	Line *Line

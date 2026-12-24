@@ -1,0 +1,123 @@
+package postgres_test
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/infrastructure/postgres"
+	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
+)
+
+func resetSignals(t *testing.T) {
+	t.Helper()
+	resetMarket(t)
+	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE chart_signals")
+}
+
+// tradedDays stores sessions of a stock and a fund; the stock trades ten
+// times more than the fund.
+func tradedDays(t *testing.T, dates ...time.Time) {
+	t.Helper()
+	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
+		for _, date := range dates {
+			day := market.Day{Date: date, Assets: []market.AssetBar{
+				{Asset: market.Asset{Ticker: "ABCD3", ISIN: "BRABCD3", Name: "ABCD ON", Class: "ON", Kind: market.Stock},
+					Bar: chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 5e6}},
+				{Asset: market.Asset{Ticker: "XFUN11", ISIN: "BRXFUN11", Name: "XFUN", Class: "CI", Kind: market.Fund},
+					Bar: chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 5e5}},
+				{Asset: market.Asset{Ticker: "IBOV11", ISIN: "BRIBOV11", Name: "IBOVESPA", Class: "", Kind: market.Index},
+					Bar: chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 5e9}},
+			}}
+			if err := (postgres.MarketRepository{}).SaveDay(ctx, day); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func TestLiquidSharesOfASession(t *testing.T) {
+	resetSignals(t)
+	tradedDays(t, thursday, friday)
+	var r postgres.SignalRepository
+	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
+		for minimum, want := range map[float64][]string{1e6: {"ABCD3"}, 1e5: {"ABCD3", "XFUN11"}, 1e7: nil} {
+			got, err := r.Liquid(ctx, friday, 21, minimum)
+			if err != nil {
+				return err
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("Liquid(%v) = %v, want %v", minimum, got, want)
+			}
+		}
+		got, err := r.Liquid(ctx, friday.AddDate(0, 0, 3), 21, 1)
+		if len(got) != 0 {
+			t.Errorf("a session without prices: %v", got)
+		}
+		return err
+	})
+}
+
+func TestSignalRepositoryTellsWhatChanged(t *testing.T) {
+	resetSignals(t)
+	tradedDays(t, thursday, friday)
+	var r postgres.SignalRepository
+	level := 12.5
+	pending := chart.Signal{Ticker: "ABCD3", Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bullish, Date: thursday,
+		Level: &level, Status: chart.SetupPending,
+		Line: &chart.Line{From: chart.Point{Date: thursday.AddDate(0, 0, -20), Price: 70}, To: chart.Point{Date: thursday, Price: 52}}}}
+	bearish := chart.Signal{Ticker: "XFUN11", Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bearish, Date: friday,
+		Level: &level, Status: chart.SetupPending}}
+	write := asSystem(t, pgtest.IngestRole)
+	write(func(ctx context.Context) error {
+		saved, err := r.Save(ctx, []chart.Signal{pending, bearish})
+		if len(saved) != 2 || !saved[0].New || !saved[1].New {
+			t.Errorf("first save = %+v", saved)
+		}
+		return err
+	})
+	confirmed := pending
+	confirmed.Setup.Status, confirmed.Setup.ConfirmedOn = chart.SetupConfirmed, &friday
+	write(func(ctx context.Context) error {
+		saved, err := r.Save(ctx, []chart.Signal{confirmed, bearish})
+		if len(saved) != 1 || saved[0].New || saved[0].Ticker != "ABCD3" || saved[0].Setup.Status != chart.SetupConfirmed {
+			t.Errorf("second save = %+v", saved)
+		}
+		return err
+	})
+	asSystem(t, pgtest.AppRole)(func(ctx context.Context) error {
+		got, total, err := r.List(ctx, chart.SignalFilter{Since: thursday, Limit: 10})
+		if err != nil {
+			return err
+		}
+		if total != 2 || len(got) != 2 || got[0].Ticker != "XFUN11" || got[1].Name != "ABCD ON" || got[1].Close != 11 ||
+			got[1].Liquidity != 5e6 || got[1].Setup.ConfirmedOn == nil || !got[1].Setup.ConfirmedOn.Equal(friday) ||
+			got[1].Setup.Line == nil || got[1].Setup.Line.From.Price != 70 || !got[1].Setup.Line.To.Date.Equal(thursday) ||
+			got[0].Setup.Line != nil || *got[0].Setup.Level != level {
+			t.Errorf("List() = %d %+v", total, got)
+		}
+		for name, f := range map[string]chart.SignalFilter{
+			"bullish":   {Since: thursday, Direction: chart.Bullish, Limit: 10},
+			"confirmed": {Since: thursday, Status: chart.SetupConfirmed, Limit: 10},
+			"setup":     {Since: thursday, Setup: chart.RSIEarlyBreakout, Direction: chart.Bullish, Limit: 10},
+			"since":     {Since: friday, Direction: chart.Bearish, Limit: 10},
+		} {
+			got, total, err := r.List(ctx, f)
+			if err != nil || total != 1 || len(got) != 1 {
+				t.Errorf("%s: %d %+v %v", name, total, got, err)
+			}
+		}
+		page, total, err := r.List(ctx, chart.SignalFilter{Since: thursday, Limit: 1, Offset: 1})
+		if total != 2 || len(page) != 1 || page[0].Ticker != "ABCD3" {
+			t.Errorf("page = %d %+v", total, page)
+		}
+		return err
+	})
+	if _, err := connectAs(t, pgtest.AppRole).Exec(t.Context(), "UPDATE chart_signals SET level = 1"); err == nil {
+		t.Error("the app role may change signals")
+	}
+}

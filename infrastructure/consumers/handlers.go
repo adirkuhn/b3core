@@ -1,16 +1,27 @@
 package consumers
 
+// Deps are what the event handlers need.
+type Deps struct {
+	Reader    EventReader
+	Publisher Republisher
+	Notifier  Notifier
+	Deliverer Deliverer
+}
+
 // Handlers returns every event handler of the platform.
-func Handlers(reader EventReader, publisher Republisher) []Handler {
+func Handlers(d Deps) []Handler {
 	return []Handler{
-		NewDeadLetterRetrier(reader, publisher),
+		NewDeadLetterRetrier(d.Reader, d.Publisher),
+		NewSignalDetectedNotifier(d.Notifier),
+		NewSignalConfirmedNotifier(d.Notifier),
+		NewTelegramSender(d.Deliverer),
 	}
 }
 
 // Subscriptions names the consumers of each event type.
 func Subscriptions() map[string][]string {
 	byType := map[string][]string{}
-	for _, handler := range Handlers(nil, nil) {
+	for _, handler := range Handlers(Deps{}) {
 		byType[handler.EventType()] = append(byType[handler.EventType()], handler.Name())
 	}
 	return byType

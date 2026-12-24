@@ -30,6 +30,10 @@
 		{
 			"name": "portfolio",
 			"description": "Your shares, consolidated from the files of the investor area of B3"
+		},
+		{
+			"name": "alerts",
+			"description": "The signals you want to hear about, in the site and on Telegram"
 		}
 	],
 	"paths": {
@@ -981,6 +985,314 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/MarketIdeaPage"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/signals": {
+			"get": {
+				"tags": [
+					"market"
+				],
+				"operationId": "listSignals",
+				"summary": "List the early RSI breakouts of the last ten sessions in every liquid share",
+				"description": "The signals job scans every stock and fund whose average traded value reaches signals.min_liquidity after each session. A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it. Newest first. It is no investment advice.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "direction",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"bullish",
+								"bearish"
+							]
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"pending",
+								"confirmed"
+							]
+						}
+					},
+					{
+						"$ref": "#/components/parameters/Cursor"
+					},
+					{
+						"$ref": "#/components/parameters/Limit"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "One page of the signals",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SignalPage"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/alerts/rules": {
+			"get": {
+				"tags": [
+					"alerts"
+				],
+				"operationId": "getAlertRule",
+				"summary": "Read which signals you hear about",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Your rule",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AlertRule"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			},
+			"put": {
+				"tags": [
+					"alerts"
+				],
+				"operationId": "saveAlertRule",
+				"summary": "Choose which signals you hear about",
+				"description": "Each signal of the scan that matches the rule becomes a notification in the site, and a message on Telegram when telegram is on and a chat is linked. No tickers means every share that the scan reads.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AlertRuleInput"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The saved rule",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AlertRule"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			},
+			"delete": {
+				"tags": [
+					"alerts"
+				],
+				"operationId": "removeAlertRule",
+				"summary": "Stop the alerts",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Done"
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/notifications": {
+			"get": {
+				"tags": [
+					"alerts"
+				],
+				"operationId": "listNotifications",
+				"summary": "List your latest notifications, newest first, with the number unread",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/Limit"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The latest notifications",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/NotificationInbox"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/notifications/read": {
+			"post": {
+				"tags": [
+					"alerts"
+				],
+				"operationId": "readNotifications",
+				"summary": "Mark all your notifications read",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "How many were unread",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/NotificationsRead"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/notifications/telegram": {
+			"get": {
+				"tags": [
+					"alerts"
+				],
+				"operationId": "getTelegram",
+				"summary": "Tell whether the platform has a bot and you linked a chat",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The state of Telegram",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TelegramStatus"
 								}
 							}
 						}
@@ -5821,6 +6133,344 @@
 					},
 					"returns": {
 						"$ref": "#/components/schemas/Returns"
+					}
+				}
+			},
+			"SignalPage": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"items",
+					"total"
+				],
+				"properties": {
+					"items": {
+						"type": "array",
+						"maxItems": 100,
+						"items": {
+							"$ref": "#/components/schemas/Signal"
+						}
+					},
+					"total": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Signals that match the filter"
+					},
+					"next_cursor": {
+						"type": "string",
+						"maxLength": 100,
+						"description": "Absent on the last page"
+					}
+				}
+			},
+			"Signal": {
+				"type": "object",
+				"description": "A setup that the scan after a session found in a liquid share. It is no investment advice",
+				"additionalProperties": false,
+				"required": [
+					"uri",
+					"ticker",
+					"name",
+					"setup",
+					"close",
+					"liquidity",
+					"distance"
+				],
+				"properties": {
+					"uri": {
+						"type": "string",
+						"maxLength": 120
+					},
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"name": {
+						"type": "string",
+						"maxLength": 300
+					},
+					"setup": {
+						"$ref": "#/components/schemas/Setup"
+					},
+					"confirmed_on": {
+						"type": "string",
+						"format": "date",
+						"description": "The session whose close went beyond the level"
+					},
+					"close": {
+						"type": "number",
+						"description": "The latest close of the share"
+					},
+					"liquidity": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Average traded value of the last 21 sessions",
+						"in reais": null
+					},
+					"distance": {
+						"type": "number",
+						"description": "How far the latest close is from the level",
+						"as a share of the level; positive above it": null
+					}
+				},
+				"example": {
+					"uri": "urn:b3lab:signal:PETR4:rsi_early_breakout:bullish:2026-12-18",
+					"ticker": "PETR4",
+					"name": "PETROBRAS PN",
+					"setup": {
+						"name": "rsi_early_breakout",
+						"direction": "bullish",
+						"date": "2026-12-18",
+						"level": 38.5,
+						"status": "pending",
+						"rsi_line": {
+							"from": {
+								"date": "2026-10-01",
+								"value": 68.2
+							},
+							"to": {
+								"date": "2026-12-18",
+								"value": 51.4
+							}
+						}
+					},
+					"close": 37.2,
+					"liquidity": 1250000000,
+					"distance": -0.0338
+				}
+			},
+			"AlertRule": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"bullish",
+					"bearish",
+					"tickers",
+					"on_confirm",
+					"telegram",
+					"updated_at"
+				],
+				"properties": {
+					"bullish": {
+						"type": "boolean"
+					},
+					"bearish": {
+						"type": "boolean"
+					},
+					"tickers": {
+						"type": "array",
+						"maxItems": 50,
+						"items": {
+							"type": "string",
+							"maxLength": 12
+						}
+					},
+					"on_confirm": {
+						"type": "boolean"
+					},
+					"telegram": {
+						"type": "boolean"
+					},
+					"updated_at": {
+						"type": "string",
+						"format": "date-time"
+					}
+				},
+				"example": {
+					"bullish": true,
+					"bearish": false,
+					"tickers": [
+						"PETR4",
+						"VALE3"
+					],
+					"on_confirm": true,
+					"telegram": true,
+					"updated_at": "2026-12-23T22:00:00Z"
+				}
+			},
+			"AlertRuleInput": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"bullish",
+					"bearish",
+					"tickers",
+					"on_confirm",
+					"telegram"
+				],
+				"properties": {
+					"bullish": {
+						"type": "boolean",
+						"description": "Hear about breakouts up"
+					},
+					"bearish": {
+						"type": "boolean",
+						"description": "Hear about breakouts down"
+					},
+					"tickers": {
+						"type": "array",
+						"maxItems": 50,
+						"uniqueItems": true,
+						"description": "Only these shares; none for every share that the scan reads",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Z][A-Z0-9]{3}[0-9]{1,2}$"
+						}
+					},
+					"on_confirm": {
+						"type": "boolean",
+						"description": "Hear also when a close beyond the level confirms a signal"
+					},
+					"telegram": {
+						"type": "boolean",
+						"description": "Send the notifications to the linked Telegram chat too"
+					}
+				},
+				"example": {
+					"bullish": true,
+					"bearish": false,
+					"tickers": [
+						"PETR4",
+						"VALE3"
+					],
+					"on_confirm": true,
+					"telegram": true
+				}
+			},
+			"NotificationInbox": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"items",
+					"unread"
+				],
+				"properties": {
+					"items": {
+						"type": "array",
+						"maxItems": 100,
+						"items": {
+							"$ref": "#/components/schemas/Notification"
+						}
+					},
+					"unread": {
+						"type": "integer",
+						"minimum": 0
+					}
+				}
+			},
+			"Notification": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"id",
+					"uri",
+					"kind",
+					"ticker",
+					"setup",
+					"direction",
+					"date",
+					"level",
+					"created_at"
+				],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"uri": {
+						"type": "string",
+						"maxLength": 100
+					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"detected",
+							"confirmed"
+						],
+						"description": "A new signal",
+						"or the close that confirmed one": null
+					},
+					"ticker": {
+						"type": "string",
+						"maxLength": 12
+					},
+					"setup": {
+						"type": "string",
+						"enum": [
+							"bollinger_reentry",
+							"rsi_early_breakout",
+							"rsi_divergence"
+						]
+					},
+					"direction": {
+						"type": "string",
+						"enum": [
+							"bullish",
+							"bearish"
+						]
+					},
+					"date": {
+						"type": "string",
+						"format": "date",
+						"description": "The session of the setup"
+					},
+					"level": {
+						"type": "number",
+						"description": "The price whose close beyond confirms the setup"
+					},
+					"confirmed_on": {
+						"type": "string",
+						"format": "date"
+					},
+					"created_at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"read_at": {
+						"type": "string",
+						"format": "date-time"
+					}
+				},
+				"example": {
+					"id": "0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
+					"uri": "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
+					"kind": "detected",
+					"ticker": "PETR4",
+					"setup": "rsi_early_breakout",
+					"direction": "bullish",
+					"date": "2026-12-23",
+					"level": 38.5,
+					"created_at": "2026-12-23T22:00:00Z"
+				}
+			},
+			"NotificationsRead": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"count"
+				],
+				"properties": {
+					"count": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Notifications that were unread"
+					}
+				}
+			},
+			"TelegramStatus": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"available",
+					"linked"
+				],
+				"properties": {
+					"available": {
+						"type": "boolean",
+						"description": "A platform admin set up a bot"
+					},
+					"linked": {
+						"type": "boolean",
+						"description": "You linked a chat"
 					}
 				}
 			},

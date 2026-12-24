@@ -10,6 +10,8 @@ export const groupOrder: Group[] = [
 	'quotes',
 	'chart',
 	'strategy',
+	'screener',
+	'alerts',
 	'api',
 	'site',
 	'other'

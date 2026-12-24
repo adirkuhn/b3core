@@ -411,6 +411,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the early RSI breakouts of the last ten sessions in every liquid share
+         * @description The signals job scans every stock and fund whose average traded value reaches signals.min_liquidity after each session. A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it. Newest first. It is no investment advice.
+         */
+        get: operations["listSignals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read which signals you hear about */
+        get: operations["getAlertRule"];
+        /**
+         * Choose which signals you hear about
+         * @description Each signal of the scan that matches the rule becomes a notification in the site, and a message on Telegram when telegram is on and a chat is linked. No tickers means every share that the scan reads.
+         */
+        put: operations["saveAlertRule"];
+        post?: never;
+        /** Stop the alerts */
+        delete: operations["removeAlertRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List your latest notifications, newest first, with the number unread */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark all your notifications read */
+        post: operations["readNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tell whether the platform has a bot and you linked a chat */
+        get: operations["getTelegram"];
+        put?: never;
+        post?: never;
+        /** Stop sending your alerts to Telegram */
+        delete: operations["unlinkTelegram"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/telegram/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a link that connects a Telegram chat to you
+         * @description The link opens the bot with a code that works once, for 15 minutes. Starting the bot with it sends your alerts to that chat. Only a private chat can be linked.
+         */
+        post: operations["linkTelegram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suggestions": {
         parameters: {
             query?: never;
@@ -2195,6 +2309,174 @@ export interface components {
             plan?: components["schemas"]["Plan"];
             returns?: components["schemas"]["Returns"];
         };
+        /**
+         * @description A setup that the scan after a session found in a liquid share. It is no investment advice
+         * @example {
+         *       "uri": "urn:b3lab:signal:PETR4:rsi_early_breakout:bullish:2026-12-18",
+         *       "ticker": "PETR4",
+         *       "name": "PETROBRAS PN",
+         *       "setup": {
+         *         "name": "rsi_early_breakout",
+         *         "direction": "bullish",
+         *         "date": "2026-12-18",
+         *         "level": 38.5,
+         *         "status": "pending",
+         *         "rsi_line": {
+         *           "from": {
+         *             "date": "2026-10-01",
+         *             "value": 68.2
+         *           },
+         *           "to": {
+         *             "date": "2026-12-18",
+         *             "value": 51.4
+         *           }
+         *         }
+         *       },
+         *       "close": 37.2,
+         *       "liquidity": 1250000000,
+         *       "distance": -0.0338
+         *     }
+         */
+        Signal: {
+            uri: string;
+            ticker: components["schemas"]["Ticker"];
+            name: string;
+            setup: components["schemas"]["Setup"];
+            /**
+             * Format: date
+             * @description The session whose close went beyond the level
+             */
+            confirmed_on?: string;
+            /** @description The latest close of the share */
+            close: number;
+            /** @description Average traded value of the last 21 sessions */
+            liquidity: number;
+            /** @description How far the latest close is from the level */
+            distance: number;
+        };
+        SignalPage: {
+            items: components["schemas"]["Signal"][];
+            /** @description Signals that match the filter */
+            total: number;
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        /**
+         * @example {
+         *       "bullish": true,
+         *       "bearish": false,
+         *       "tickers": [
+         *         "PETR4",
+         *         "VALE3"
+         *       ],
+         *       "on_confirm": true,
+         *       "telegram": true
+         *     }
+         */
+        AlertRuleInput: {
+            /** @description Hear about breakouts up */
+            bullish: boolean;
+            /** @description Hear about breakouts down */
+            bearish: boolean;
+            /** @description Only these shares; none for every share that the scan reads */
+            tickers: string[];
+            /** @description Hear also when a close beyond the level confirms a signal */
+            on_confirm: boolean;
+            /** @description Send the notifications to the linked Telegram chat too */
+            telegram: boolean;
+        };
+        /**
+         * @example {
+         *       "bullish": true,
+         *       "bearish": false,
+         *       "tickers": [
+         *         "PETR4",
+         *         "VALE3"
+         *       ],
+         *       "on_confirm": true,
+         *       "telegram": true,
+         *       "updated_at": "2026-12-23T22:00:00Z"
+         *     }
+         */
+        AlertRule: {
+            bullish: boolean;
+            bearish: boolean;
+            tickers: string[];
+            on_confirm: boolean;
+            telegram: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @example {
+         *       "id": "0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
+         *       "uri": "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
+         *       "kind": "detected",
+         *       "ticker": "PETR4",
+         *       "setup": "rsi_early_breakout",
+         *       "direction": "bullish",
+         *       "date": "2026-12-23",
+         *       "level": 38.5,
+         *       "created_at": "2026-12-23T22:00:00Z"
+         *     }
+         */
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            uri: string;
+            /**
+             * @description A new signal
+             * @enum {string}
+             */
+            kind: "detected" | "confirmed";
+            ticker: string;
+            /** @enum {string} */
+            setup: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
+            /** @enum {string} */
+            direction: "bullish" | "bearish";
+            /**
+             * Format: date
+             * @description The session of the setup
+             */
+            date: string;
+            /** @description The price whose close beyond confirms the setup */
+            level: number;
+            /** Format: date */
+            confirmed_on?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            read_at?: string;
+        };
+        NotificationInbox: {
+            items: components["schemas"]["Notification"][];
+            unread: number;
+        };
+        NotificationsRead: {
+            /** @description Notifications that were unread */
+            count: number;
+        };
+        TelegramStatus: {
+            /** @description A platform admin set up a bot */
+            available: boolean;
+            /** @description You linked a chat */
+            linked: boolean;
+        };
+        /**
+         * @example {
+         *       "url": "https://t.me/b3core_bot?start=8Jv0bW3nZx1Q2rTyU4iOpA",
+         *       "expires_at": "2026-12-23T22:15:00Z"
+         *     }
+         */
+        TelegramLink: {
+            /**
+             * Format: uri
+             * @description https://t.me/ link that starts the bot with your code
+             */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
         MarketIdeaPage: {
             items: components["schemas"]["MarketIdea"][];
             /** @description Ideas that match the filter */
@@ -3006,7 +3288,7 @@ export interface components {
              * @description The part of the platform it changes. The order of the enum is the order of the screen
              * @enum {string}
              */
-            group: "history" | "schedule" | "quotes" | "chart" | "strategy" | "api" | "site";
+            group: "history" | "schedule" | "quotes" | "chart" | "strategy" | "screener" | "alerts" | "api" | "site";
             /**
              * @description share is a fraction such as 0.25 for 25%; time is HH:MM in São Paulo; switch is on or off; tickers are separated by commas; origin is an HTTPS origin without a path
              * @enum {string}
@@ -3904,6 +4186,234 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSignals: {
+        parameters: {
+            query?: {
+                direction?: "bullish" | "bearish";
+                status?: "pending" | "confirmed";
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the signals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The saved rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationInbox"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    readNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many were unread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsRead"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTelegram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state of Telegram */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramStatus"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unlinkTelegram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    linkTelegram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLink"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

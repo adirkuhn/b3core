@@ -91,6 +91,8 @@ services:
     environment:
       DB_DSN: postgres://b3core_app:${APP_DB_PASSWORD:?}@postgres:5432/b3core?sslmode=disable
       NATS_URL: nats://nats:4222
+      # Reads the token of the Telegram bot that sends the alerts.
+      MASTER_KEY: ${MASTER_KEY:?}
 
   web:
     image: ghcr.io/adirkuhn/b3core-web:${B3CORE_TAG:?set by deploy.sh}

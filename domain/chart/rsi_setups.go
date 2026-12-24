@@ -1,6 +1,9 @@
 package chart
 
-import "math"
+import (
+	"math"
+	"time"
+)
 
 const (
 	// minPivotGap and maxPivotGap are how many sessions apart two swings may
@@ -94,14 +97,20 @@ func lastKnownTwo(pivots []Pivot, kind PivotKind, i int) (Pivot, Pivot, bool) {
 }
 
 // confirmed tells whether a close beyond the level follows within
-// setupConfirmBars sessions of session i.
-func confirmed(bars []Bar, i int, level float64, up bool) SetupStatus {
+// setupConfirmBars sessions of session i, and in which session.
+func confirmed(bars []Bar, i int, level float64, up bool) (SetupStatus, *time.Time) {
 	for j := i + 1; j < len(bars) && j <= i+setupConfirmBars; j++ {
 		if up && bars[j].Close > level || !up && bars[j].Close < level {
-			return SetupConfirmed
+			return SetupConfirmed, new(bars[j].Date)
 		}
 	}
-	return SetupPending
+	return SetupPending, nil
+}
+
+// RSIBreakouts returns the early breakouts of the RSI over the bars, oldest
+// first.
+func RSIBreakouts(bars []Bar) []Setup {
+	return earlyBreakouts(bars, rsiSeries(bars))
 }
 
 // earlyBreakouts finds the sessions where the RSI broke the line of its last
@@ -149,8 +158,9 @@ func earlyBreakouts(bars []Bar, values []float64) []Setup {
 			if !up {
 				direction = Bearish
 			}
+			status, on := confirmed(bars, i, level, up)
 			out = append(out, Setup{Name: RSIEarlyBreakout, Direction: direction, Date: bars[i].Date,
-				Level: new(level), Status: confirmed(bars, i, level, up),
+				Level: new(level), Status: status, ConfirmedOn: on,
 				Line: &Line{From: Point{a.Date, a.Price}, To: Point{bars[i].Date, line(i)}}})
 		}
 	}
@@ -199,8 +209,9 @@ func divergences(bars []Bar, values []float64) []Setup {
 			if !bearish {
 				direction = Bullish
 			}
+			status, on := confirmed(bars, d, level, !bearish)
 			out = append(out, Setup{Name: RSIDivergence, Direction: direction, Date: bars[d].Date,
-				Level: new(level), Status: confirmed(bars, d, level, !bearish),
+				Level: new(level), Status: status, ConfirmedOn: on,
 				Line: &Line{From: Point{a.Date, ra}, To: Point{b.Date, rb}}})
 		}
 	}

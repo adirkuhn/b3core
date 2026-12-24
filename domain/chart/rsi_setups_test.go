@@ -162,3 +162,48 @@ func TestRSIDivergesFromThePrice(t *testing.T) {
 		}
 	}
 }
+
+// The confirmation keeps the session whose close went beyond the level.
+func TestABreakoutKnowsWhenItWasConfirmed(t *testing.T) {
+	bars, values := flat(60, 40)
+	values[10], values[25], values[40] = 70, 60, 55
+	bars[10].High, bars[25].High = 110, 105
+	bars[44].Close, bars[46].Close = 111, 112
+	got := earlyBreakouts(bars, values)
+	if len(got) != 1 || got[0].Status != SetupConfirmed || got[0].ConfirmedOn == nil || !got[0].ConfirmedOn.Equal(bars[44].Date) {
+		t.Fatalf("got %+v", got)
+	}
+	pending := earlyBreakouts(bars[:44], values[:44])
+	if len(pending) != 1 || pending[0].Status != SetupPending || pending[0].ConfirmedOn != nil {
+		t.Errorf("pending: got %+v", pending)
+	}
+}
+
+// RSIBreakouts finds the early breakouts of a series of prices.
+func TestRSIBreakoutsReadThePrices(t *testing.T) {
+	bars := make([]Bar, 120)
+	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	price := 100.0
+	for i := range bars {
+		// Two falling rallies, then a sharp rise that stays below the first high.
+		switch {
+		case i < 30:
+			price -= 0.3
+		case i < 40:
+			price += 1.5
+		case i < 60:
+			price -= 1
+		case i < 66:
+			price += 1.2
+		case i < 90:
+			price -= 0.8
+		default:
+			price += 0.6
+		}
+		bars[i] = Bar{Date: day.AddDate(0, 0, i), Open: price, High: price + 0.5, Low: price - 0.5, Close: price}
+	}
+	want := earlyBreakouts(bars, rsiSeries(bars))
+	if got := RSIBreakouts(bars); len(got) != len(want) {
+		t.Errorf("RSIBreakouts() = %+v, want %+v", got, want)
+	}
+}

@@ -134,7 +134,7 @@ func TestDefinitionsDescribeTheirInput(t *testing.T) {
 			}
 		}
 	}
-	if got := settings.Groups(); len(got) != 8 || got[0] != settings.GroupHistory || got[7] != settings.GroupSite {
+	if got := settings.Groups(); len(got) != 9 || got[0] != settings.GroupHistory || got[8] != settings.GroupSite {
 		t.Errorf("groups = %v", got)
 	}
 }
@@ -151,5 +151,18 @@ func TestNumbersRejectOddForms(t *testing.T) {
 				t.Errorf("%s accepts %q", d.Key, v)
 			}
 		}
+	}
+}
+
+func TestSignalsAndTelegramSettings(t *testing.T) {
+	v := settings.Values{settings.SignalsMinLiquidity: "1000000", settings.TelegramBotUsername: "b3core_bot", settings.TelegramBotToken: "123:abc"}
+	if got := v.SignalsMinLiquidity(); got != 1e6 {
+		t.Errorf("SignalsMinLiquidity() = %v", got)
+	}
+	if token, username := v.Telegram(); token != "123:abc" || username != "b3core_bot" {
+		t.Errorf("Telegram() = %q, %q", token, username)
+	}
+	if got := (settings.Values{}).SignalsMinLiquidity(); got != 2.5e6 {
+		t.Errorf("default = %v", got)
 	}
 }

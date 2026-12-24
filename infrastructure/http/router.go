@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	appalerts "github.com/adirkuhn/b3core/application/alerts"
 	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
 	app "github.com/adirkuhn/b3core/application/identity"
 	appjobs "github.com/adirkuhn/b3core/application/jobs"
@@ -20,6 +21,7 @@ import (
 	appportfolio "github.com/adirkuhn/b3core/application/portfolio"
 	"github.com/adirkuhn/b3core/application/settings"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/alerts"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
@@ -196,6 +198,27 @@ type (
 	ResetSetting interface {
 		Execute(ctx context.Context, input settings.ResetSettingInput) error
 	}
+	// Signals lists the signals of the recent scans.
+	Signals interface {
+		List(ctx context.Context, f chart.SignalFilter) ([]chart.ListedSignal, int, error)
+	}
+	// AlertRules reads and changes the alert rule of a user.
+	AlertRules interface {
+		Get(ctx context.Context, user identity.Identity) (alerts.Rule, error)
+		Save(ctx context.Context, input appalerts.SaveRuleInput) (alerts.Rule, error)
+		Remove(ctx context.Context, user identity.Identity, origin events.Origin) error
+	}
+	// Notifications shows the notifications of a user.
+	Notifications interface {
+		List(ctx context.Context, user identity.Identity, limit int) (appalerts.Listed, error)
+		MarkRead(ctx context.Context, user identity.Identity, origin events.Origin) (int, error)
+	}
+	// Telegram links the Telegram chat of a user.
+	Telegram interface {
+		Status(ctx context.Context, user identity.Identity) (appalerts.TelegramStatus, error)
+		Link(ctx context.Context, user identity.Identity, origin events.Origin) (appalerts.TelegramLink, error)
+		Unlink(ctx context.Context, user identity.Identity, origin events.Origin) error
+	}
 	// Screener screens shares by the statements of their companies.
 	Screener interface {
 		Execute(ctx context.Context, input appfundamentals.ScreenInput) (appfundamentals.Screened, error)
@@ -266,7 +289,11 @@ type API struct {
 	ReopenLeg         ReopenLeg
 	Trades            Trades
 
-	Screener Screener
+	Screener      Screener
+	Signals       Signals
+	AlertRules    AlertRules
+	Notifications Notifications
+	Telegram      Telegram
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -336,6 +363,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.GET("/assets/:ticker/backtest/history", d.backtestHistory)
 	prices.GET("/assets/:ticker/fundamentals", d.getFundamentals)
 	prices.GET("/screener", d.screenShares)
+	prices.GET("/signals", d.listSignals)
 	prices.POST("/assets/:ticker/strategies", d.saveStrategy)
 	prices.GET("/suggestions", d.listSuggestions)
 	prices.GET("/ideas", d.listMarketIdeas)
@@ -355,6 +383,14 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.DELETE("/portfolio/imports/:id", d.deletePortfolioImport)
 	private.GET("/portfolio/:ticker/movements", d.listPortfolioMovements)
 	private.GET("/calendar/:date", getCalendarDay)
+	private.GET("/alerts/rules", d.getAlertRule)
+	private.PUT("/alerts/rules", d.saveAlertRule)
+	private.DELETE("/alerts/rules", d.removeAlertRule)
+	private.GET("/notifications", d.listNotifications)
+	private.POST("/notifications/read", d.readNotifications)
+	private.GET("/notifications/telegram", d.getTelegram)
+	account.POST("/notifications/telegram/link", d.linkTelegram)
+	account.DELETE("/notifications/telegram", d.unlinkTelegram)
 	return router, nil
 }
 

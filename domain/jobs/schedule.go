@@ -61,6 +61,7 @@ func (s Schedule) Due(now time.Time) []Slot {
 	add(DailyPrices, s.PricesAt)
 	add(B3Premiums, s.PricesAt)
 	add(Scenarios, s.PricesAt+afterPrices)
+	add(Signals, s.PricesAt+afterPrices)
 	add(Intraday, s.PricesAt+afterPrices) // the candles are checked against the daily prices
 	if s.HistoryYears > 0 {
 		// The sessions it plans wait until all other runs are done.

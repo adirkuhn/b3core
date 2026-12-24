@@ -1,0 +1,60 @@
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { Schemas } from '#lib/api/client.ts';
+import Page from './+page.svelte';
+
+const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => navigation);
+const state = vi.hoisted(() => ({ page: { url: new URL('http://localhost/signals?cursor=100') } }));
+vi.mock('$app/state', () => state);
+beforeEach(() => navigation.goto.mockReset());
+
+const signal: Schemas['Signal'] = {
+	uri: 'urn:b3lab:signal:PETR4:rsi_early_breakout:bullish:2026-12-18',
+	ticker: 'PETR4',
+	name: 'PETROBRAS PN',
+	close: 41,
+	distance: 0.025,
+	liquidity: 1.25e9,
+	confirmed_on: '2026-12-21',
+	setup: {
+		name: 'rsi_early_breakout',
+		direction: 'bullish',
+		date: '2026-12-18',
+		level: 40,
+		status: 'confirmed',
+		rsi_line: { from: { date: '2026-11-18', value: 68.23 }, to: { date: '2026-12-18', value: 51.4 } }
+	}
+} as Schemas['Signal'];
+
+const show = (items: Schemas['Signal'][]) =>
+	render(Page, { props: { data: { page: { items, total: items.length }, query: {} } } as never });
+
+it('lists each signal with its link, level and state', () => {
+	show([
+		signal,
+		{
+			...signal,
+			uri: 'x',
+			ticker: 'VALE3',
+			confirmed_on: undefined,
+			setup: { ...signal.setup, direction: 'bearish' }
+		}
+	]);
+	expect(screen.getByRole('link', { name: 'PETR4' }).getAttribute('href')).toBe('/assets/PETR4');
+	expect(screen.getByText(/Confirmed on Dec 21/)).toBeTruthy();
+	expect(screen.getByText('Waiting for the price', { selector: 'td' })).toBeTruthy();
+	expect(screen.getAllByText(/68\.2 → 51\.4/).length).toBe(2);
+	expect(screen.getByText('It is no investment advice.')).toBeTruthy();
+});
+
+it('says when nothing matches', () => {
+	show([]);
+	expect(screen.getByText(/No signal in the last 10 sessions/)).toBeTruthy();
+});
+
+it('changes the filter from the first page', async () => {
+	show([signal]);
+	await fireEvent.change(screen.getByLabelText('Direction'), { target: { value: 'bearish' } });
+	expect(navigation.goto).toHaveBeenCalledWith('?direction=bearish', { reset: false });
+});

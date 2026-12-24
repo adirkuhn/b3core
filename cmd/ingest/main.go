@@ -13,6 +13,7 @@ import (
 	"github.com/adirkuhn/b3core/application/jobs"
 	"github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	domain "github.com/adirkuhn/b3core/domain/jobs"
 	marketdata "github.com/adirkuhn/b3core/domain/market"
@@ -73,6 +74,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.Intraday:      work(market.NewImportIntraday(exchange, store)),
 		domain.Fundamentals: work(fundamentals.NewImport(transactor, cvm.NewClient(cvm.Host), postgres.FundamentalsRepository{},
 			recorder, now)),
+		domain.Signals: work(market.NewScanSignals(transactor, signalMarket{postgres.SignalRepository{}, postgres.MarketRepository{}},
+			postgres.SignalRepository{}, settings, recorder, now, chart.RSIBreakouts)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
 			settings, recorder, now, fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, settings))),
 	})
@@ -90,6 +93,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 type importer interface {
 	Execute(ctx context.Context, input market.ImportInput) (int, error)
+}
+
+// signalMarket joins the reads of the scan.
+type signalMarket struct {
+	postgres.SignalRepository
+	postgres.MarketRepository
 }
 
 func work(uc importer) jobs.Work {

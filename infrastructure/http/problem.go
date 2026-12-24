@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	app "github.com/adirkuhn/b3core/application/observability"
+	"github.com/adirkuhn/b3core/domain/alerts"
 	"github.com/adirkuhn/b3core/domain/fundamentals"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/jobs"
@@ -109,6 +110,10 @@ var expected = []struct {
 	{jobs.ErrUnknownJob, http.StatusNotFound, "NOT_FOUND", nil},
 	{jobs.ErrInvalidDate, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"date", "INVALID_DATE"}}},
 	{jobs.ErrAlreadyQueued, http.StatusConflict, "ALREADY_QUEUED", nil},
+	{alerts.ErrInvalidRule, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tickers", "INVALID_RULE"}}},
+	{alerts.ErrNoRule, http.StatusNotFound, "NOT_FOUND", nil},
+	{alerts.ErrNotLinked, http.StatusNotFound, "NOT_FOUND", nil},
+	{alerts.ErrTelegramUnavailable, http.StatusConflict, "TELEGRAM_NOT_CONFIGURED", nil},
 	{tenancy.ErrInvalidName, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tenant_name", "INVALID_NAME"}}},
 }
 

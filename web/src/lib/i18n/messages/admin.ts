@@ -115,6 +115,31 @@ const en = {
 	'setting.group.site': 'Site and login',
 	'setting.group.site.intro':
 		'The address of the platform and the Google login. Without a Google client, users sign in with email and password only.',
+	'setting.group.screener': 'Stock screener',
+	'setting.group.screener.intro':
+		'The default thresholds of the screener and the least traded value of a screened share. Users can change the thresholds for their own screen.',
+	'setting.screener.liquidity_sessions.label': 'Sessions of the average',
+	'setting.screener.liquidity_sessions.help': 'Sessions over which the traded value is averaged.',
+	'setting.screener.liquidity_sessions.unit': 'sessions',
+	'setting.screener.min_liquidity.label': 'Least traded value',
+	'setting.screener.min_liquidity.help':
+		'Average traded value per session, in reais, for a share to be screened.',
+	'setting.screener.min_liquidity.unit': 'reais',
+	'setting.screener.min_dividend_yield.label': 'Least dividend yield',
+	'setting.screener.min_dividend_yield.help':
+		'Average yield of five ordinary years above which a share passes.',
+	'setting.screener.min_price_earnings.label': 'Lowest P/E',
+	'setting.screener.min_price_earnings.help':
+		'Price to earnings below which a share fails: a very low P/E is often a one-off profit.',
+	'setting.screener.max_price_earnings.label': 'Highest P/E',
+	'setting.screener.max_price_earnings.help': 'Price to earnings above which a share fails.',
+	'setting.screener.min_return_on_equity.label': 'Least ROE',
+	'setting.screener.min_return_on_equity.help': 'Return on equity of the last 12 months that passes.',
+	'setting.screener.min_net_margin.label': 'Least net margin',
+	'setting.screener.min_net_margin.help': 'Net margin of the last 12 months that passes.',
+	'setting.screener.max_net_debt_to_ebitda.label': 'Highest net debt to EBITDA',
+	'setting.screener.max_net_debt_to_ebitda.help':
+		'Net debt over EBITDA below which a share passes; net cash always passes.',
 	'setting.group.other': 'Other',
 	'setting.group.other.intro': 'Settings that this screen does not describe yet.',
 	'setting.market.history_years.label': 'Years of history',
@@ -315,6 +340,30 @@ const pt: Record<keyof typeof en, string> = {
 	'setting.group.site': 'Site e login',
 	'setting.group.site.intro':
 		'O endereço da plataforma e o login com Google. Sem um cliente Google, os usuários entram só com e-mail e senha.',
+	'setting.group.screener': 'Screener de ações',
+	'setting.group.screener.intro':
+		'Os limites padrão do screener e o mínimo negociado de uma ação filtrada. Cada usuário pode mudar os limites na própria tela.',
+	'setting.screener.liquidity_sessions.label': 'Pregões da média',
+	'setting.screener.liquidity_sessions.help': 'Pregões sobre os quais se calcula a média do valor negociado.',
+	'setting.screener.liquidity_sessions.unit': 'pregões',
+	'setting.screener.min_liquidity.label': 'Mínimo negociado',
+	'setting.screener.min_liquidity.help':
+		'Valor médio negociado por pregão, em reais, para uma ação entrar no screener.',
+	'setting.screener.min_liquidity.unit': 'reais',
+	'setting.screener.min_dividend_yield.label': 'DY mínimo',
+	'setting.screener.min_dividend_yield.help': 'DY médio de cinco anos comuns acima do qual uma ação passa.',
+	'setting.screener.min_price_earnings.label': 'P/L mínimo',
+	'setting.screener.min_price_earnings.help':
+		'P/L abaixo do qual uma ação não passa: um P/L muito baixo costuma ser lucro não recorrente.',
+	'setting.screener.max_price_earnings.label': 'P/L máximo',
+	'setting.screener.max_price_earnings.help': 'P/L acima do qual uma ação não passa.',
+	'setting.screener.min_return_on_equity.label': 'ROE mínimo',
+	'setting.screener.min_return_on_equity.help': 'Retorno sobre o patrimônio dos últimos 12 meses que passa.',
+	'setting.screener.min_net_margin.label': 'Margem líquida mínima',
+	'setting.screener.min_net_margin.help': 'Margem líquida dos últimos 12 meses que passa.',
+	'setting.screener.max_net_debt_to_ebitda.label': 'Dívida líquida/EBITDA máxima',
+	'setting.screener.max_net_debt_to_ebitda.help':
+		'Dívida líquida sobre EBITDA abaixo da qual uma ação passa; caixa líquido sempre passa.',
 	'setting.group.other': 'Outras',
 	'setting.group.other.intro': 'Configurações que esta tela ainda não descreve.',
 	'setting.market.history_years.label': 'Anos de histórico',
