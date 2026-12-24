@@ -11,6 +11,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
@@ -91,6 +92,9 @@ func TestDefaultsAreValidAndUsed(t *testing.T) {
 	if got := changed.Rules(); got != (strategy.Rules{MaxDebitShare: 0.3, DebitMinSessions: 25, RateMinYield: 0.015,
 		CheapRank: 0.2, CheapPercentile: 0.25, RichRank: 0.6, RichPercentile: 0.7, Premium: true, MarginShock: 0.2}) {
 		t.Errorf("rules = %+v", got)
+	}
+	if got := none.Checks(); got != (journal.CheckRules{RollExtrinsic: 0.3, RollReduction: 0.1, MeshStep: 0.03}) {
+		t.Errorf("checks = %+v", got)
 	}
 	some := settings.Values{settings.QuotesInterval: "15", settings.QuotesTickers: "PETR4,VALE3", settings.TrendADX: "20.5"}
 	if some.Schedule().QuotesEvery != 15*time.Minute || len(some.QuotedTickers()) != 2 || some.Thresholds().TrendADX != 20.5 {

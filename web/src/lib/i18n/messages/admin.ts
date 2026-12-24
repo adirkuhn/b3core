@@ -172,6 +172,17 @@ const en = {
 	'setting.chart.rsi_oversold.label': 'Oversold (RSI)',
 	'setting.chart.rsi_oversold.help':
 		'The RSI below which an asset counts as oversold, which can call a rise. 30 is the usual level; 20 only flags the extremes.',
+	'setting.strategy.mesh_step.label': 'Step of a mesh of fences',
+	'setting.strategy.mesh_step.help':
+		'Rise of the close past the last lot of a mesh of fences that tells the user to set up another lot.',
+	'setting.strategy.mesh_step.unit': '% of the price',
+	'setting.strategy.roll_extrinsic.label': 'Least time value of a roll',
+	'setting.strategy.roll_extrinsic.help':
+		'Added, with a month of the Selic on the strike, to the value in the money of an option sold, for the least price of the next series.',
+	'setting.strategy.roll_extrinsic.unit': 'reais',
+	'setting.strategy.roll_reduction.label': 'Options left behind at a roll',
+	'setting.strategy.roll_reduction.help': 'Share of the options sold that a roll does not sell again.',
+	'setting.strategy.roll_reduction.unit': '% of the options',
 	'setting.strategy.margin_shock.label': 'Shock of the margin estimate',
 	'setting.strategy.margin_shock.help':
 		'How far the price may move, down or up, in the margin estimate of each idea. It is an estimate, not the margin of B3.',
@@ -400,6 +411,17 @@ const pt: Record<keyof typeof en, string> = {
 	'setting.chart.rsi_oversold.label': 'Sobrevendido (IFR)',
 	'setting.chart.rsi_oversold.help':
 		'O IFR abaixo do qual um ativo conta como sobrevendido, o que pode antecipar uma alta. 30 é o nível usual; 20 só marca os extremos.',
+	'setting.strategy.mesh_step.label': 'Passo da malha de fences',
+	'setting.strategy.mesh_step.help':
+		'Alta do fechamento acima do último lote de uma malha de fences que avisa para montar outro lote.',
+	'setting.strategy.mesh_step.unit': '% do preço',
+	'setting.strategy.roll_extrinsic.label': 'Menor valor extrínseco da rolagem',
+	'setting.strategy.roll_extrinsic.help':
+		'Somado, com um mês da Selic sobre o strike, ao intrínseco da opção vendida, para o menor preço da nova série.',
+	'setting.strategy.roll_extrinsic.unit': 'reais',
+	'setting.strategy.roll_reduction.label': 'Opções deixadas na rolagem',
+	'setting.strategy.roll_reduction.help': 'Parte das opções vendidas que a rolagem não vende de novo.',
+	'setting.strategy.roll_reduction.unit': '% das opções',
 	'setting.strategy.margin_shock.label': 'Choque da margem estimada',
 	'setting.strategy.margin_shock.help':
 		'Quanto o preço pode andar, para baixo ou para cima, na margem estimada de cada ideia. É uma estimativa, não a margem da B3.',

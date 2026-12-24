@@ -129,6 +129,10 @@ type (
 	BacktestHistory interface {
 		Execute(ctx context.Context, input appstrategy.HistoryInput) (appstrategy.History, error)
 	}
+	// PlanTrade sets the plan of an open trade.
+	PlanTrade interface {
+		Execute(ctx context.Context, input appjournal.PlanTradeInput) (journal.Trade, error)
+	}
 	// AdjustTrade corrects the entry of an open trade.
 	AdjustTrade interface {
 		Execute(ctx context.Context, input appjournal.AdjustTradeInput) (journal.Trade, error)
@@ -293,6 +297,7 @@ type API struct {
 	OpenTrade         OpenTrade
 	CloseTrade        CloseTrade
 	AdjustTrade       AdjustTrade
+	PlanTrade         PlanTrade
 	Backtest          Backtest
 	BacktestHistory   BacktestHistory
 	CloseLeg          CloseLeg
@@ -386,6 +391,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/trades/:id", d.getTrade)
 	private.POST("/trades/:id/close", d.closeTrade)
 	private.PUT("/trades/:id", d.adjustTrade)
+	private.PUT("/trades/:id/plan", d.planTrade)
 	private.POST("/trades/:id/legs/:position/exit", d.closeLeg)
 	private.DELETE("/trades/:id/legs/:position/exit", d.reopenLeg)
 	private.GET("/portfolio", d.getPortfolio)

@@ -71,7 +71,9 @@ type Trade struct {
 	// Exit is nil while the trade is open.
 	Exit *Exit
 	// Legs are empty in trades entered by their net price only.
-	Legs      []Leg
+	Legs []Leg
+	// Plan is nil until the user sets one.
+	Plan      *Plan
 	Notes     string
 	CreatedAt time.Time
 }
@@ -179,4 +181,14 @@ type Trades interface {
 	// Save stores the entry, the legs and the exit of a trade found for update.
 	Save(ctx context.Context, trade Trade) error
 	Summary(ctx context.Context, userID uuid.UUID) (Summary, error)
+	// SavePlan stores the plan of an open trade, or returns ErrClosed.
+	SavePlan(ctx context.Context, trade Trade) error
+}
+
+// OpenTrades reads the open trades of a tenant across its users, for the
+// checks after each session.
+type OpenTrades interface {
+	Open(ctx context.Context) ([]Trade, error)
+	// Tenants returns the tenants with an open trade.
+	Tenants(ctx context.Context) ([]uuid.UUID, error)
 }

@@ -35,6 +35,30 @@ func (h *WatchChecker) EventType() string { return events.TypeSessionAnalysed }
 
 // Handle implements Handler.
 func (h *WatchChecker) Handle(ctx context.Context, event eventwire.Envelope) error {
+	return checkSession(ctx, h.checker, event)
+}
+
+// JournalChecker checks the open trades when a session is analysed, the
+// same way as WatchChecker.
+type JournalChecker struct{ checker Checker }
+
+var _ Handler = (*JournalChecker)(nil)
+
+// NewJournalChecker returns the handler.
+func NewJournalChecker(c Checker) *JournalChecker { return &JournalChecker{c} }
+
+// Name implements Handler.
+func (h *JournalChecker) Name() string { return "journal_checker" }
+
+// EventType implements Handler.
+func (h *JournalChecker) EventType() string { return events.TypeSessionAnalysed }
+
+// Handle implements Handler.
+func (h *JournalChecker) Handle(ctx context.Context, event eventwire.Envelope) error {
+	return checkSession(ctx, h.checker, event)
+}
+
+func checkSession(ctx context.Context, checker Checker, event eventwire.Envelope) error {
 	var payload events.SessionPayload
 	if err := json.Unmarshal(event.Payload, &payload); err != nil {
 		return fmt.Errorf("decode payload: %w", err)
@@ -43,5 +67,5 @@ func (h *WatchChecker) Handle(ctx context.Context, event eventwire.Envelope) err
 	if err != nil {
 		return fmt.Errorf("session date: %w", err)
 	}
-	return h.checker.Execute(tenant.Detached(ctx), date, originOf(event))
+	return checker.Execute(tenant.Detached(ctx), date, originOf(event))
 }

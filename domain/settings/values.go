@@ -8,6 +8,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/fundamentals"
 	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -49,6 +50,11 @@ func (v Values) Rules() strategy.Rules {
 		RateMinYield: v.number(RateMinYield), CheapRank: v.number(CheapIVRank), CheapPercentile: v.number(CheapIVPercentile),
 		RichRank: v.number(RichIVRank), RichPercentile: v.number(RichIVPercentile), Premium: v.Get(ShortPremium) == "on",
 		MarginShock: v.number(MarginShock)}
+}
+
+// Checks returns the numbers of the checks of the journal.
+func (v Values) Checks() journal.CheckRules {
+	return journal.CheckRules{RollExtrinsic: v.number(RollExtrinsic), RollReduction: v.number(RollReduction), MeshStep: v.number(MeshStep)}
 }
 
 // Schedule returns the configuration of the jobs.

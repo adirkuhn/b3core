@@ -3,7 +3,9 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	appjournal "github.com/adirkuhn/b3core/application/journal"
 	appmarket "github.com/adirkuhn/b3core/application/market"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/alerts"
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
@@ -451,4 +454,98 @@ func TestBacktestFollowsTheIdeasOfAPastSession(t *testing.T) {
 	if _, err := backtest.Execute(t.Context(), appstrategy.BacktestInput{User: user, Ticker: "ABCD4", Date: dates[len(dates)-1]}); !errors.Is(err, strategy.ErrNoLaterSessions) {
 		t.Errorf("the last session: %v", err)
 	}
+}
+
+func TestTradePlansAndOpenTrades(t *testing.T) {
+	owner := pgtest.ConnectAsAdmin(t)
+	a, b := seedUser(t), seedUser(t)
+	exec(t, owner, `INSERT INTO assets (ticker, isin, name, class, kind) VALUES ('PLAN4', 'BRPLAN', 'PLAN', 'PN', 'stock') ON CONFLICT DO NOTHING`)
+	tradeOf := func(u seededUser, closed bool) string {
+		structure := "itm_gut"
+		if closed {
+			structure = "covered_gut"
+		}
+		suggestion, trade := uuid.NewString(), uuid.NewString()
+		exec(t, owner, `INSERT INTO suggestions (id, tenant_id, user_id, underlying, structure, regime, iv_bracket, season, date, expiry, legs, levels, prob_chart, prob_theoretical)
+			VALUES ($1, $2, $3, 'PLAN4', $4, 'range', 'high', 'none', '2026-12-18', '2027-01-15', '[]', '{"entry":40}', 0.5, 0.5)`,
+			suggestion, u.tenant, u.id, structure)
+		exec(t, owner, `INSERT INTO trades (id, tenant_id, user_id, suggestion_id, quantity, entry_price, opened_on) VALUES ($1, $2, $3, $4, 1, -1, '2026-12-18')`,
+			trade, u.tenant, u.id, suggestion)
+		if closed {
+			exec(t, owner, `UPDATE trades SET exit_price = 0, closed_on = '2026-12-21', exit_reason = 'manual' WHERE id = $1`, trade)
+		}
+		exec(t, owner, `INSERT INTO trade_legs (tenant_id, trade_id, position, side, instrument, ticker, strike, expiry, quantity, entry_price)
+			VALUES ($1, $2, 1, 'sell', 'put', 'PLANM420', 42, '2027-01-15', 100, 25000)`, u.tenant, trade)
+		return trade
+	}
+	open, closed := tradeOf(a, false), tradeOf(a, true)
+	tradeOf(b, false)
+	var r postgres.TradeRepository
+	now := time.Date(2026, 12, 22, 21, 0, 0, 0, time.UTC)
+	inTenantOf(t, a.tenant)(func(ctx context.Context) error {
+		trade, err := r.Find(ctx, uuid.MustParse(a.id), uuid.MustParse(open))
+		if err != nil || trade.Plan != nil {
+			return fmt.Errorf("Find() = %+v, %w", trade, err)
+		}
+		if err := trade.SetPlan(journal.PlanInput{StopLoss: new(300.0), ManageAt: new(39.0)}, 40, now); err != nil {
+			return err
+		}
+		if err := r.SavePlan(ctx, trade); err != nil {
+			return err
+		}
+		back, err := r.Find(ctx, uuid.MustParse(a.id), trade.ID)
+		if err != nil || back.Plan == nil || *back.Plan.StopLoss != 300 || *back.Plan.ManageFrom != 40 || back.Plan.TakeProfit != nil ||
+			!back.Plan.UpdatedAt.Equal(now) {
+			t.Errorf("plan read back = %+v, %v", back.Plan, err)
+		}
+		empty := back
+		empty.Plan = nil
+		if err := r.SavePlan(ctx, empty); err != nil {
+			return err
+		}
+		if cleared, _ := r.Find(ctx, empty.UserID, empty.ID); cleared.Plan != nil {
+			t.Errorf("removed plan read back = %+v", cleared.Plan)
+		}
+		if err := r.SavePlan(ctx, trade); err != nil {
+			return err
+		}
+		gone, _ := r.Find(ctx, uuid.MustParse(a.id), uuid.MustParse(closed))
+		gone.Plan = trade.Plan
+		if err := r.SavePlan(ctx, gone); !errors.Is(err, journal.ErrClosed) {
+			t.Errorf("plan of a closed trade: %v", err)
+		}
+		all, err := r.Open(ctx)
+		if err != nil || len(all) != 1 || all[0].ID != trade.ID || len(all[0].Legs) != 1 || all[0].Plan == nil {
+			t.Errorf("Open() = %+v, %v", all, err)
+		}
+		tenants, err := r.Tenants(ctx)
+		if err != nil || !slices.Contains(tenants, uuid.MustParse(a.tenant)) || !slices.Contains(tenants, uuid.MustParse(b.tenant)) {
+			t.Errorf("Tenants() = %v, %v", tenants, err)
+		}
+
+		// The notifications of the journal name the trade, and are told once.
+		var notes postgres.AlertRepository
+		roll := alerts.Notification{ID: uuid.New(), UserID: trade.UserID, Kind: alerts.RollDue, Ticker: "PLAN4", Date: now, Structure: "itm_gut",
+			TradeID: trade.ID, Leg: "PLANM420", Quantity: 90, Price: new(1.0), Level: new(1.65), Expiry: new(trade.Legs[0].Expiry), CreatedAt: now}
+		for i, want := range []bool{true, false} {
+			again := roll
+			again.ID = uuid.New()
+			if added, err := notes.AddNotification(ctx, uuid.MustParse(a.tenant), again); err != nil || added != want {
+				t.Errorf("add %d = %v, %v", i, added, err)
+			}
+		}
+		for leg, want := range map[string]bool{"PLANM420": true, "": false, "OTHER": false} {
+			if told, err := notes.Told(ctx, trade.ID, alerts.RollDue, leg, now.Add(-time.Hour)); err != nil || told != want {
+				t.Errorf("told %q = %v, %v", leg, told, err)
+			}
+		}
+		if told, _ := notes.Told(ctx, trade.ID, alerts.RollDue, "PLANM420", now.Add(time.Hour)); told {
+			t.Error("told after a new plan")
+		}
+		listed, _, err := notes.Notifications(ctx, trade.UserID, 10)
+		if err != nil || len(listed) != 1 || listed[0].TradeID != trade.ID || listed[0].Leg != "PLANM420" || listed[0].Quantity != 90 {
+			t.Errorf("Notifications() = %+v, %v", listed, err)
+		}
+		return nil
+	})
 }

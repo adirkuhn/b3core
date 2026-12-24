@@ -119,11 +119,44 @@
 		});
 	}
 
+	// The plan: a stop and a target of the whole trade, and a price of the share to manage it.
+	const stopped = $derived(['bull_put_spread', 'bear_call_spread', 'iron_condor'].includes(trade.structure));
+	let planning = $state(false);
+	let stopLoss = $state<number | undefined>();
+	let takeProfit = $state<number | undefined>();
+	let manageAt = $state<number | undefined>();
+	/** An empty number field binds to null or undefined. */
+	const given = (n: number | null | undefined) => (typeof n === 'number' && n > 0 ? n : undefined);
+
+	function startPlanning() {
+		stopLoss = trade.plan?.stop_loss;
+		takeProfit = trade.plan?.take_profit;
+		manageAt = trade.plan?.manage_at;
+		planning = true;
+	}
+
+	function savePlan(event: SubmitEvent) {
+		event.preventDefault();
+		return action.run(async () => {
+			const stop = given(stopLoss);
+			const target = given(takeProfit);
+			const manage = stopped ? undefined : given(manageAt);
+			const body = {
+				...(stop !== undefined && { stop_loss: stop }),
+				...(target !== undefined && { take_profit: target }),
+				...(manage !== undefined && { manage_at: manage })
+			};
+			await call(api.PUT('/api/v1/trades/{id}/plan', { params: { path }, body }));
+			planning = false;
+			await invalidateAll();
+		});
+	}
+
 	const result = (amount: number, gain: string, loss: string) =>
 		t((amount < 0 ? loss : gain) as Parameters<typeof t>[0], { amount: formatMoney(Math.abs(amount)) });
 </script>
 
-<article>
+<article id="trade-{trade.id}">
 	<div class="summary">
 		<h3><a href="/assets/{trade.underlying}">{trade.underlying}</a> {structureName(trade.structure)}</h3>
 		<p>
@@ -154,6 +187,26 @@
 						{trade.open_profit === undefined
 							? t('journal.open_unknown')
 							: result(trade.open_profit, 'journal.open_gain', 'journal.open_loss')}
+					</span>
+				{/if}
+			</p>
+		{/if}
+		{#if open && trade.plan}
+			<p class="plan">
+				{#if trade.plan.stop_loss !== undefined}
+					<span>{t('journal.plan_stop', { amount: formatMoney(trade.plan.stop_loss) })}</span>
+				{/if}
+				{#if trade.plan.take_profit !== undefined}
+					<span>{t('journal.plan_target', { amount: formatMoney(trade.plan.take_profit) })}</span>
+				{/if}
+				{#if trade.plan.manage_at !== undefined}
+					<span>
+						{t(
+							trade.plan.manage_from !== undefined && trade.plan.manage_at < trade.plan.manage_from
+								? 'journal.plan_manage_fall'
+								: 'journal.plan_manage_rise',
+							{ price: formatPrice(trade.plan.manage_at) }
+						)}
 					</span>
 				{/if}
 			</p>
@@ -358,6 +411,52 @@
 					<button type="button" onclick={() => (editing = false)}>{t('journal.cancel')}</button>
 				</div>
 			</form>
+		{:else if planning}
+			<form class="stack" onsubmit={savePlan}>
+				<p class="small">{t(stopped ? 'journal.plan_help_stopped' : 'journal.plan_help')}</p>
+				<div class="row">
+					<div class="field">
+						<label for="ps-{trade.id}">{t('journal.plan_stop_loss')}</label>
+						<input
+							id="ps-{trade.id}"
+							type="number"
+							min="0.01"
+							max="1000000000"
+							step="0.01"
+							required={stopped}
+							bind:value={stopLoss}
+						/>
+					</div>
+					<div class="field">
+						<label for="pt-{trade.id}">{t('journal.plan_take_profit')}</label>
+						<input
+							id="pt-{trade.id}"
+							type="number"
+							min="0.01"
+							max="1000000000"
+							step="0.01"
+							bind:value={takeProfit}
+						/>
+					</div>
+					{#if !stopped}
+						<div class="field">
+							<label for="pm-{trade.id}">{t('journal.plan_manage_at')}</label>
+							<input
+								id="pm-{trade.id}"
+								type="number"
+								min="0.01"
+								max="1000000"
+								step="0.01"
+								bind:value={manageAt}
+							/>
+						</div>
+					{/if}
+				</div>
+				<div class="row">
+					<button type="submit" disabled={action.busy}>{t('journal.plan_save')}</button>
+					<button type="button" onclick={() => (planning = false)}>{t('journal.cancel')}</button>
+				</div>
+			</form>
 		{:else if closing}
 			<form class="stack" onsubmit={close}>
 				<div class="row">
@@ -414,6 +513,7 @@
 					</button>
 				{/if}
 				<button type="button" onclick={startEditing}>{t('journal.edit_entry')}</button>
+				<button type="button" onclick={startPlanning}>{t('journal.plan')}</button>
 			</div>
 		{/if}
 	{/if}
@@ -441,6 +541,15 @@
 		flex-wrap: wrap;
 		gap: 1rem;
 		font-weight: 600;
+	}
+	.plan {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem;
+	}
+	.small {
+		color: var(--muted);
+		font-size: 0.9rem;
 	}
 	.notes {
 		white-space: pre-line;

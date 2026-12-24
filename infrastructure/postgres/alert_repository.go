@@ -33,6 +33,7 @@ type ruleRow struct {
 	WatchLevels bool
 	WatchSetups bool
 	WatchIdeas  bool
+	Journal     bool
 	UpdatedAt   time.Time
 }
 
@@ -40,12 +41,13 @@ func (r ruleRow) toDomain() alerts.Rule {
 	var tickers []string
 	_ = json.Unmarshal([]byte(r.Tickers), &tickers) // PostgreSQL wrote it
 	return alerts.Rule{UserID: r.UserID, RuleInput: alerts.RuleInput{Bullish: r.Bullish, Bearish: r.Bearish, Tickers: tickers,
-		OnConfirm: r.OnConfirm, Telegram: r.Telegram, WatchLevels: r.WatchLevels, WatchSetups: r.WatchSetups, WatchIdeas: r.WatchIdeas},
+		OnConfirm: r.OnConfirm, Telegram: r.Telegram, WatchLevels: r.WatchLevels, WatchSetups: r.WatchSetups, WatchIdeas: r.WatchIdeas,
+		Journal: r.Journal},
 		UpdatedAt: r.UpdatedAt}
 }
 
 const ruleColumns = "user_id, bullish, bearish, array_to_json(tickers)::text AS tickers, on_confirm, telegram, " +
-	"watch_levels, watch_setups, watch_ideas, updated_at"
+	"watch_levels, watch_setups, watch_ideas, journal, updated_at"
 
 // Rule implements alerts.Repository.
 func (AlertRepository) Rule(ctx context.Context, user uuid.UUID) (alerts.Rule, error) {
@@ -78,13 +80,14 @@ func (AlertRepository) SaveRule(ctx context.Context, tenant uuid.UUID, r alerts.
 		return err
 	}
 	err = tx.Exec(`INSERT INTO alert_rules (tenant_id, user_id, bullish, bearish, tickers, on_confirm, telegram,
-			watch_levels, watch_setups, watch_ideas, updated_at)
-		VALUES (?, ?, ?, ?, ARRAY(SELECT json_array_elements_text(?::json)), ?, ?, ?, ?, ?, ?)
+			watch_levels, watch_setups, watch_ideas, journal, updated_at)
+		VALUES (?, ?, ?, ?, ARRAY(SELECT json_array_elements_text(?::json)), ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (tenant_id, user_id) DO UPDATE SET bullish = excluded.bullish, bearish = excluded.bearish, tickers = excluded.tickers,
 			on_confirm = excluded.on_confirm, telegram = excluded.telegram, watch_levels = excluded.watch_levels,
-			watch_setups = excluded.watch_setups, watch_ideas = excluded.watch_ideas, updated_at = excluded.updated_at`,
+			watch_setups = excluded.watch_setups, watch_ideas = excluded.watch_ideas, journal = excluded.journal,
+			updated_at = excluded.updated_at`,
 		tenant, r.UserID, r.Bullish, r.Bearish, string(encoded), r.OnConfirm, r.Telegram, r.WatchLevels, r.WatchSetups, r.WatchIdeas,
-		r.UpdatedAt).Error
+		r.Journal, r.UpdatedAt).Error
 	if err != nil {
 		return fmt.Errorf("save alert rule: %w", err)
 	}
@@ -144,6 +147,9 @@ type notificationRow struct {
 	Structure   *string
 	Cost        *float64
 	Expiry      *time.Time
+	TradeID     *uuid.UUID
+	Leg         *string
+	Quantity    *int64
 	CreatedAt   time.Time
 	ReadAt      *time.Time
 	Unread      int
@@ -157,14 +163,21 @@ func text(v *string) string {
 }
 
 func (r notificationRow) toDomain() alerts.Notification {
-	return alerts.Notification{ID: r.ID, UserID: r.UserID, Kind: alerts.Kind(r.Kind), Ticker: r.Ticker, Date: r.Date,
+	n := alerts.Notification{ID: r.ID, UserID: r.UserID, Kind: alerts.Kind(r.Kind), Ticker: r.Ticker, Date: r.Date,
 		Setup: chart.SetupName(text(r.Setup)), Direction: chart.Direction(text(r.Direction)), ConfirmedOn: r.ConfirmedOn, Level: r.Level,
 		Mark: alerts.Mark(text(r.Mark)), Price: r.Price, Structure: text(r.Structure), Cost: r.Cost, Expiry: r.Expiry,
-		CreatedAt: r.CreatedAt, ReadAt: r.ReadAt}
+		CreatedAt: r.CreatedAt, ReadAt: r.ReadAt, Leg: text(r.Leg)}
+	if r.TradeID != nil {
+		n.TradeID = *r.TradeID
+	}
+	if r.Quantity != nil {
+		n.Quantity = *r.Quantity
+	}
+	return n
 }
 
 const notificationColumns = "id, user_id, kind, ticker, setup, direction, date, level, confirmed_on, mark, price, structure, cost, expiry, " +
-	"created_at, read_at"
+	"trade_id, leg, quantity, created_at, read_at"
 
 // AddNotification implements alerts.Repository.
 func (AlertRepository) AddNotification(ctx context.Context, tenant uuid.UUID, n alerts.Notification) (bool, error) {
@@ -173,10 +186,11 @@ func (AlertRepository) AddNotification(ctx context.Context, tenant uuid.UUID, n 
 		return false, err
 	}
 	added := tx.Exec(`INSERT INTO notifications (id, tenant_id, user_id, kind, ticker, setup, direction, date, level, confirmed_on,
-			mark, price, structure, cost, expiry, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?::date, ?, ?, ?, ?, ?::date, ?) ON CONFLICT DO NOTHING`,
+			mark, price, structure, cost, expiry, trade_id, leg, quantity, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?::date, ?, ?, ?, ?, ?::date, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		n.ID, tenant, n.UserID, string(n.Kind), n.Ticker, optional(string(n.Setup)), optional(string(n.Direction)), n.Date.Format(time.DateOnly),
-		n.Level, day(n.ConfirmedOn), optional(string(n.Mark)), n.Price, optional(n.Structure), n.Cost, day(n.Expiry), n.CreatedAt)
+		n.Level, day(n.ConfirmedOn), optional(string(n.Mark)), n.Price, optional(n.Structure), n.Cost, day(n.Expiry),
+		tradeOf(n.TradeID), optional(n.Leg), quantityOf(n.Quantity), n.CreatedAt)
 	if added.Error != nil {
 		return false, fmt.Errorf("add notification: %w", added.Error)
 	}
@@ -327,4 +341,34 @@ func mapped[S, T any](items []S, view func(S) T) []T {
 		out[i] = view(item)
 	}
 	return out
+}
+
+// tradeOf is NULL for a notification of no trade.
+func tradeOf(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
+func quantityOf(q int64) *int64 {
+	if q == 0 {
+		return nil
+	}
+	return &q
+}
+
+// Told implements journal checks: whether a kind was told for a trade since
+// a time, for one leg when leg is not empty.
+func (AlertRepository) Told(ctx context.Context, trade uuid.UUID, kind alerts.Kind, leg string, since time.Time) (bool, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	var told bool
+	if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM notifications WHERE trade_id = ? AND kind = ? AND coalesce(leg, '') = ? AND created_at >= ?)`,
+		trade, string(kind), leg, since).Scan(&told).Error; err != nil {
+		return false, fmt.Errorf("told: %w", err)
+	}
+	return told, nil
 }

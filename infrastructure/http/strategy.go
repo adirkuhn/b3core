@@ -340,6 +340,21 @@ type tradeView struct {
 	Legs           []tradeLegView `json:"legs,omitempty"`
 	RealisedProfit *float64       `json:"realised_profit,omitempty"`
 	OpenProfit     *float64       `json:"open_profit,omitempty"`
+	Plan           *tradePlanView `json:"plan,omitempty"`
+}
+
+type tradePlanView struct {
+	StopLoss   *float64  `json:"stop_loss,omitempty"`
+	TakeProfit *float64  `json:"take_profit,omitempty"`
+	ManageAt   *float64  `json:"manage_at,omitempty"`
+	ManageFrom *float64  `json:"manage_from,omitempty"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type tradePlan struct {
+	StopLoss   *float64 `json:"stop_loss" validate:"omitempty,gt=0,lte=1000000000"`
+	TakeProfit *float64 `json:"take_profit" validate:"omitempty,gt=0,lte=1000000000"`
+	ManageAt   *float64 `json:"manage_at" validate:"omitempty,gt=0,lte=1000000"`
 }
 
 type tradeLegView struct {
@@ -404,7 +419,28 @@ func viewTrade(t journal.Trade) tradeView {
 	if profit, closed := t.Profit(); closed {
 		view.ExitPrice, view.ClosedOn, view.ExitReason, view.Profit = &t.Exit.Price, formatDate(t.Exit.Day), string(t.Exit.Reason), &profit
 	}
+	if p := t.Plan; p != nil {
+		view.Plan = &tradePlanView{StopLoss: p.StopLoss, TakeProfit: p.TakeProfit, ManageAt: p.ManageAt, ManageFrom: p.ManageFrom, UpdatedAt: p.UpdatedAt}
+	}
 	return view
+}
+
+func (d API) planTrade(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var body tradePlan
+	if !decode(c, &body) {
+		return
+	}
+	in := journal.PlanInput{StopLoss: body.StopLoss, TakeProfit: body.TakeProfit, ManageAt: body.ManageAt}
+	trade, err := d.PlanTrade.Execute(c.Request.Context(), appjournal.PlanTradeInput{User: userOf(c), TradeID: id, Plan: in, Origin: originOf(c)})
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewMarked(appjournal.Marked{Trade: trade}))
 }
 
 func (d API) openTrade(c *gin.Context) {

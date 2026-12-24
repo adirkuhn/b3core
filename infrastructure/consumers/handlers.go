@@ -7,6 +7,8 @@ type Deps struct {
 	Notifier  Notifier
 	Deliverer Deliverer
 	Checker   Checker
+	// Journal checks the open trades against a session.
+	Journal Checker
 }
 
 // Handlers returns every event handler of the platform.
@@ -17,6 +19,7 @@ func Handlers(d Deps) []Handler {
 		NewSignalConfirmedNotifier(d.Notifier),
 		NewTelegramSender(d.Deliverer),
 		NewWatchChecker(d.Checker),
+		NewJournalChecker(d.Journal),
 	}
 }
 

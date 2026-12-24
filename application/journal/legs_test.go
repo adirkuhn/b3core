@@ -10,9 +10,11 @@ import (
 
 	appjournal "github.com/adirkuhn/b3core/application/journal"
 	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/journal"
+	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -180,4 +182,42 @@ func TestBrowseMarksTheOpenLegs(t *testing.T) {
 
 func originOf(user identity.Identity) events.Origin {
 	return events.Origin{ActorURI: identity.URI(user.UserID), CorrelationID: uuid.New()}
+}
+
+func (f *trades) SavePlan(_ context.Context, t journal.Trade) error {
+	if !f.locked {
+		return errors.New("a plan is saved after the trade is locked")
+	}
+	f.saved = append(f.saved, t)
+	return nil
+}
+
+type closes float64
+
+func (c closes) Bars(ctx context.Context, ticker string, _ time.Time, _ int) ([]market.AssetBar, error) {
+	if ctx.Value(inTenant{}) == nil || ticker != "ABCD4" {
+		return nil, errors.New("bars of the share in the transaction")
+	}
+	return []market.AssetBar{{Bar: chart.Bar{Date: tuesday, Close: float64(c)}}}, nil
+}
+
+func TestPlanTrade(t *testing.T) {
+	user, store, recorded, s := setup(t)
+	uc := appjournal.NewPlanTrade(s, closes(31))
+	input := appjournal.PlanTradeInput{User: user, TradeID: store.trade.ID, Origin: originOf(user), Plan: journal.PlanInput{StopLoss: new(80.0)}}
+	trade, err := uc.Execute(context.Background(), input)
+	if err != nil || trade.Plan == nil || *trade.Plan.StopLoss != 80 || len(store.saved) != 1 {
+		t.Fatalf("trade = %+v, %v", trade, err)
+	}
+	if got := recorded.types(); len(got) != 1 || got[0] != "journal.trade.planned" {
+		t.Errorf("events = %v", got)
+	}
+	input.Plan = journal.PlanInput{TakeProfit: new(10.0)}
+	if _, err := uc.Execute(context.Background(), input); !errors.Is(err, journal.ErrStopRequired) {
+		t.Errorf("a credit spread without a stop: %v", err)
+	}
+	input.User.UserID = uuid.New()
+	if _, err := uc.Execute(context.Background(), input); !errors.Is(err, journal.ErrNotFound) {
+		t.Errorf("planned the trade of another user: %v", err)
+	}
 }

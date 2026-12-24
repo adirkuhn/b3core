@@ -48,7 +48,11 @@ type fakeInbox struct{ *fakeAlerts }
 
 func (f fakeInbox) List(context.Context, identity.Identity, int) (appalerts.Listed, error) {
 	return appalerts.Listed{Items: []alerts.Notification{{ID: uuid.New(), Kind: alerts.Confirmed, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
-		Direction: chart.Bearish, Date: time.Now(), Level: new(38.5), ConfirmedOn: new(time.Now()), CreatedAt: time.Now(), ReadAt: new(time.Now())}}, Unread: 0}, f.err
+		Direction: chart.Bearish, Date: time.Now(), Level: new(38.5), ConfirmedOn: new(time.Now()), CreatedAt: time.Now(), ReadAt: new(time.Now())},
+		{ID: uuid.New(), Kind: alerts.StopReached, Ticker: "PETR4", Structure: "bull_put_spread", Date: time.Now(), TradeID: uuid.New(), Level: new(500.0),
+			Price: new(-520.0), CreatedAt: time.Now()},
+		{ID: uuid.New(), Kind: alerts.RollDue, Ticker: "PETR4", Structure: "covered_call", Date: time.Now(), TradeID: uuid.New(), Leg: "PETRA400",
+			Quantity: 900, Expiry: new(time.Now()), Level: new(1.2), Price: new(0.8), CreatedAt: time.Now()}}, Unread: 2}, f.err
 }
 func (f fakeInbox) MarkRead(context.Context, identity.Identity, events.Origin) (int, error) {
 	return 2, f.err
@@ -134,8 +138,13 @@ func TestTheRuleComesFromTheBodyAndTheUserFromTheSession(t *testing.T) {
 	f.api(t).ServeHTTP(w, withSession(jsonRequest("PUT", "/api/v1/alerts/rules", body)))
 	in := f.alerts.saved
 	if w.Code != 200 || in.User.UserID != f.user.UserID || in.Rule.Bullish || !in.Rule.Bearish || in.Rule.Tickers[0] != "VALE3" || !in.Rule.Telegram || in.Rule.WatchLevels || !in.Rule.WatchSetups || in.Rule.WatchIdeas ||
-		in.Origin.ActorURI == "" {
+		in.Origin.ActorURI == "" || !in.Rule.Journal {
 		t.Errorf("got %d, input %+v", w.Code, in)
+	}
+	w = httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("PUT", "/api/v1/alerts/rules", strings.Replace(body, "}", `,"journal":false}`, 1))))
+	if w.Code != 200 || f.alerts.saved.Rule.Journal {
+		t.Errorf("journal off: %d, %+v", w.Code, f.alerts.saved.Rule)
 	}
 }
 

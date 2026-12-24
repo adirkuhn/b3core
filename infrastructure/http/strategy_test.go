@@ -37,6 +37,7 @@ type fakeDesk struct {
 	open       appjournal.OpenTradeInput
 	close      appjournal.CloseTradeInput
 	adjust     appjournal.AdjustTradeInput
+	plan       appjournal.PlanTradeInput
 	closeLeg   appjournal.CloseLegInput
 	reopen     appjournal.ReopenLegInput
 	backtest   appstrategy.BacktestInput
@@ -230,6 +231,15 @@ func (f fakeAdjust) Execute(_ context.Context, in appjournal.AdjustTradeInput) (
 	return legTrade().Trade, f.err
 }
 
+type fakePlan struct{ *fakeDesk }
+
+func (f fakePlan) Execute(_ context.Context, in appjournal.PlanTradeInput) (journal.Trade, error) {
+	f.plan = in
+	t := legTrade().Trade
+	t.Plan = &journal.Plan{StopLoss: new(500.0), ManageAt: new(29.0), ManageFrom: new(31.0), UpdatedAt: time.Now()}
+	return t, f.err
+}
+
 type fakeCloseLeg struct{ *fakeDesk }
 
 func (f fakeCloseLeg) Execute(_ context.Context, in appjournal.CloseLegInput) (journal.Trade, error) {
@@ -268,6 +278,7 @@ const (
 		`{"ticker":"ABCDM280","side":"buy","quantity":100,"price":0.45}]}`
 	adjustment = `{"quantity":100,"day":"2026-12-18","notes":"y","legs":[{"quantity":200,"price":1.3},{"quantity":200,"price":0.4}]}`
 	legExit    = `{"price":0.1,"day":"2026-12-18","reason":"stop"}`
+	plan       = `{"stop_loss":500,"take_profit":300,"manage_at":29.5}`
 )
 
 func TestStrategyResponsesMatchTheContract(t *testing.T) {
@@ -351,6 +362,15 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"PUT", "/trades/" + entityID, adjustment, journal.ErrClosed, 409, "ALREADY_CLOSED"},
 		{"PUT", "/trades/" + entityID, adjustment, journal.ErrNotFound, 404, "NOT_FOUND"},
 		{"PUT", "/trades/" + entityID, `{"quantity":1,"day":"2026-12-18"}`, nil, 400, "VALIDATION_FAILED"},
+		{"PUT", "/trades/" + entityID + "/plan", plan, nil, 200, ""},
+		{"PUT", "/trades/" + entityID + "/plan", `{}`, nil, 200, ""},
+		{"PUT", "/trades/" + entityID + "/plan", plan, journal.ErrStopRequired, 400, "STOP_REQUIRED"},
+		{"PUT", "/trades/" + entityID + "/plan", plan, journal.ErrNoManage, 400, "NOT_MANAGED"},
+		{"PUT", "/trades/" + entityID + "/plan", plan, journal.ErrInvalidPlan, 400, "VALIDATION_FAILED"},
+		{"PUT", "/trades/" + entityID + "/plan", plan, journal.ErrClosed, 409, "ALREADY_CLOSED"},
+		{"PUT", "/trades/" + entityID + "/plan", plan, journal.ErrNotFound, 404, "NOT_FOUND"},
+		{"PUT", "/trades/" + entityID + "/plan", `{"stop_loss":-1}`, nil, 400, "VALIDATION_FAILED"},
+		{"PUT", "/trades/" + entityID + "/plan", `{"stop_loss":1,"x":1}`, nil, 400, "MALFORMED_BODY"},
 		{"POST", "/trades/" + entityID + "/legs/2/exit", legExit, nil, 200, ""},
 		{"POST", "/trades/" + entityID + "/legs/2/exit", `{"dust":true}`, nil, 200, ""},
 		{"POST", "/trades/" + entityID + "/legs/2/exit", `{"dust":true}`, journal.ErrInvalidDay, 400, "VALIDATION_FAILED"},
@@ -426,6 +446,11 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	wantAdjustment := journal.Adjustment{Quantity: 100, Day: friday, Notes: "y", Legs: []journal.LegAdjustment{{Quantity: 200, Price: 13000}, {Quantity: 200, Price: 4000}}}
 	if a := f.desk.adjust; a.User != user || a.TradeID.String() != entityID || !reflect.DeepEqual(a.Adjustment, wantAdjustment) || a.Origin.ActorURI != identity.URI(user.UserID) {
 		t.Errorf("adjust = %+v", a)
+	}
+	do("PUT", "/trades/"+entityID+"/plan", plan)
+	wantPlan := journal.PlanInput{StopLoss: new(500.0), TakeProfit: new(300.0), ManageAt: new(29.5)}
+	if p := f.desk.plan; p.User != user || p.TradeID.String() != entityID || !reflect.DeepEqual(p.Plan, wantPlan) || p.Origin.ActorURI != identity.URI(user.UserID) {
+		t.Errorf("plan = %+v", p)
 	}
 	do("POST", "/trades/"+entityID+"/legs/2/exit", legExit)
 	if c := f.desk.closeLeg; c.User != user || c.Position != 2 || c.Exit != (journal.LegExit{Price: 1000, Day: friday}) || c.Reason != journal.Stop {

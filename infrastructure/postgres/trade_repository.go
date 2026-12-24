@@ -18,26 +18,33 @@ type TradeRepository struct{}
 
 var _ journal.Trades = TradeRepository{}
 
-const selectTrades = `SELECT t.id, t.user_id, t.suggestion_id, s.underlying, s.structure, s.expiry, t.quantity, t.entry_price, t.opened_on,
-		t.exit_price, t.closed_on, t.exit_reason, t.notes, t.created_at
-	FROM trades t JOIN suggestions s ON s.id = t.suggestion_id
-	WHERE t.user_id = ? `
+const tradesFrom = `SELECT t.id, t.user_id, t.suggestion_id, s.underlying, s.structure, s.expiry, t.quantity, t.entry_price, t.opened_on,
+		t.exit_price, t.closed_on, t.exit_reason, t.notes, t.created_at, t.plan_stop_loss, t.plan_take_profit, t.plan_manage_at,
+		t.plan_manage_from, t.plan_updated_at
+	FROM trades t JOIN suggestions s ON s.id = t.suggestion_id `
+
+const selectTrades = tradesFrom + "WHERE t.user_id = ? "
 
 type tradeRow struct {
-	ID           uuid.UUID
-	UserID       uuid.UUID
-	SuggestionID uuid.UUID
-	Underlying   string
-	Structure    string
-	Expiry       time.Time
-	Quantity     int64
-	EntryPrice   float64
-	OpenedOn     time.Time
-	ExitPrice    *float64
-	ClosedOn     *time.Time
-	ExitReason   *string
-	Notes        string
-	CreatedAt    time.Time
+	ID             uuid.UUID
+	UserID         uuid.UUID
+	SuggestionID   uuid.UUID
+	Underlying     string
+	Structure      string
+	Expiry         time.Time
+	Quantity       int64
+	EntryPrice     float64
+	OpenedOn       time.Time
+	ExitPrice      *float64
+	ClosedOn       *time.Time
+	ExitReason     *string
+	Notes          string
+	CreatedAt      time.Time
+	PlanStopLoss   *float64
+	PlanTakeProfit *float64
+	PlanManageAt   *float64
+	PlanManageFrom *float64
+	PlanUpdatedAt  *time.Time
 }
 
 func (r tradeRow) toDomain() journal.Trade {
@@ -46,6 +53,10 @@ func (r tradeRow) toDomain() journal.Trade {
 		OpenedOn: r.OpenedOn, Notes: r.Notes, CreatedAt: r.CreatedAt}
 	if r.ClosedOn != nil {
 		t.Exit = &journal.Exit{Price: *r.ExitPrice, Day: *r.ClosedOn, Reason: journal.Reason(*r.ExitReason)}
+	}
+	if r.PlanUpdatedAt != nil {
+		t.Plan = &journal.Plan{StopLoss: r.PlanStopLoss, TakeProfit: r.PlanTakeProfit, ManageAt: r.PlanManageAt, ManageFrom: r.PlanManageFrom,
+			UpdatedAt: *r.PlanUpdatedAt}
 	}
 	return t
 }
@@ -238,4 +249,57 @@ func (TradeRepository) Summary(ctx context.Context, userID uuid.UUID) (journal.S
 			sum((t.exit_price - t.entry_price) * t.quantity) AS profit
 		FROM trades t JOIN suggestions s ON s.id = t.suggestion_id
 		WHERE t.user_id = ? AND t.closed_on IS NOT NULL GROUP BY s.structure ORDER BY s.structure`, userID).Scan(&s.Results).Error
+}
+
+// SavePlan implements journal.Trades.
+func (TradeRepository) SavePlan(ctx context.Context, t journal.Trade) error {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	var p journal.Plan
+	var updated *time.Time
+	if t.Plan != nil {
+		p, updated = *t.Plan, &t.Plan.UpdatedAt
+	}
+	saved := tx.Exec(`UPDATE trades SET plan_stop_loss = ?, plan_take_profit = ?, plan_manage_at = ?, plan_manage_from = ?, plan_updated_at = ?
+		WHERE user_id = ? AND id = ? AND closed_on IS NULL`, p.StopLoss, p.TakeProfit, p.ManageAt, p.ManageFrom, updated, t.UserID, t.ID)
+	if saved.Error != nil {
+		return fmt.Errorf("save plan: %w", saved.Error)
+	}
+	if saved.RowsAffected == 0 {
+		return journal.ErrClosed
+	}
+	return nil
+}
+
+// Open returns the open trades of every user of the tenant, with their legs.
+func (TradeRepository) Open(ctx context.Context) ([]journal.Trade, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []tradeRow
+	if err := tx.Raw(tradesFrom + "WHERE t.closed_on IS NULL ORDER BY t.user_id, t.opened_on, t.id").Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("open trades: %w", err)
+	}
+	trades := make([]journal.Trade, len(rows))
+	for i, r := range rows {
+		trades[i] = r.toDomain()
+	}
+	return trades, withLegs(tx, trades)
+}
+
+// Tenants returns the tenants with an open trade, through a function that
+// sees past the policy and returns only their ids.
+func (TradeRepository) Tenants(ctx context.Context) ([]uuid.UUID, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var tenants []uuid.UUID
+	if err := tx.Raw("SELECT t FROM open_trade_tenants() t ORDER BY t").Scan(&tenants).Error; err != nil {
+		return nil, fmt.Errorf("tenants with open trades: %w", err)
+	}
+	return tenants, nil
 }

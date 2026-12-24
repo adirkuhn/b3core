@@ -60,11 +60,13 @@ type RuleInput struct {
 	WatchLevels bool
 	WatchSetups bool
 	WatchIdeas  bool
+	// Journal tells the plan, the rolls and the mesh of the open trades.
+	Journal bool
 }
 
 // DefaultRule is what a user without a rule hears about: the watchlist, in
 // the site only.
-var DefaultRule = Rule{RuleInput: RuleInput{WatchLevels: true, WatchSetups: true, WatchIdeas: true}}
+var DefaultRule = Rule{RuleInput: RuleInput{WatchLevels: true, WatchSetups: true, WatchIdeas: true, Journal: true}}
 
 // Rule says which signals a user hears about. No tickers means every share
 // that the scan reads.
@@ -76,7 +78,7 @@ type Rule struct {
 
 // NewRule checks a choice and sorts its tickers.
 func NewRule(user uuid.UUID, in RuleInput) (Rule, error) {
-	if !in.Bullish && !in.Bearish && !in.WatchLevels && !in.WatchSetups && !in.WatchIdeas {
+	if !in.Bullish && !in.Bearish && !in.WatchLevels && !in.WatchSetups && !in.WatchIdeas && !in.Journal {
 		return Rule{}, fmt.Errorf("%w: choose something to hear about", ErrInvalidRule)
 	}
 	tickers := slices.Clone(in.Tickers)
@@ -124,7 +126,23 @@ const (
 	IdeaNew Kind = "idea_new"
 	// EntryReached tells that an idea costs no more than the entry a user set.
 	EntryReached Kind = "entry_reached"
+	// StopReached and TargetReached tell that an open trade lost its stop or
+	// gained its target; ManagePoint that the share reached the price to
+	// manage it.
+	StopReached   Kind = "stop_reached"
+	TargetReached Kind = "target_reached"
+	ManagePoint   Kind = "manage_point"
+	// RollDue tells that an option sold in the money is due to roll.
+	RollDue Kind = "roll_due"
+	// MeshStep tells that the price rose a step past the last lot of a mesh
+	// of fences, or fell below the first.
+	MeshStep Kind = "mesh_step"
 )
+
+// Journal tells the kinds that come from an open trade.
+func (k Kind) Journal() bool {
+	return k == StopReached || k == TargetReached || k == ManagePoint || k == RollDue || k == MeshStep
+}
 
 // KindOf is the kind of a signal.
 func KindOf(k chart.SignalKind) Kind { return Kind(k) }
@@ -161,6 +179,11 @@ type Notification struct {
 	Structure string
 	Cost      *float64
 	Expiry    *time.Time
+	// TradeID is set for the kinds of the journal; Leg, the option to roll,
+	// and Quantity, the units to roll it with, for a roll.
+	TradeID   uuid.UUID
+	Leg       string
+	Quantity  int64
 	CreatedAt time.Time
 	ReadAt    *time.Time
 }
@@ -172,6 +195,7 @@ var setupNames = map[chart.SetupName]string{
 	chart.RSIEarlyBreakout: "rompimento antecipado do IFR",
 	chart.RSIDivergence:    "divergência do IFR",
 	chart.BollingerReentry: "retorno às bandas de Bollinger",
+	chart.FalseBreakout:    "rompimento falso",
 }
 
 func brazilian(d time.Time) string { return d.Format("02/01/2006") }
@@ -221,14 +245,53 @@ func (n Notification) Message(site string) string {
 			fmt.Fprintf(&b, "%s: a %s%s chegou à sua entrada depois do pregão de %s: %s, para uma entrada de %s.", n.Ticker, structure,
 				expiry, brazilian(n.Date), cost(valueOf(n.Cost)), cost(valueOf(n.Level)))
 		}
+	case StopReached, TargetReached, ManagePoint, RollDue, MeshStep:
+		n.journalMessage(&b)
 	default:
 		n.signalMessage(&b)
 	}
-	if site != "" {
+	switch {
+	case site != "" && n.Kind.Journal():
+		fmt.Fprintf(&b, "\n%s/journal#trade-%s", strings.TrimRight(site, "/"), n.TradeID)
+	case site != "":
 		fmt.Fprintf(&b, "\n%s/assets/%s", strings.TrimRight(site, "/"), url.PathEscape(n.Ticker))
 	}
 	b.WriteString("\nNão é recomendação de investimento.")
 	return b.String()
+}
+
+func money(v float64) string { return "R$ " + price(v) }
+
+func (n Notification) journalMessage(b *strings.Builder) {
+	structure := strings.ReplaceAll(n.Structure, "_", " ")
+	day := brazilian(n.Date)
+	switch n.Kind {
+	case StopReached:
+		fmt.Fprintf(b, "%s: a operação %s chegou ao stop no pregão de %s, com perda de %s para um stop de %s.", n.Ticker, structure, day,
+			money(-valueOf(n.Price)), money(valueOf(n.Level)))
+	case TargetReached:
+		fmt.Fprintf(b, "%s: a operação %s chegou ao alvo no pregão de %s, com ganho de %s para um alvo de %s.", n.Ticker, structure, day,
+			money(valueOf(n.Price)), money(valueOf(n.Level)))
+	case ManagePoint:
+		fmt.Fprintf(b, "%s chegou ao ponto de manejo da operação %s, %s, no pregão de %s: fechou a %s.", n.Ticker, structure,
+			price(valueOf(n.Level)), day, price(valueOf(n.Price)))
+	case RollDue:
+		expiry := ""
+		if n.Expiry != nil {
+			expiry = brazilian(*n.Expiry)
+		}
+		fmt.Fprintf(b, "%s: hora de rolar a %s vendida dentro do dinheiro da operação %s, que vence em %s. Depois do pregão de %s: compre pelo intrínseco, %s, "+
+			"e venda a nova série a pelo menos %s, com %d opções.", n.Ticker, n.Leg, structure, expiry, day, price(valueOf(n.Price)),
+			price(valueOf(n.Level)), n.Quantity)
+	case MeshStep:
+		if n.Direction == chart.Bearish {
+			fmt.Fprintf(b, "%s fechou a %s no pregão de %s, abaixo do primeiro lote da malha de %s, %s: hora de encerrar e montar para alta.",
+				n.Ticker, price(valueOf(n.Price)), day, structure, price(valueOf(n.Level)))
+			return
+		}
+		fmt.Fprintf(b, "%s fechou a %s no pregão de %s, um passo acima do último lote da malha de %s, %s: hora de montar outro lote.",
+			n.Ticker, price(valueOf(n.Price)), day, structure, price(valueOf(n.Level)))
+	}
 }
 
 func (n Notification) signalMessage(b *strings.Builder) {

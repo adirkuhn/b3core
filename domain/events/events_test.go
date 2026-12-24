@@ -147,6 +147,10 @@ func TestNewWatchEvents(t *testing.T) {
 		"entry removed": {func() (events.Event, error) { return events.NewWatchEntryRemoved(tenant, entry, origin, at) }, "watch.entry.removed", "urn:b3lab:user:" + user.String() + ":watch:PETR4:fence"},
 		"session":       {func() (events.Event, error) { return events.NewSessionAnalysed(tenant, day, origin, at) }, "market.session.analysed", "urn:b3lab:session:2026-12-23"},
 		"watch checked": {func() (events.Event, error) { return events.NewWatchChecked(tenant, day, 4, origin, at) }, "watch.session.checked", "urn:b3lab:session:2026-12-23"},
+		"trade planned": {func() (events.Event, error) {
+			return events.NewTradePlanned(tenant, events.TradePayload{TradeID: user}, origin, at)
+		}, "journal.trade.planned", "urn:b3lab:trade:" + user.String()},
+		"journal checked": {func() (events.Event, error) { return events.NewJournalChecked(tenant, day, 2, origin, at) }, "journal.session.checked", "urn:b3lab:session:2026-12-23"},
 	} {
 		e, err := tc.build()
 		if err != nil || e.Type != tc.typ || e.EntityURI != tc.uri || e.TenantID != tenant {

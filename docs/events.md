@@ -225,6 +225,18 @@ A platform admin asked to run a job.
 | `job` | string | The name of the job |
 | `reference_date` | string | The day that the job is about, as YYYY-MM-DD |
 
+## `journal.session.checked`
+
+The open trades of a tenant were checked against a session: plans, rolls and meshes.
+
+- Subject: `b3lab.events.journal.session.checked`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `date` | string | The session, as YYYY-MM-DD |
+| `notifications` | integer | Notifications added in the tenant |
+
 ## `journal.trade.adjusted`
 
 A user corrected the quantities, prices, day or notes of an open trade.
@@ -280,6 +292,18 @@ A user undid the exit of a leg, which reopens its trade.
 A user executed a suggestion.
 
 - Subject: `b3lab.events.journal.trade.opened`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `trade_id` | uuid | The trade |
+| `suggestion_id` | uuid | The suggestion that was executed |
+
+## `journal.trade.planned`
+
+A user set or changed the stop, the target or the point to manage an open trade.
+
+- Subject: `b3lab.events.journal.trade.planned`
 - Schema version: 1
 
 | Payload field | Type | Description |

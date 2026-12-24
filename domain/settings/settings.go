@@ -51,6 +51,9 @@ const (
 	DebitMinSessions  = "strategy.debit_min_sessions"
 	MaxDebitShare     = "strategy.max_debit_share"
 	MarginShock       = "strategy.margin_shock"
+	RollExtrinsic     = "strategy.roll_extrinsic"
+	RollReduction     = "strategy.roll_reduction"
+	MeshStep          = "strategy.mesh_step"
 	RateMinYield      = "strategy.rate_min_yield"
 	CheapIVRank       = "strategy.cheap_iv_rank"
 	CheapIVPercentile = "strategy.cheap_iv_percentile"
@@ -158,9 +161,12 @@ var definitions = func() []Definition {
 		{Key: DebitMinSessions, Group: GroupStrategy, Kind: KindWhole, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30"},
 		{Key: MarginShock, Group: GroupStrategy, Kind: KindShare, Description: "Move of the price, down or up, that the margin estimate of an idea stands: 0.15 is 15%. An estimate, not the margin of B3", Default: "0.15"},
 		{Key: MaxDebitShare, Group: GroupStrategy, Kind: KindShare, Description: "Most a suggested debit spread may cost, as a share of the distance between its strikes: 0.25 leaves 3 to gain for 1 to lose", Default: "0.25"},
+		{Key: MeshStep, Group: GroupStrategy, Kind: KindShare, Description: "Rise of the price past the last lot of a mesh of fences that calls for the next lot: 0.03 is 3%", Default: "0.03"},
 		{Key: RateMinYield, Group: GroupStrategy, Kind: KindShare, Description: "Least a suggested rate trade must earn to the expiry, as a share of the capital: 0.02 is 2%", Default: "0.02"},
 		{Key: RichIVPercentile, Group: GroupStrategy, Kind: KindShare, Description: "IV Percentile from which options count as rich, if the IV Rank agrees", Default: "0.5"},
 		{Key: RichIVRank, Group: GroupStrategy, Kind: KindShare, Description: "IV Rank from which options count as rich, if the IV Percentile agrees, and are suggested to sell", Default: "0.5"},
+		{Key: RollExtrinsic, Group: GroupStrategy, Kind: KindNumber, Description: "Least time value, in reais, besides a month of the Selic on the strike, of the series an option sold in the money rolls to", Default: "0.30"},
+		{Key: RollReduction, Group: GroupStrategy, Kind: KindShare, Description: "Share of the options sold left behind at a roll: 0.1 rolls 90 of 100", Default: "0.1"},
 		{Key: ShortPremium, Group: GroupStrategy, Kind: KindSwitch, Description: "Whether the engine sells puts on good companies and protected calls on weak ones, 45 days away: on or off", Default: "off"},
 		{Key: TelegramBotToken, Group: GroupAlerts, Kind: KindSecret, Secret: true, Description: "Token of the Telegram bot that sends the alerts, from BotFather"},
 		{Key: TelegramBotUsername, Group: GroupAlerts, Kind: KindText, Description: "Username of the Telegram bot, without the @, for the link that connects a chat"},
@@ -168,7 +174,8 @@ var definitions = func() []Definition {
 	limits := map[string][2]float64{
 		APIRequestsPerMinute: {1, 6000}, Overbought: {50, 100}, Oversold: {0, 50}, TrendADX: {0, 100},
 		QuotesInterval: {5, 120}, HistoryYears: {0, jobs.MaxHistoryYears}, OptionYears: {0, jobs.MaxHistoryYears},
-		DebitMinSessions: {10, 60}, MaxDebitShare: {0.1, 0.5}, MarginShock: {0.05, 0.5}, RateMinYield: {0.005, 0.1},
+		DebitMinSessions: {10, 60}, MaxDebitShare: {0.1, 0.5}, MarginShock: {0.05, 0.5},
+		MeshStep: {0.01, 0.2}, RollExtrinsic: {0, 5}, RollReduction: {0, 0.5}, RateMinYield: {0.005, 0.1},
 		// Cheap stays below rich, so that no reading is both.
 		CheapIVRank: {0.05, 0.5}, CheapIVPercentile: {0.05, 0.5}, RichIVRank: {0.5, 0.95}, RichIVPercentile: {0.5, 0.95},
 		ScreenMinLiquidity: {0, 1e10}, SignalsMinLiquidity: {0, 1e10}, ScreenSessions: {5, 252}, ScreenMinDividendYield: {0, 0.5}, ScreenMinPE: {0, 100},

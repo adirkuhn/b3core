@@ -20,6 +20,7 @@ const rule: Schemas['AlertRule'] = {
 	watch_levels: true,
 	watch_setups: false,
 	watch_ideas: true,
+	journal: false,
 	updated_at: '2026-12-22T21:00:00Z'
 };
 const inbox: Schemas['NotificationInbox'] = {
@@ -65,7 +66,8 @@ it('starts from the stored rule and sends the tickers in capitals', async () => 
 			telegram: true,
 			watch_levels: true,
 			watch_setups: false,
-			watch_ideas: true
+			watch_ideas: true,
+			journal: false
 		}
 	});
 	await screen.findByText('Alerts saved.');
@@ -82,7 +84,8 @@ it('refuses what is not a share and a rule that asks for nothing', async () => {
 		'Breakouts down',
 		'When a share reaches my price to buy or to sell',
 		'Every setup of a share I watch',
-		'A new idea of options on a share I watch'
+		'A new idea of options on a share I watch',
+		'The stop, target and point to manage of my open trades, rolls due and steps of a mesh'
 	]) {
 		await fireEvent.click(screen.getByLabelText(label));
 	}

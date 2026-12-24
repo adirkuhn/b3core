@@ -1057,6 +1057,37 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/trades/{id}/plan:
+    put:
+      tags: [journal]
+      operationId: planTrade
+      summary: Set the stop, the target and the point to manage an open trade
+      description: >-
+        The stop and the target are the loss and the gain of the whole trade, in reais, at the last closes of its legs.
+        The point to manage is a price of the share; the side it lies on, from the last close, says whether a fall or a
+        rise reaches it. Credit spreads and iron condors are stopped, not managed: they need a stop and take no point.
+        After each session the platform tells each of them once, and options sold in the money due to roll. An empty
+        body removes the plan, where the structure allows it.
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TradePlanInput" }
+      responses:
+        "200":
+          description: The trade with its plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trade" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/trades/{id}/legs/{position}/exit:
     post:
       tags: [journal]
@@ -2907,12 +2938,17 @@ components:
         watch_levels: { type: boolean, description: Hear when a share of the watchlist reaches the price to buy or to sell }
         watch_setups: { type: boolean, description: Hear about every setup of a share of the watchlist }
         watch_ideas: { type: boolean, description: Hear about a structure on a share of the watchlist that the session before did not suggest }
+        journal:
+          type: boolean
+          description: >-
+            Hear about the open trades of the journal: their stop, target and point to manage, the options sold in the
+            money due to roll and the steps of a mesh of fences. On when absent
       example: { bullish: true, bearish: false, tickers: [PETR4, VALE3], on_confirm: true, telegram: true, watch_levels: true,
         watch_setups: true, watch_ideas: false }
     AlertRule:
       type: object
       additionalProperties: false
-      required: [bullish, bearish, tickers, on_confirm, telegram, watch_levels, watch_setups, watch_ideas, updated_at]
+      required: [bullish, bearish, tickers, on_confirm, telegram, watch_levels, watch_setups, watch_ideas, journal, updated_at]
       properties:
         bullish: { type: boolean }
         bearish: { type: boolean }
@@ -2922,9 +2958,10 @@ components:
         watch_levels: { type: boolean }
         watch_setups: { type: boolean }
         watch_ideas: { type: boolean }
+        journal: { type: boolean }
         updated_at: { type: string, format: date-time }
       example: { bullish: true, bearish: false, tickers: [PETR4, VALE3], on_confirm: true, telegram: true, watch_levels: true,
-        watch_setups: true, watch_ideas: true, updated_at: "2026-12-23T22:00:00Z" }
+        watch_setups: true, watch_ideas: true, journal: true, updated_at: "2026-12-23T22:00:00Z" }
     Notification:
       type: object
       additionalProperties: false
@@ -2932,16 +2969,20 @@ components:
       description: >-
         A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger
         bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has
-        them and the entry the user set as level.
+        them and the entry the user set as level. The kinds of the journal have trade_id and structure:
+        stop_reached and target_reached have the result of the trade in reais as price and the stop or the target as
+        level; manage_point has the point as level and the close as price; roll_due has leg, expiry, the price to buy
+        it back as price, the least price to sell the next series as level and quantity; mesh_step has the close as
+        price, direction, and as level the step above the last lot (bullish) or the first lot (bearish).
       properties:
         id: { type: string, format: uuid }
         uri: { type: string, maxLength: 100 }
         kind:
           type: string
-          enum: [detected, confirmed, level_reached, idea_new, entry_reached]
+          enum: [detected, confirmed, level_reached, idea_new, entry_reached, stop_reached, target_reached, manage_point, roll_due, mesh_step]
           description: >-
             A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session
-            before did not suggest, or an idea that reached the entry of the user
+            before did not suggest, an idea that reached the entry of the user, or news of an open trade
         ticker: { type: string, maxLength: 12 }
         date: { type: string, format: date, description: The session of the setup, or the session that brought the rest }
         setup: { type: string, enum: [bollinger_reentry, rsi_early_breakout, rsi_divergence, false_breakout] }
@@ -2951,10 +2992,13 @@ components:
           type: number
           description: The price whose close beyond confirms the setup, the price of a mark, or the entry, negative for a credit
         mark: { type: string, enum: [buy_below, sell_above] }
-        price: { type: number, exclusiveMinimum: 0, description: The low or the high that reached the mark }
+        price: { type: number, description: "The low or the high that reached the mark, or what the kind tells; negative for a loss" }
         structure: { $ref: "#/components/schemas/Structure" }
         cost: { type: number, description: The net price of the idea per unit, negative for a credit }
         expiry: { type: string, format: date }
+        trade_id: { type: string, format: uuid }
+        leg: { type: string, maxLength: 12, description: The option to roll }
+        quantity: { type: integer, minimum: 1, maximum: 100000000, description: The options to sell in the next series }
         created_at: { type: string, format: date-time }
         read_at: { type: string, format: date-time }
       example: { id: 0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e, uri: "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
@@ -3152,6 +3196,24 @@ components:
         notes: { type: string, maxLength: 1000 }
         legs: { type: array, minItems: 1, maxItems: 8, items: { $ref: "#/components/schemas/LegAdjustment" } }
       example: { quantity: 100, day: "2026-12-18", legs: [{ quantity: 200, price: 1.3 }, { quantity: 200, price: 0.4 }] }
+    TradePlanInput:
+      type: object
+      additionalProperties: false
+      properties:
+        stop_loss: { type: number, exclusiveMinimum: 0, maximum: 1000000000, description: "Loss of the whole trade, in reais, that ends it" }
+        take_profit: { type: number, exclusiveMinimum: 0, maximum: 1000000000, description: "Gain of the whole trade, in reais, to take" }
+        manage_at: { type: number, exclusiveMinimum: 0, maximum: 1000000, description: Price of the share at which to manage the trade }
+      example: { stop_loss: 500, take_profit: 300, manage_at: 29.5 }
+    TradePlan:
+      type: object
+      additionalProperties: false
+      required: [updated_at]
+      properties:
+        stop_loss: { type: number, exclusiveMinimum: 0, maximum: 1000000000 }
+        take_profit: { type: number, exclusiveMinimum: 0, maximum: 1000000000 }
+        manage_at: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+        manage_from: { type: number, exclusiveMinimum: 0, maximum: 1000000, description: The close of the share when the point was set }
+        updated_at: { type: string, format: date-time }
     LegAdjustment:
       type: object
       additionalProperties: false
@@ -3585,6 +3647,7 @@ components:
         legs: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/TradeLeg" }, description: Absent for trades entered by their net price }
         realised_profit: { type: number, description: Of the closed legs, without costs and taxes }
         open_profit: { type: number, description: Of the open legs at their last closes. Absent when one has no close }
+        plan: { $ref: "#/components/schemas/TradePlan" }
     TradePage:
       type: object
       additionalProperties: false

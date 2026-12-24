@@ -45,6 +45,9 @@ func TestARuleMayAskOnlyForTheWatchlist(t *testing.T) {
 		alerts.DefaultRule.Telegram || alerts.DefaultRule.Bullish || alerts.DefaultRule.Bearish {
 		t.Errorf("DefaultRule = %+v", alerts.DefaultRule)
 	}
+	if got, err := alerts.NewRule(uuid.New(), alerts.RuleInput{Journal: true}); err != nil || !got.Journal || !alerts.DefaultRule.Journal {
+		t.Errorf("a rule for the journal alone: %+v, %v", got, err)
+	}
 }
 
 func TestARuleMatchesTheSignalsItAsksFor(t *testing.T) {
@@ -145,6 +148,37 @@ func TestTheNotificationsOfTheWatchlistReadAsMessages(t *testing.T) {
 	} {
 		got := tc.n.Message("https://b3.example.com")
 		for _, want := range append(tc.want, "Não é recomendação") {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: message %q lacks %q", name, got, want)
+			}
+		}
+	}
+}
+
+func TestTheNotificationsOfTheJournalReadAsMessages(t *testing.T) {
+	day := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	expiry := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	trade := uuid.New()
+	for name, tc := range map[string]struct {
+		n    alerts.Notification
+		want []string
+	}{
+		"stop": {alerts.Notification{Kind: alerts.StopReached, Ticker: "PETR4", Structure: "bull_put_spread", TradeID: trade, Level: new(500.0),
+			Price: new(-520.0), Date: day}, []string{"PETR4", "bull put spread", "stop", "perda de R$ 520,00", "R$ 500,00", "23/12/2026"}},
+		"target": {alerts.Notification{Kind: alerts.TargetReached, Ticker: "PETR4", Structure: "fence", TradeID: trade, Level: new(300.0),
+			Price: new(310.0), Date: day}, []string{"alvo", "ganho de R$ 310,00", "R$ 300,00"}},
+		"manage": {alerts.Notification{Kind: alerts.ManagePoint, Ticker: "VALE3", Structure: "itm_gut", TradeID: trade, Level: new(60.0),
+			Price: new(59.8), Date: day}, []string{"VALE3", "ponto de manejo", "60,00", "59,80"}},
+		"roll": {alerts.Notification{Kind: alerts.RollDue, Ticker: "BOVA11", Structure: "itm_gut", TradeID: trade, Leg: "BOVAA160",
+			Quantity: 900, Price: new(5.2), Level: new(7.1), Expiry: &expiry, Date: day},
+			[]string{"BOVA11", "BOVAA160", "rolar", "15/01/2027", "compre pelo intrínseco, 5,20", "venda a nova série a pelo menos 7,10", "900"}},
+		"mesh up": {alerts.Notification{Kind: alerts.MeshStep, Ticker: "BOVA11", Structure: "leveraged_fence", TradeID: trade,
+			Direction: chart.Bullish, Level: new(170.0), Price: new(171.2), Date: day}, []string{"BOVA11", "outro lote", "171,20", "170,00"}},
+		"mesh down": {alerts.Notification{Kind: alerts.MeshStep, Ticker: "BOVA11", Structure: "leveraged_fence", TradeID: trade,
+			Direction: chart.Bearish, Level: new(160.0), Price: new(158.0), Date: day}, []string{"abaixo do primeiro lote", "encerrar", "158,00"}},
+	} {
+		got := tc.n.Message("https://b3.example.com")
+		for _, want := range append(tc.want, "Não é recomendação", "/journal#trade-"+trade.String()) {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: message %q lacks %q", name, got, want)
 			}

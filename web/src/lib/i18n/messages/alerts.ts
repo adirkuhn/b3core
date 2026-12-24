@@ -112,6 +112,21 @@ const en = {
 	'alerts.kind_idea': '{ticker}: new idea: {structure} expiring {expiry}, {cost}, after the session of {day}',
 	'alerts.kind_entry':
 		'{ticker}: {structure} expiring {expiry} reached your entry of {target}: {cost}, after the session of {day}',
+	'alerts.kind_stop':
+		'{ticker}: the {structure} reached its stop on {day}: a loss of {loss} for a stop of {level}',
+	'alerts.kind_target':
+		'{ticker}: the {structure} reached its target on {day}: a gain of {gain} for a target of {level}',
+	'alerts.kind_manage':
+		'{ticker} reached the point to manage the {structure}, {level}, on {day}: it closed at {price}',
+	'alerts.kind_roll':
+		'{ticker}: time to roll {leg} of the {structure}, sold in the money and expiring {expiry}. After the session of {day}: buy it back at {price} and sell the next series at least at {level}, {quantity} options',
+	'alerts.kind_mesh_up':
+		'{ticker} closed at {price} on {day}, a step above the last lot of the {structure} mesh, {level}: time for another lot',
+	'alerts.kind_mesh_down':
+		'{ticker} closed at {price} on {day}, below the first lot of the {structure} mesh, {level}: time to close it and turn to a rise',
+	'alerts.journal': 'From the journal',
+	'alerts.journal_trades':
+		'The stop, target and point to manage of my open trades, rolls due and steps of a mesh',
 	'alerts.credit': '{value} credit',
 	'alerts.debit': '{value} debit',
 	'alerts.no_cost': 'no cost',
@@ -251,6 +266,21 @@ const pt: Record<keyof typeof en, string> = {
 		'{ticker}: nova ideia: {structure} com vencimento em {expiry}, {cost}, depois do pregão de {day}',
 	'alerts.kind_entry':
 		'{ticker}: {structure} com vencimento em {expiry} chegou à sua entrada de {target}: {cost}, depois do pregão de {day}',
+	'alerts.kind_stop':
+		'{ticker}: a operação {structure} chegou ao stop em {day}: perda de {loss} para um stop de {level}',
+	'alerts.kind_target':
+		'{ticker}: a operação {structure} chegou ao alvo em {day}: ganho de {gain} para um alvo de {level}',
+	'alerts.kind_manage':
+		'{ticker} chegou ao ponto de manejo da operação {structure}, {level}, em {day}: fechou a {price}',
+	'alerts.kind_roll':
+		'{ticker}: hora de rolar {leg} da operação {structure}, vendida dentro do dinheiro e com vencimento em {expiry}. Depois do pregão de {day}: compre pelo intrínseco, {price}, e venda a nova série a pelo menos {level}, {quantity} opções',
+	'alerts.kind_mesh_up':
+		'{ticker} fechou a {price} em {day}, um passo acima do último lote da malha de {structure}, {level}: hora de montar outro lote',
+	'alerts.kind_mesh_down':
+		'{ticker} fechou a {price} em {day}, abaixo do primeiro lote da malha de {structure}, {level}: hora de encerrar e montar para alta',
+	'alerts.journal': 'Do Diário',
+	'alerts.journal_trades':
+		'Stop, alvo e ponto de manejo das minhas operações abertas, rolagens e passos de uma malha',
 	'alerts.credit': 'crédito de {value}',
 	'alerts.debit': 'débito de {value}',
 	'alerts.no_cost': 'custo zero',

@@ -1911,6 +1911,66 @@
 				}
 			}
 		},
+		"/api/v1/trades/{id}/plan": {
+			"put": {
+				"tags": [
+					"journal"
+				],
+				"operationId": "planTrade",
+				"summary": "Set the stop, the target and the point to manage an open trade",
+				"description": "The stop and the target are the loss and the gain of the whole trade, in reais, at the last closes of its legs. The point to manage is a price of the share; the side it lies on, from the last close, says whether a fall or a rise reaches it. Credit spreads and iron condors are stopped, not managed: they need a stop and take no point. After each session the platform tells each of them once, and options sold in the money due to roll. An empty body removes the plan, where the structure allows it.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/ID"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TradePlanInput"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The trade with its plan",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Trade"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"409": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/trades/{id}/legs/{position}/exit": {
 			"post": {
 				"tags": [
@@ -6731,6 +6791,7 @@
 					"watch_levels",
 					"watch_setups",
 					"watch_ideas",
+					"journal",
 					"updated_at"
 				],
 				"properties": {
@@ -6763,6 +6824,9 @@
 					"watch_ideas": {
 						"type": "boolean"
 					},
+					"journal": {
+						"type": "boolean"
+					},
 					"updated_at": {
 						"type": "string",
 						"format": "date-time"
@@ -6780,6 +6844,7 @@
 					"watch_levels": true,
 					"watch_setups": true,
 					"watch_ideas": true,
+					"journal": true,
 					"updated_at": "2026-12-23T22:00:00Z"
 				}
 			},
@@ -6835,6 +6900,10 @@
 					"watch_ideas": {
 						"type": "boolean",
 						"description": "Hear about a structure on a share of the watchlist that the session before did not suggest"
+					},
+					"journal": {
+						"type": "boolean",
+						"description": "Hear about the open trades of the journal: their stop, target and point to manage, the options sold in the money due to roll and the steps of a mesh of fences. On when absent"
 					}
 				},
 				"example": {
@@ -6883,7 +6952,7 @@
 					"date",
 					"created_at"
 				],
-				"description": "A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has them and the entry the user set as level.",
+				"description": "A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has them and the entry the user set as level. The kinds of the journal have trade_id and structure: stop_reached and target_reached have the result of the trade in reais as price and the stop or the target as level; manage_point has the point as level and the close as price; roll_due has leg, expiry, the price to buy it back as price, the least price to sell the next series as level and quantity; mesh_step has the close as price, direction, and as level the step above the last lot (bullish) or the first lot (bearish).",
 				"properties": {
 					"id": {
 						"type": "string",
@@ -6900,9 +6969,14 @@
 							"confirmed",
 							"level_reached",
 							"idea_new",
-							"entry_reached"
+							"entry_reached",
+							"stop_reached",
+							"target_reached",
+							"manage_point",
+							"roll_due",
+							"mesh_step"
 						],
-						"description": "A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session before did not suggest, or an idea that reached the entry of the user"
+						"description": "A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session before did not suggest, an idea that reached the entry of the user, or news of an open trade"
 					},
 					"ticker": {
 						"type": "string",
@@ -6947,8 +7021,7 @@
 					},
 					"price": {
 						"type": "number",
-						"exclusiveMinimum": 0,
-						"description": "The low or the high that reached the mark"
+						"description": "The low or the high that reached the mark, or what the kind tells; negative for a loss"
 					},
 					"structure": {
 						"$ref": "#/components/schemas/Structure"
@@ -6961,6 +7034,21 @@
 					"expiry": {
 						"type": "string",
 						"format": "date"
+					},
+					"trade_id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"leg": {
+						"type": "string",
+						"maxLength": 12,
+						"description": "The option to roll"
+					},
+					"quantity": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100000000,
+						"description": "The options to sell in the next series"
 					},
 					"created_at": {
 						"type": "string",
@@ -7241,6 +7329,9 @@
 					"open_profit": {
 						"type": "number",
 						"description": "Of the open legs at their last closes. Absent when one has no close"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/TradePlan"
 					}
 				}
 			},
@@ -7330,6 +7421,40 @@
 						"type": "string",
 						"format": "date",
 						"description": "Session of last_price"
+					}
+				}
+			},
+			"TradePlan": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"updated_at"
+				],
+				"properties": {
+					"stop_loss": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000000
+					},
+					"take_profit": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000000
+					},
+					"manage_at": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000
+					},
+					"manage_from": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000,
+						"description": "The close of the share when the point was set"
+					},
+					"updated_at": {
+						"type": "string",
+						"format": "date-time"
 					}
 				}
 			},
@@ -7480,6 +7605,35 @@
 					"price": {
 						"$ref": "#/components/schemas/LegPrice"
 					}
+				}
+			},
+			"TradePlanInput": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"stop_loss": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000000,
+						"description": "Loss of the whole trade, in reais, that ends it"
+					},
+					"take_profit": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000000,
+						"description": "Gain of the whole trade, in reais, to take"
+					},
+					"manage_at": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000,
+						"description": "Price of the share at which to manage the trade"
+					}
+				},
+				"example": {
+					"stop_loss": 500,
+					"take_profit": 300,
+					"manage_at": 29.5
 				}
 			},
 			"LegExit": {

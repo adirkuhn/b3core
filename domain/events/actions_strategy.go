@@ -65,6 +65,10 @@ var (
 		Type: "journal.trade.leg_closed", SchemaVersion: 1,
 		Description: "A user closed a leg of a trade, at a price or as expired worthless.", Payload: TradeLegPayload{},
 	})
+	tradePlanned = define(Definition{
+		Type: "journal.trade.planned", SchemaVersion: 1,
+		Description: "A user set or changed the stop, the target or the point to manage an open trade.", Payload: TradePayload{},
+	})
 	tradeLegReopened = define(Definition{
 		Type: "journal.trade.leg_reopened", SchemaVersion: 1,
 		Description: "A user undid the exit of a leg, which reopens its trade.", Payload: TradeLegPayload{},
@@ -94,6 +98,11 @@ func NewTradeOpened(tenantID uuid.UUID, p TradePayload, origin Origin, at time.T
 // NewTradeClosed reports the end of a trade.
 func NewTradeClosed(tenantID uuid.UUID, p TradePayload, origin Origin, at time.Time) (Event, error) {
 	return newEvent(tradeClosed, tenantID, urn.New("trade", p.TradeID), origin, at, p)
+}
+
+// NewTradePlanned reports a new plan of a trade.
+func NewTradePlanned(tenantID uuid.UUID, p TradePayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(tradePlanned, tenantID, urn.New("trade", p.TradeID), origin, at, p)
 }
 
 // NewTradeAdjusted reports a corrected entry.

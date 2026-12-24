@@ -15,6 +15,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	appalerts "github.com/adirkuhn/b3core/application/alerts"
+	appjournal "github.com/adirkuhn/b3core/application/journal"
 	appwatch "github.com/adirkuhn/b3core/application/watch"
 	domainsettings "github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
@@ -72,7 +73,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 	deps := appalerts.Deps{Transactor: transactor, Repository: postgres.AlertRepository{}, Chats: postgres.AlertRepository{},
 		Messenger: bot, Settings: settings, Recorder: eventrecord.Recorder{}, Clock: clock.System{}}
 	handlers := consumers.Handlers(consumers.Deps{Reader: postgres.EventStore{}, Publisher: messaging.NewPublisher(js, publishTimeout),
-		Notifier: appalerts.NewNotify(deps), Deliverer: appalerts.NewDeliver(deps), Checker: appwatch.NewCheck(watchDeps(transactor))})
+		Notifier: appalerts.NewNotify(deps), Deliverer: appalerts.NewDeliver(deps), Checker: appwatch.NewCheck(watchDeps(transactor)),
+		Journal: appjournal.NewCheck(journalDeps(transactor, settings))})
 
 	var running sync.WaitGroup
 	for _, handler := range handlers {
@@ -90,6 +92,13 @@ func watchDeps(transactor *postgres.Transactor) appwatch.Deps {
 	return appwatch.Deps{Transactor: transactor, Items: postgres.WatchRepository{}, Notifications: postgres.AlertRepository{},
 		Bars: postgres.MarketRepository{}, Signals: postgres.SignalRepository{}, Ideas: postgres.ScenarioRepository{},
 		Recorder: eventrecord.Recorder{}, Clock: clock.System{}}
+}
+
+// journalDeps wires the check of the journal to the database.
+func journalDeps(transactor *postgres.Transactor, settings postgres.SettingsRepository) appjournal.CheckDeps {
+	market := postgres.MarketRepository{}
+	return appjournal.CheckDeps{Transactor: transactor, Trades: postgres.TradeRepository{}, Notifications: postgres.AlertRepository{},
+		Bars: market, Marks: market, Rates: market, Settings: settings, Recorder: eventrecord.Recorder{}, Clock: clock.System{}}
 }
 
 // botToken reads the token of the bot from the settings of the system tenant.

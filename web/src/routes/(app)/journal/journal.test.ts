@@ -259,3 +259,38 @@ it('corrects the net price of a trade without legs', async () => {
 	await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
 	expect(sent[0]?.body).toEqual({ quantity: 100, price: -0.8, day: '2026-12-18', notes: '<b>x</b>' });
 });
+
+it('plans a credit spread with a stop and no point to manage', async () => {
+	const sent = answerWith(200, trade);
+	render(Trade, { trade });
+	await fireEvent.click(screen.getByRole('button', { name: 'Plan the exit' }));
+	expect(screen.queryByLabelText('Share price to manage at')).toBeNull();
+	expect((screen.getByLabelText('Stop: loss of the trade, R$') as HTMLInputElement).required).toBe(true);
+	await fireEvent.input(screen.getByLabelText('Stop: loss of the trade, R$'), { target: { value: '500' } });
+	await fireEvent.input(screen.getByLabelText('Target: gain of the trade, R$'), { target: { value: '300' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Save the plan' }));
+	await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
+	expect(sent[0]).toMatchObject({
+		method: 'PUT',
+		path: '/api/v1/trades/t1/plan',
+		body: { stop_loss: 500, take_profit: 300 }
+	});
+});
+
+it('shows the plan and lets a managed structure set its point', async () => {
+	const sent = answerWith(200, trade);
+	const planned: Schemas['Trade'] = {
+		...trade,
+		structure: 'itm_gut',
+		plan: { stop_loss: 400, manage_at: 29, manage_from: 31, updated_at: '2026-12-22T12:00:00Z' }
+	};
+	render(Trade, { trade: planned });
+	expect(screen.getByText(/Stop at a loss of R\$\s?400\.00/)).toBeTruthy();
+	expect(screen.getByText(/Manage when the share falls to 29\.00/)).toBeTruthy();
+	await fireEvent.click(screen.getByRole('button', { name: 'Plan the exit' }));
+	await fireEvent.input(screen.getByLabelText('Stop: loss of the trade, R$'), { target: { value: '' } });
+	await fireEvent.input(screen.getByLabelText('Share price to manage at'), { target: { value: '33' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Save the plan' }));
+	await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
+	expect(sent[0]?.body).toEqual({ manage_at: 33 });
+});

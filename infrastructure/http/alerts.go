@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	appalerts "github.com/adirkuhn/b3core/application/alerts"
 	"github.com/adirkuhn/b3core/domain/alerts"
@@ -99,6 +100,7 @@ type alertRuleRequest struct {
 	WatchLevels *bool     `json:"watch_levels" validate:"required"`
 	WatchSetups *bool     `json:"watch_setups" validate:"required"`
 	WatchIdeas  *bool     `json:"watch_ideas" validate:"required"`
+	Journal     *bool     `json:"journal"`
 }
 
 type alertRuleView struct {
@@ -110,6 +112,7 @@ type alertRuleView struct {
 	WatchLevels bool      `json:"watch_levels"`
 	WatchSetups bool      `json:"watch_setups"`
 	WatchIdeas  bool      `json:"watch_ideas"`
+	Journal     bool      `json:"journal"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
@@ -118,7 +121,7 @@ func viewAlertRule(r alerts.Rule) alertRuleView {
 	if tickers == nil {
 		tickers = []string{}
 	}
-	return alertRuleView{r.Bullish, r.Bearish, tickers, r.OnConfirm, r.Telegram, r.WatchLevels, r.WatchSetups, r.WatchIdeas, r.UpdatedAt.UTC()}
+	return alertRuleView{r.Bullish, r.Bearish, tickers, r.OnConfirm, r.Telegram, r.WatchLevels, r.WatchSetups, r.WatchIdeas, r.Journal, r.UpdatedAt.UTC()}
 }
 
 func (d API) getAlertRule(c *gin.Context) {
@@ -135,9 +138,11 @@ func (d API) saveAlertRule(c *gin.Context) {
 	if !decode(c, &req) {
 		return
 	}
+	journal := req.Journal == nil || *req.Journal
 	rule, err := d.AlertRules.Save(c.Request.Context(), appalerts.SaveRuleInput{User: userOf(c), Origin: originOf(c),
 		Rule: alerts.RuleInput{Bullish: *req.Bullish, Bearish: *req.Bearish, Tickers: *req.Tickers, OnConfirm: *req.OnConfirm, Telegram: *req.Telegram,
-			WatchLevels: *req.WatchLevels, WatchSetups: *req.WatchSetups, WatchIdeas: *req.WatchIdeas}})
+			WatchLevels: *req.WatchLevels, WatchSetups: *req.WatchSetups, WatchIdeas: *req.WatchIdeas,
+			Journal: journal}})
 	if err != nil {
 		d.fail(c, err)
 		return
@@ -168,6 +173,9 @@ type notificationView struct {
 	Structure   string     `json:"structure,omitempty"`
 	Cost        *float64   `json:"cost,omitempty"`
 	Expiry      string     `json:"expiry,omitempty"`
+	TradeID     string     `json:"trade_id,omitempty"`
+	Leg         string     `json:"leg,omitempty"`
+	Quantity    int64      `json:"quantity,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ReadAt      *time.Time `json:"read_at,omitempty"`
 }
@@ -175,7 +183,10 @@ type notificationView struct {
 func viewNotification(n alerts.Notification) notificationView {
 	v := notificationView{ID: n.ID.String(), URI: n.URI(), Kind: string(n.Kind), Ticker: n.Ticker, Date: formatDate(n.Date),
 		Setup: string(n.Setup), Direction: string(n.Direction), Level: n.Level, Mark: string(n.Mark), Price: n.Price,
-		Structure: n.Structure, Cost: n.Cost, CreatedAt: n.CreatedAt.UTC()}
+		Structure: n.Structure, Cost: n.Cost, Leg: n.Leg, Quantity: n.Quantity, CreatedAt: n.CreatedAt.UTC()}
+	if n.TradeID != uuid.Nil {
+		v.TradeID = n.TradeID.String()
+	}
 	if n.ConfirmedOn != nil {
 		v.ConfirmedOn = formatDate(*n.ConfirmedOn)
 	}

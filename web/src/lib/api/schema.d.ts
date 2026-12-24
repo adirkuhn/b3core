@@ -715,6 +715,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trades/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the stop, the target and the point to manage an open trade
+         * @description The stop and the target are the loss and the gain of the whole trade, in reais, at the last closes of its legs. The point to manage is a price of the share; the side it lies on, from the last close, says whether a fall or a rise reaches it. Credit spreads and iron condors are stopped, not managed: they need a stop and take no point. After each session the platform tells each of them once, and options sold in the money due to roll. An empty body removes the plan, where the structure allows it.
+         */
+        put: operations["planTrade"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trades/{id}/legs/{position}/exit": {
         parameters: {
             query?: never;
@@ -2554,6 +2574,8 @@ export interface components {
             watch_setups: boolean;
             /** @description Hear about a structure on a share of the watchlist that the session before did not suggest */
             watch_ideas: boolean;
+            /** @description Hear about the open trades of the journal: their stop, target and point to manage, the options sold in the money due to roll and the steps of a mesh of fences. On when absent */
+            journal?: boolean;
         };
         /**
          * @example {
@@ -2568,6 +2590,7 @@ export interface components {
          *       "watch_levels": true,
          *       "watch_setups": true,
          *       "watch_ideas": true,
+         *       "journal": true,
          *       "updated_at": "2026-12-23T22:00:00Z"
          *     }
          */
@@ -2580,11 +2603,12 @@ export interface components {
             watch_levels: boolean;
             watch_setups: boolean;
             watch_ideas: boolean;
+            journal: boolean;
             /** Format: date-time */
             updated_at: string;
         };
         /**
-         * @description A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has them and the entry the user set as level.
+         * @description A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has them and the entry the user set as level. The kinds of the journal have trade_id and structure: stop_reached and target_reached have the result of the trade in reais as price and the stop or the target as level; manage_point has the point as level and the close as price; roll_due has leg, expiry, the price to buy it back as price, the least price to sell the next series as level and quantity; mesh_step has the close as price, direction, and as level the step above the last lot (bullish) or the first lot (bearish).
          * @example {
          *       "id": "0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
          *       "uri": "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
@@ -2602,10 +2626,10 @@ export interface components {
             id: string;
             uri: string;
             /**
-             * @description A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session before did not suggest, or an idea that reached the entry of the user
+             * @description A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session before did not suggest, an idea that reached the entry of the user, or news of an open trade
              * @enum {string}
              */
-            kind: "detected" | "confirmed" | "level_reached" | "idea_new" | "entry_reached";
+            kind: "detected" | "confirmed" | "level_reached" | "idea_new" | "entry_reached" | "stop_reached" | "target_reached" | "manage_point" | "roll_due" | "mesh_step";
             ticker: string;
             /**
              * Format: date
@@ -2622,13 +2646,19 @@ export interface components {
             level?: number;
             /** @enum {string} */
             mark?: "buy_below" | "sell_above";
-            /** @description The low or the high that reached the mark */
+            /** @description The low or the high that reached the mark, or what the kind tells; negative for a loss */
             price?: number;
             structure?: components["schemas"]["Structure"];
             /** @description The net price of the idea per unit */
             cost?: number;
             /** Format: date */
             expiry?: string;
+            /** Format: uuid */
+            trade_id?: string;
+            /** @description The option to roll */
+            leg?: string;
+            /** @description The options to sell in the next series */
+            quantity?: number;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -2879,6 +2909,30 @@ export interface components {
             day: string;
             notes?: string;
             legs?: components["schemas"]["LegAdjustment"][];
+        };
+        /**
+         * @example {
+         *       "stop_loss": 500,
+         *       "take_profit": 300,
+         *       "manage_at": 29.5
+         *     }
+         */
+        TradePlanInput: {
+            /** @description Loss of the whole trade, in reais, that ends it */
+            stop_loss?: number;
+            /** @description Gain of the whole trade, in reais, to take */
+            take_profit?: number;
+            /** @description Price of the share at which to manage the trade */
+            manage_at?: number;
+        };
+        TradePlan: {
+            stop_loss?: number;
+            take_profit?: number;
+            manage_at?: number;
+            /** @description The close of the share when the point was set */
+            manage_from?: number;
+            /** Format: date-time */
+            updated_at: string;
         };
         LegAdjustment: {
             /** @example 100 */
@@ -3397,6 +3451,7 @@ export interface components {
             realised_profit?: number;
             /** @description Of the open legs at their last closes. Absent when one has no close */
             open_profit?: number;
+            plan?: components["schemas"]["TradePlan"];
         };
         TradePage: {
             items: components["schemas"]["Trade"][];
@@ -4952,6 +5007,38 @@ export interface operations {
         };
         responses: {
             /** @description The corrected trade */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    planTrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradePlanInput"];
+            };
+        };
+        responses: {
+            /** @description The trade with its plan */
             200: {
                 headers: {
                     [name: string]: unknown;

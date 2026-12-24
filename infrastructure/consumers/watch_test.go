@@ -25,15 +25,21 @@ func (c *checkCalls) Execute(ctx context.Context, date time.Time, origin events.
 }
 
 func TestTheWatchlistsAreCheckedOutsideTheTransactionOfTheEvent(t *testing.T) {
+	for _, name := range []string{"watch_checker", "journal_checker"} {
+		t.Run(name, func(t *testing.T) { checkedOutside(t, name) })
+	}
+}
+
+func checkedOutside(t *testing.T, name string) {
 	calls := &checkCalls{}
 	var handler consumers.Handler
-	for _, h := range consumers.Handlers(consumers.Deps{Checker: calls}) {
-		if h.EventType() == events.TypeSessionAnalysed {
+	for _, h := range consumers.Handlers(consumers.Deps{Checker: calls, Journal: calls}) {
+		if h.EventType() == events.TypeSessionAnalysed && h.Name() == name {
 			handler = h
 		}
 	}
-	if handler == nil || handler.Name() != "watch_checker" {
-		t.Fatalf("handler = %v", handler)
+	if handler == nil {
+		t.Fatalf("no handler %s", name)
 	}
 	event := envelope(t, events.TypeSessionAnalysed, events.SessionPayload{Date: "2026-12-22"})
 	if err := handler.Handle(txctx.With(t.Context(), &gorm.DB{}), event); err != nil {

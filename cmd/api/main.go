@@ -119,6 +119,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		OpenTrade:         journal.NewOpenTrade(trades),
 		CloseTrade:        journal.NewCloseTrade(trades),
 		AdjustTrade:       journal.NewAdjustTrade(trades),
+		PlanTrade:         journal.NewPlanTrade(trades, postgres.MarketRepository{}),
 		CloseLeg:          journal.NewCloseLeg(trades),
 		ReopenLeg:         journal.NewReopenLeg(trades),
 		Trades:            journal.NewBrowse(transactor, postgres.TradeRepository{}, postgres.MarketRepository{}),

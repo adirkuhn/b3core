@@ -4,7 +4,7 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import { isTelegramLink, parseTickers } from '#lib/alerts/alerts.ts';
 	import Notice from '#lib/components/Notice.svelte';
-	import { describeNotification } from '#lib/alerts/describe.ts';
+	import { describeNotification, notificationLink } from '#lib/alerts/describe.ts';
 	import { formatMoment } from '#lib/i18n/format.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import type { PageProps } from './$types';
@@ -21,6 +21,7 @@
 	let watchLevels = $state(true);
 	let watchSetups = $state(true);
 	let watchIdeas = $state(true);
+	let journal = $state(true);
 	let tickers = $state('');
 	$effect.pre(() => {
 		const r = data.rule;
@@ -31,10 +32,11 @@
 		watchLevels = r?.watch_levels ?? true;
 		watchSetups = r?.watch_setups ?? true;
 		watchIdeas = r?.watch_ideas ?? true;
+		journal = r?.journal ?? true;
 		tickers = r?.tickers.join(', ') ?? '';
 	});
 	const parsed = $derived(parseTickers(tickers));
-	const asks = $derived(bullish || bearish || watchLevels || watchSetups || watchIdeas);
+	const asks = $derived(bullish || bearish || watchLevels || watchSetups || watchIdeas || journal);
 	const valid = $derived(asks && parsed.invalid.length === 0 && parsed.tickers.length <= 50);
 	let link = $state<Schemas['TelegramLink'] | undefined>();
 
@@ -51,7 +53,8 @@
 						telegram,
 						watch_levels: watchLevels,
 						watch_setups: watchSetups,
-						watch_ideas: watchIdeas
+						watch_ideas: watchIdeas,
+						journal
 					}
 				})
 			);
@@ -94,6 +97,10 @@
 			<label><input type="checkbox" bind:checked={watchLevels} /> {t('alerts.watch_levels')}</label>
 			<label><input type="checkbox" bind:checked={watchSetups} /> {t('alerts.watch_setups')}</label>
 			<label><input type="checkbox" bind:checked={watchIdeas} /> {t('alerts.watch_ideas')}</label>
+		</fieldset>
+		<fieldset>
+			<legend>{t('alerts.journal')}</legend>
+			<label><input type="checkbox" bind:checked={journal} /> {t('alerts.journal_trades')}</label>
 		</fieldset>
 		<fieldset>
 			<legend>{t('alerts.breakouts')}</legend>
@@ -172,7 +179,7 @@
 					{:else}
 						<span aria-hidden="true">●</span>
 					{/if}
-					<a href="/assets/{encodeURIComponent(n.ticker)}">{describeNotification(n)}</a>
+					<a href={notificationLink(n)}>{describeNotification(n)}</a>
 					{#if !n.read_at}<span class="badge">{t('alerts.new')}</span>{/if}
 					<span class="small">{formatMoment(n.created_at)}</span>
 				</li>
