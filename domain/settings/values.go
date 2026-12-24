@@ -57,6 +57,11 @@ func (v Values) Checks() journal.CheckRules {
 	return journal.CheckRules{RollExtrinsic: v.number(RollExtrinsic), RollReduction: v.number(RollReduction), MeshStep: v.number(MeshStep)}
 }
 
+// RealtimeRetention returns how long the bars of MetaTrader 5 stay.
+func (v Values) RealtimeRetention() time.Duration {
+	return time.Duration(v.number(RealtimeRetention)) * 24 * time.Hour
+}
+
 // Schedule returns the configuration of the jobs.
 func (v Values) Schedule() jobs.Schedule {
 	return jobs.Schedule{RatesAt: v.timeOfDay(RatesTime), PricesAt: v.timeOfDay(PricesTime),

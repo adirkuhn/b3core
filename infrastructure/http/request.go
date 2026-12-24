@@ -28,12 +28,15 @@ func newValidator() *validator.Validate {
 
 // decode reads a JSON body into target and checks its `validate` tags. When it
 // returns false, the request has been answered.
-func decode(c *gin.Context, target any) bool {
+func decode(c *gin.Context, target any) bool { return decodeUpTo(c, target, maxBodySize) }
+
+// decodeUpTo is decode for a body of up to limit bytes.
+func decodeUpTo(c *gin.Context, target any, limit int64) bool {
 	if kind, _, err := mime.ParseMediaType(c.GetHeader("Content-Type")); err != nil || kind != "application/json" {
 		abort(c, http.StatusBadRequest, "JSON_REQUIRED")
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize))
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		abort(c, http.StatusBadRequest, "MALFORMED_BODY")

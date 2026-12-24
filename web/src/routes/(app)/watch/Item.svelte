@@ -5,11 +5,13 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import { formatChange, formatDay, formatPercent, formatPrice } from '#lib/i18n/format.ts';
+	import { formatChange, formatDay, formatPercent, formatPrice, formatTime } from '#lib/i18n/format.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { distance, fromTarget, parsePrice, reached, toTarget, type Side } from '#lib/watch/watch.ts';
 
-	let { item }: { item: Schemas['WatchItem'] } = $props();
+	// live is the last bar that the MetaTrader 5 of the user sent today.
+	let { item, live }: { item: Schemas['WatchItem']; live?: Schemas['RealtimeBars']['items'][number] } =
+		$props();
 	const action = new Action();
 	const path = $derived({ ticker: item.ticker });
 
@@ -98,6 +100,10 @@
 			<span class="small">{t('watch.delayed', { day: formatDay(item.last.date) })}</span>
 		{:else}
 			<span class="small">{t('watch.no_price')}</span>
+		{/if}
+		{#if live}
+			<span class="price live">{formatPrice(live.close)}</span>
+			<span class="small">{t('watch.live', { time: formatTime(live.at) })}</span>
 		{/if}
 		<Confirm
 			label={t('watch.remove')}

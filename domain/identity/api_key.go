@@ -33,6 +33,9 @@ type Access string
 const (
 	ReadAccess  Access = "read"
 	WriteAccess Access = "write"
+	// RealtimeAccess may only send the bars of a MetaTrader 5 and read the
+	// shares to send.
+	RealtimeAccess Access = "realtime"
 )
 
 // tokenPrefix helps people and secret scanners to recognise a leaked key.
@@ -72,7 +75,7 @@ type KeyUse struct {
 func NewAPIKey(user Identity, name string, access Access, days int, now time.Time) (APIKey, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 100 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) ||
-		access != ReadAccess && access != WriteAccess || days < 1 || days > 365 {
+		access != ReadAccess && access != WriteAccess && access != RealtimeAccess || days < 1 || days > 365 {
 		return APIKey{}, "", ErrInvalidAPIKey
 	}
 	token := tokenPrefix + NewSessionToken()

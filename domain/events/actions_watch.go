@@ -38,6 +38,10 @@ var (
 		Type: "watch.session.checked", SchemaVersion: 1,
 		Description: "The watchlists of a tenant were checked against a session.", Payload: WatchCheckedPayload{},
 	})
+	quotesChecked = define(Definition{
+		Type: "watch.quotes.checked", SchemaVersion: 1,
+		Description: "The entries that a tenant follows were priced from the delayed quotes of B3 during the session.", Payload: WatchCheckedPayload{},
+	})
 	journalChecked = define(Definition{
 		Type: "journal.session.checked", SchemaVersion: 1,
 		Description: "The open trades of a tenant were checked against a session: plans, rolls and meshes.", Payload: WatchCheckedPayload{},
@@ -102,5 +106,12 @@ func NewWatchChecked(tenantID uuid.UUID, date time.Time, notifications int, orig
 // NewJournalChecked reports that the open trades of a tenant were checked.
 func NewJournalChecked(tenantID uuid.UUID, date time.Time, notifications int, origin Origin, at time.Time) (Event, error) {
 	return newEvent(journalChecked, tenantID, sessionURI(date), origin, at,
+		WatchCheckedPayload{Date: date.Format(time.DateOnly), Notifications: notifications})
+}
+
+// NewQuotesChecked reports that the entries of a tenant were priced from the
+// delayed quotes of a session.
+func NewQuotesChecked(tenantID uuid.UUID, date time.Time, notifications int, origin Origin, at time.Time) (Event, error) {
+	return newEvent(quotesChecked, tenantID, sessionURI(date), origin, at,
 		WatchCheckedPayload{Date: date.Format(time.DateOnly), Notifications: notifications})
 }

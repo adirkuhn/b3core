@@ -1,6 +1,6 @@
-.PHONY: check fmt-check tidy-check vet test vuln web-install web-check
+.PHONY: check fmt-check tidy-check vet test vuln web-install web-check collector-test
 
-check: fmt-check tidy-check vet test
+check: fmt-check tidy-check vet test collector-test
 
 fmt-check:
 	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then echo "Run gofmt on:"; echo "$$files"; exit 1; fi
@@ -24,5 +24,9 @@ web-install:
 	cd web && npm ci --ignore-scripts
 
 # Client generated from the contract, formatting, types, tests and build.
+# The MetaTrader 5 collector runs on Windows; its tests need no terminal.
+collector-test:
+	python3 -I -m unittest discover -s tools/mt5collector -t tools/mt5collector
+
 web-check:
 	cd web && npm run check

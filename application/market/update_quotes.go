@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/adirkuhn/b3core/domain/events"
@@ -16,28 +17,52 @@ import (
 // alone until the next update.
 const maxTodayFailures = 3
 
-// UpdateQuotes stores the delayed quotes of the configured assets, and their
-// prices of today.
+// MaxWatchedOptions is how many options of followed entries a round quotes.
+const MaxWatchedOptions = 100
+
+// WatchedOptions finds the options in the latest ideas whose entry a user
+// follows, in the system tenant.
+type WatchedOptions interface {
+	WatchedOptions(ctx context.Context, most int) ([]string, error)
+}
+
+// UpdateQuotes stores the delayed quotes of the configured assets and of the
+// options of followed entries, and the prices of today of the assets.
 type UpdateQuotes struct {
 	source   QuoteSource
 	settings settings.Repository
 	store    Store
+	options  WatchedOptions
 	pause    time.Duration
 }
 
 // NewUpdateQuotes wires the use case. It pauses between two requests, so that
-// the source is not flooded.
-func NewUpdateQuotes(source QuoteSource, settings settings.Repository, store Store, pause time.Duration) *UpdateQuotes {
-	return &UpdateQuotes{source, settings, store, pause}
+// the source is not flooded. options may be nil.
+func NewUpdateQuotes(source QuoteSource, settings settings.Repository, store Store, options WatchedOptions, pause time.Duration) *UpdateQuotes {
+	return &UpdateQuotes{source, settings, store, options, pause}
 }
 
 // Execute returns the number of quotes. It skips assets without a quote. The
 // prices of today are an extra: without them the quotes are stored all the same.
 func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, error) {
 	var tickers []string
+	options := map[string]bool{}
 	err := uc.store.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
 		values, err := uc.settings.All(ctx)
+		if err != nil {
+			return err
+		}
 		tickers = settings.Values(values).QuotedTickers()
+		if uc.options == nil {
+			return nil
+		}
+		watched, err := uc.options.WatchedOptions(ctx, MaxWatchedOptions)
+		for _, o := range watched {
+			if !slices.Contains(tickers, o) {
+				tickers = append(tickers, o)
+				options[o] = true
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -63,7 +88,7 @@ func (uc *UpdateQuotes) Execute(ctx context.Context, input ImportInput) (int, er
 			return 0, err
 		}
 		quotes = append(quotes, quote)
-		if failures == maxTodayFailures {
+		if failures == maxTodayFailures || options[ticker] {
 			continue
 		}
 		if err := uc.wait(ctx); err != nil {

@@ -453,6 +453,22 @@ A user deleted an import with the movements it added.
 | `added` | integer | Number of movements that were new |
 | `skipped` | integer | Number of rows left out |
 
+## `realtime.bars.received`
+
+The MetaTrader 5 of a user sent 5-minute bars of shares of the watchlist.
+
+- Subject: `b3lab.events.realtime.bars.received`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `user_id` | uuid | The user |
+| `key_id` | uuid | The API key that sent them |
+| `bars` | integer | Bars stored |
+| `ignored` | integer | Bars of shares outside the watchlist, left out |
+| `latest` | string | Start of the newest bar, RFC 3339 |
+| `notifications` | integer | Notifications of the watchlist that the bars led to |
+
 ## `settings.setting.changed`
 
 A platform admin changed a setting.
@@ -576,6 +592,18 @@ A user added a share to the watchlist or changed its prices.
 | `user_id` | uuid | The user |
 | `ticker` | string | Ticker of the share |
 | `structure` | string | The structure of an entry |
+
+## `watch.quotes.checked`
+
+The entries that a tenant follows were priced from the delayed quotes of B3 during the session.
+
+- Subject: `b3lab.events.watch.quotes.checked`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `date` | string | The session, as YYYY-MM-DD |
+| `notifications` | integer | Notifications added in the tenant |
 
 ## `watch.session.checked`
 

@@ -74,7 +74,7 @@
 {#if data.watchlist.items.length}
 	<div class="items">
 		{#each data.watchlist.items as item (item.ticker)}
-			<Item {item} />
+			<Item {item} live={data.live?.[item.ticker]} />
 		{/each}
 	</div>
 {:else}

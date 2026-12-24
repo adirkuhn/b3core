@@ -149,6 +149,10 @@ func TestAuthenticateKey(t *testing.T) {
 	if err != nil || grant.MayWrite || grant.MarketData || grant.RequestsPerMinute != 5 || a.keyTouch != 1 {
 		t.Errorf("grant = %+v, %v, touched %d", grant, err, a.keyTouch)
 	}
+	a.keys[0].Access = identity.RealtimeAccess
+	if grant, err = authenticate.Execute(t.Context(), token); err != nil || !grant.Realtime || grant.MayWrite {
+		t.Errorf("realtime grant = %+v, %v", grant, err)
+	}
 	for _, wrong := range []string{"", "b3k_x", token[:len(token)-1] + "!"} {
 		if _, err := authenticate.Execute(t.Context(), wrong); !errors.Is(err, identity.ErrNotAuthenticated) {
 			t.Errorf("%q: %v", wrong, err)

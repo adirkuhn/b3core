@@ -67,6 +67,14 @@ it('shows the delayed close, the setups, the entries and the ideas', () => {
 	expect(card.getAllByRole('button', { name: 'Follow entry' }).length).toBe(1);
 });
 
+it('labels the price of the MetaTrader 5 with its time', () => {
+	const live = { at: '2026-12-22T15:40:00Z', open: 36, high: 36.4, low: 35.9, close: 36.3, volume: 10 };
+	render(Page, { props: { data: { watchlist: { items: [item] }, live: { PETR4: live } } } as never });
+	const card = within(screen.getByRole('article'));
+	expect(card.getByText('real time (MT5), 12:40')).toBeTruthy();
+	expect(card.getByText('36.30')).toBeTruthy();
+});
+
 it('adds a share in capitals with its prices', async () => {
 	const sent = answerWith(200, { ...item, entries: [], signals: [], ideas: [] });
 	show([]);

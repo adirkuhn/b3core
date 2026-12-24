@@ -52,9 +52,18 @@ func (d API) requireUser(c *gin.Context) {
 	switch {
 	case !ok:
 		refuseBusy(c, reset)
-	case !grant.MayWrite && c.Request.Method != http.MethodGet:
+	case grant.Realtime && !realtimeRoutes[c.Request.Method+" "+c.FullPath()]:
+		abort(c, http.StatusForbidden, "REALTIME_KEY")
+	case !grant.Realtime && !grant.MayWrite && c.Request.Method != http.MethodGet:
 		abort(c, http.StatusForbidden, "READ_ONLY_KEY")
 	}
+}
+
+// realtimeRoutes are all that a key of the realtime kind reaches, so that a
+// key kept on the computer of a MetaTrader 5 can do nothing else.
+var realtimeRoutes = map[string]bool{
+	"POST /api/v1/realtime/bars":   true,
+	"GET /api/v1/realtime/tickers": true,
 }
 
 // limitSession follows a middleware that has found the user.

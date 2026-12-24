@@ -339,7 +339,46 @@ func (MarketRepository) SaveQuotes(ctx context.Context, quotes []market.DelayedQ
 	if err != nil {
 		return fmt.Errorf("save quotes: %w", err)
 	}
+	err = execJSON(ctx, `INSERT INTO option_delayed_quotes (ticker, price, open, high, low, change, fetched_at)
+		SELECT r.* FROM json_to_recordset(?::json) AS r(ticker text, price float8, open float8, high float8, low float8,
+			change float8, fetched_at timestamptz)
+		WHERE r.ticker IN (SELECT ticker FROM options) AND r.ticker NOT IN (SELECT ticker FROM assets)
+		ON CONFLICT (ticker) DO UPDATE SET price = excluded.price, open = excluded.open, high = excluded.high, low = excluded.low,
+			change = excluded.change, fetched_at = excluded.fetched_at`, rows)
+	if err != nil {
+		return fmt.Errorf("save option quotes: %w", err)
+	}
 	return nil
+}
+
+// DelayedQuotes returns the delayed quotes of assets and options by ticker,
+// leaving out those without one.
+func (MarketRepository) DelayedQuotes(ctx context.Context, tickers []string) (map[string]market.DelayedQuote, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Ticker                         string
+		Price, Open, High, Low, Change float64
+		FetchedAt                      time.Time
+	}
+	if len(tickers) == 0 {
+		return map[string]market.DelayedQuote{}, nil
+	}
+	list := tickerList(tickers)
+	if err := tx.Raw(`SELECT ticker, price, open, high, low, change, fetched_at FROM delayed_quotes
+			WHERE ticker IN (SELECT json_array_elements_text(?::json))
+		UNION ALL SELECT ticker, price, open, high, low, change, fetched_at FROM option_delayed_quotes
+			WHERE ticker IN (SELECT json_array_elements_text(?::json))`, *list, *list).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read delayed quotes: %w", err)
+	}
+	out := make(map[string]market.DelayedQuote, len(rows))
+	for _, r := range rows {
+		out[r.Ticker] = market.DelayedQuote{Ticker: r.Ticker, Price: r.Price, Open: r.Open, High: r.High, Low: r.Low, Change: r.Change,
+			FetchedAt: r.FetchedAt.UTC()}
+	}
+	return out, nil
 }
 
 // RateOn implements market.Writer.
@@ -682,4 +721,19 @@ func (MarketRepository) LastCloses(ctx context.Context, contracts []journal.Cont
 		})
 	}
 	return marks, nil
+}
+
+// WatchedOptions implements market.WatchedOptions: the options of the latest
+// ideas whose entry a user follows, through a function that tells nothing of
+// the users.
+func (MarketRepository) WatchedOptions(ctx context.Context, most int) ([]string, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var tickers []string
+	if err := tx.Raw("SELECT t FROM watched_option_tickers(?) t", most).Scan(&tickers).Error; err != nil {
+		return nil, fmt.Errorf("watched options: %w", err)
+	}
+	return tickers, nil
 }

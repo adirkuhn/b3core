@@ -34,7 +34,12 @@ const known = new Set([
 	'UNREACHABLE',
 	'TOO_LITTLE_HISTORY',
 	'TOO_MANY_STRATEGIES',
-	'WATCHLIST_FULL'
+	'WATCHLIST_FULL',
+	'STOP_REQUIRED',
+	'NOT_MANAGED',
+	'REALTIME_KEY',
+	'REALTIME_KEY_REQUIRED',
+	'INVALID_BARS'
 ]);
 
 const text = (code: string) => (known.has(code) ? t(`error.${code}` as Parameters<typeof t>[0]) : undefined);

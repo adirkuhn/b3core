@@ -5,7 +5,7 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatChange, formatDay, formatMarketMoment, formatPrice } from '#lib/i18n/format.ts';
+	import { formatChange, formatDay, formatMarketMoment, formatPrice, formatTime } from '#lib/i18n/format.ts';
 	import { decisionText } from '#lib/market/explain.ts';
 	import Distances from '#lib/market/Distances.svelte';
 	import MarketChart from '#lib/market/MarketChart.svelte';
@@ -117,6 +117,12 @@
 					<span class="muted">{t('common.close_of', { day: formatDay(asset.last_bar.date) })}</span>
 				{/if}
 			</p>
+			{#if data.live}
+				<p class="muted">
+					{formatPrice(data.live.close)}
+					{t('watch.live', { time: formatTime(data.live.at) })}
+				</p>
+			{/if}
 			{#if quote && main.source === 'close'}
 				<p class="muted">
 					{t('page.delayed', {

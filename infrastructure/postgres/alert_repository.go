@@ -150,6 +150,8 @@ type notificationRow struct {
 	TradeID     *uuid.UUID
 	Leg         *string
 	Quantity    *int64
+	Source      *string
+	QuotedAt    *time.Time
 	CreatedAt   time.Time
 	ReadAt      *time.Time
 	Unread      int
@@ -166,7 +168,8 @@ func (r notificationRow) toDomain() alerts.Notification {
 	n := alerts.Notification{ID: r.ID, UserID: r.UserID, Kind: alerts.Kind(r.Kind), Ticker: r.Ticker, Date: r.Date,
 		Setup: chart.SetupName(text(r.Setup)), Direction: chart.Direction(text(r.Direction)), ConfirmedOn: r.ConfirmedOn, Level: r.Level,
 		Mark: alerts.Mark(text(r.Mark)), Price: r.Price, Structure: text(r.Structure), Cost: r.Cost, Expiry: r.Expiry,
-		CreatedAt: r.CreatedAt, ReadAt: r.ReadAt, Leg: text(r.Leg)}
+		CreatedAt: r.CreatedAt, ReadAt: r.ReadAt, Leg: text(r.Leg),
+		Source: alerts.Source(text(r.Source)), QuotedAt: r.QuotedAt}
 	if r.TradeID != nil {
 		n.TradeID = *r.TradeID
 	}
@@ -177,7 +180,7 @@ func (r notificationRow) toDomain() alerts.Notification {
 }
 
 const notificationColumns = "id, user_id, kind, ticker, setup, direction, date, level, confirmed_on, mark, price, structure, cost, expiry, " +
-	"trade_id, leg, quantity, created_at, read_at"
+	"trade_id, leg, quantity, source, quoted_at, created_at, read_at"
 
 // AddNotification implements alerts.Repository.
 func (AlertRepository) AddNotification(ctx context.Context, tenant uuid.UUID, n alerts.Notification) (bool, error) {
@@ -186,11 +189,11 @@ func (AlertRepository) AddNotification(ctx context.Context, tenant uuid.UUID, n 
 		return false, err
 	}
 	added := tx.Exec(`INSERT INTO notifications (id, tenant_id, user_id, kind, ticker, setup, direction, date, level, confirmed_on,
-			mark, price, structure, cost, expiry, trade_id, leg, quantity, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?::date, ?, ?, ?, ?, ?::date, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			mark, price, structure, cost, expiry, trade_id, leg, quantity, source, quoted_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?::date, ?, ?, ?, ?, ?::date, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		n.ID, tenant, n.UserID, string(n.Kind), n.Ticker, optional(string(n.Setup)), optional(string(n.Direction)), n.Date.Format(time.DateOnly),
 		n.Level, day(n.ConfirmedOn), optional(string(n.Mark)), n.Price, optional(n.Structure), n.Cost, day(n.Expiry),
-		tradeOf(n.TradeID), optional(n.Leg), quantityOf(n.Quantity), n.CreatedAt)
+		tradeOf(n.TradeID), optional(n.Leg), quantityOf(n.Quantity), optional(string(n.Source)), n.QuotedAt, n.CreatedAt)
 	if added.Error != nil {
 		return false, fmt.Errorf("add notification: %w", added.Error)
 	}

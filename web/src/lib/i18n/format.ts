@@ -43,6 +43,15 @@ const marketMoment = cached(
 			timeZone: 'America/Sao_Paulo'
 		})
 );
+const marketTime = cached(
+	(l) =>
+		new Intl.DateTimeFormat(l, {
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23',
+			timeZone: 'America/Sao_Paulo'
+		})
+);
 const marketZone = cached(
 	(l) => new Intl.DateTimeFormat(l, { timeZone: 'America/Sao_Paulo', timeZoneName: 'short' })
 );
@@ -68,6 +77,8 @@ export const formatDay = (text: string) => day().format(new Date(`${text}T00:00:
 export const formatShortDay = (text: string) => shortDay().format(new Date(`${text}T00:00:00Z`));
 /** The time in a moment as it was written, such as 10:05. */
 export const formatClock = (at: string) => at.slice(11, 16);
+/** The time of a moment at the exchange, in São Paulo: 12:42. */
+export const formatTime = (at: string) => marketTime().format(new Date(at));
 /** A moment at the exchange, with its zone: 22/12/2026, 15:05 BRT. */
 export function formatMarketMoment(at: string): string {
 	const date = new Date(at);

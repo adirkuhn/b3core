@@ -38,6 +38,10 @@
 		{
 			"name": "watch",
 			"description": "The shares you watch, with your prices to buy and sell and the entries of structures you follow"
+		},
+		{
+			"name": "realtime",
+			"description": "The 5-minute bars that your own MetaTrader 5 sends for the shares of your watchlist. They come from your broker, so only you read them, and no route of market data serves them"
 		}
 	],
 	"paths": {
@@ -1110,6 +1114,135 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Watchlist"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/tickers": {
+			"get": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "listRealtimeTickers",
+				"summary": "List the shares whose bars your MetaTrader 5 sends",
+				"description": "The shares of your watchlist. A key of the realtime kind may read this and send bars, nothing else.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The tickers, in order",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimeTickers"
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/bars": {
+			"post": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "pushRealtimeBars",
+				"summary": "Send the 5-minute bars of your MetaTrader 5",
+				"description": "Only a key of the realtime kind may send bars, once a minute at most. A push carries at most 500 bars, each starting on a multiple of five minutes and at most two days old. Bars of shares outside your watchlist are left out. A bar sent again replaces the one of the same start, so the bar that is forming may be sent on each push. The bars of the session tell your prices to buy and to sell once a day, with the check after the session. Bars are kept for the days an admin sets, 30 by default.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RealtimeBarsInput"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "What the push kept",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimePush"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/{ticker}": {
+			"get": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "getRealtimeBars",
+				"summary": "Read the bars of a share that your MetaTrader 5 sent in the last two days",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The bars, oldest first",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimeBars"
 								}
 							}
 						}
@@ -6738,6 +6871,224 @@
 					}
 				}
 			},
+			"RealtimeTickers": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"tickers"
+				],
+				"properties": {
+					"tickers": {
+						"type": "array",
+						"maxItems": 50,
+						"items": {
+							"type": "string",
+							"maxLength": 12
+						}
+					}
+				},
+				"example": {
+					"tickers": [
+						"PETR4",
+						"VALE3"
+					]
+				}
+			},
+			"RealtimeBarsInput": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"bars"
+				],
+				"properties": {
+					"bars": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 500,
+						"items": {
+							"$ref": "#/components/schemas/RealtimeBar"
+						}
+					}
+				},
+				"example": {
+					"bars": [
+						{
+							"ticker": "PETR4",
+							"at": "2026-12-22T13:05:00Z",
+							"open": 30.1,
+							"high": 30.2,
+							"low": 29.8,
+							"close": 29.9,
+							"volume": 125300
+						}
+					]
+				}
+			},
+			"RealtimeBar": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"at",
+					"open",
+					"high",
+					"low",
+					"close",
+					"volume"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "Start of the bar",
+						"on a multiple of five minutes": null
+					},
+					"open": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000
+					},
+					"high": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000
+					},
+					"low": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000
+					},
+					"close": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000
+					},
+					"volume": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 1000000000000,
+						"description": "Shares traded"
+					}
+				},
+				"example": {
+					"ticker": "PETR4",
+					"at": "2026-12-22T13:05:00Z",
+					"open": 30.1,
+					"high": 30.2,
+					"low": 29.8,
+					"close": 29.9,
+					"volume": 125300
+				}
+			},
+			"RealtimePush": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"stored",
+					"ignored",
+					"notifications"
+				],
+				"properties": {
+					"stored": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 500
+					},
+					"ignored": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 500,
+						"description": "Bars of shares outside the watchlist"
+					},
+					"notifications": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Prices of the watchlist that the bars reached"
+					}
+				},
+				"example": {
+					"stored": 12,
+					"ignored": 0,
+					"notifications": 1
+				}
+			},
+			"RealtimeBars": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"source",
+					"items"
+				],
+				"properties": {
+					"ticker": {
+						"type": "string",
+						"maxLength": 12
+					},
+					"source": {
+						"type": "string",
+						"enum": [
+							"mt5"
+						],
+						"description": "The bars came from your MetaTrader 5"
+					},
+					"items": {
+						"type": "array",
+						"maxItems": 576,
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"at",
+								"open",
+								"high",
+								"low",
+								"close",
+								"volume"
+							],
+							"properties": {
+								"at": {
+									"type": "string",
+									"format": "date-time"
+								},
+								"open": {
+									"type": "number"
+								},
+								"high": {
+									"type": "number"
+								},
+								"low": {
+									"type": "number"
+								},
+								"close": {
+									"type": "number"
+								},
+								"volume": {
+									"type": "integer",
+									"minimum": 0
+								}
+							}
+						}
+					}
+				},
+				"example": {
+					"ticker": "PETR4",
+					"source": "mt5",
+					"items": [
+						{
+							"at": "2026-12-22T13:05:00Z",
+							"open": 30.1,
+							"high": 30.2,
+							"low": 29.8,
+							"close": 29.9,
+							"volume": 125300
+						}
+					]
+				}
+			},
 			"WatchItemInput": {
 				"type": "object",
 				"additionalProperties": false,
@@ -7049,6 +7400,19 @@
 						"minimum": 1,
 						"maximum": 100000000,
 						"description": "The options to sell in the next series"
+					},
+					"source": {
+						"type": "string",
+						"enum": [
+							"b3_delayed",
+							"mt5"
+						],
+						"description": "For a notification of the session itself: the delayed quotes of B3, at least 15 minutes old, or the bars of your MetaTrader 5. Absent after the session"
+					},
+					"quoted_at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "Time of the prices of a notification of the session"
 					},
 					"created_at": {
 						"type": "string",

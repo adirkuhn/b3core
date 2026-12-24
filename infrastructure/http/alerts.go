@@ -176,6 +176,8 @@ type notificationView struct {
 	TradeID     string     `json:"trade_id,omitempty"`
 	Leg         string     `json:"leg,omitempty"`
 	Quantity    int64      `json:"quantity,omitempty"`
+	Source      string     `json:"source,omitempty"`
+	QuotedAt    *time.Time `json:"quoted_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ReadAt      *time.Time `json:"read_at,omitempty"`
 }
@@ -186,6 +188,9 @@ func viewNotification(n alerts.Notification) notificationView {
 		Structure: n.Structure, Cost: n.Cost, Leg: n.Leg, Quantity: n.Quantity, CreatedAt: n.CreatedAt.UTC()}
 	if n.TradeID != uuid.Nil {
 		v.TradeID = n.TradeID.String()
+	}
+	if n.QuotedAt != nil {
+		v.Source, v.QuotedAt = string(n.Source), new(n.QuotedAt.UTC())
 	}
 	if n.ConfirmedOn != nil {
 		v.ConfirmedOn = formatDate(*n.ConfirmedOn)

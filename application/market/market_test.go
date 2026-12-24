@@ -233,7 +233,7 @@ func TestImportRates(t *testing.T) {
 func TestUpdateQuotes(t *testing.T) {
 	w := &world{}
 	tickers := stored{values: map[string]string{settings.QuotesTickers: "ABCD3,NONE3,XYZW4"}}
-	n, err := app.NewUpdateQuotes(w, tickers, w.store(), time.Millisecond).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	n, err := app.NewUpdateQuotes(w, tickers, w.store(), nil, time.Millisecond).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
 	if err != nil || n != 2 || len(w.savedQuotes) != 2 || !slices.Equal(w.events, []string{"market.delayed_quotes.updated"}) {
 		t.Errorf("n = %d, %v, world = %+v", n, err, w)
 	}
@@ -243,7 +243,7 @@ func TestUpdateQuotes(t *testing.T) {
 	// Quotes that are due without tickers are a mistake of the settings, not
 	// a success with no records.
 	none := &world{}
-	n, err = app.NewUpdateQuotes(none, stored{}, none.store(), 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	n, err = app.NewUpdateQuotes(none, stored{}, none.store(), noOptions{}, 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
 	if n != 0 || !errors.Is(err, jobs.ErrMisconfigured) || !strings.Contains(err.Error(), settings.QuotesTickers) || none.events != nil {
 		t.Errorf("no tickers: %d, %v", n, err)
 	}
@@ -254,9 +254,38 @@ func TestUpdateQuotes(t *testing.T) {
 func TestUpdateQuotesSurvivesWithoutThePricesOfToday(t *testing.T) {
 	w := &world{todayErr: errors.New("status 500")}
 	tickers := stored{values: map[string]string{settings.QuotesTickers: "ABCD3,ABCD4,ABCD5,ABCD6,ABCD7"}}
-	n, err := app.NewUpdateQuotes(w, tickers, w.store(), 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	n, err := app.NewUpdateQuotes(w, tickers, w.store(), nil, 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
 	if err != nil || n != 5 || len(w.savedQuotes) != 5 || w.savedToday != nil || len(w.todayAsked) != 3 {
 		t.Errorf("n = %d, %v, asked %v, saved %v", n, err, w.todayAsked, w.savedToday)
+	}
+}
+
+type noOptions struct{}
+
+func (noOptions) WatchedOptions(context.Context, int) ([]string, error) { return nil, nil }
+
+type options []string
+
+func (o options) WatchedOptions(ctx context.Context, most int) ([]string, error) {
+	if most != app.MaxWatchedOptions {
+		return nil, errors.New("asked for too many")
+	}
+	return o, nil
+}
+
+// The options of the followed entries are quoted too, without the prices
+// of today, which only shares have.
+func TestUpdateQuotesPricesTheFollowedOptions(t *testing.T) {
+	w := &world{}
+	tickers := stored{values: map[string]string{settings.QuotesTickers: "ABCD3"}}
+	n, err := app.NewUpdateQuotes(w, tickers, w.store(), options{"ABCDA400", "ABCD3"}, 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin})
+	if err != nil || n != 2 || len(w.savedQuotes) != 2 || !slices.Equal(w.todayAsked, []string{"ABCD3"}) {
+		t.Errorf("n = %d, %v, today %v", n, err, w.todayAsked)
+	}
+	// Followed options alone are enough to run.
+	none := &world{}
+	if n, err := app.NewUpdateQuotes(none, stored{}, none.store(), options{"ABCDA400"}, 0).Execute(t.Context(), app.ImportInput{Date: friday, Origin: origin}); n != 1 || err != nil {
+		t.Errorf("options alone: %d, %v", n, err)
 	}
 }
 

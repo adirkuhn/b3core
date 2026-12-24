@@ -451,6 +451,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/realtime/tickers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the shares whose bars your MetaTrader 5 sends
+         * @description The shares of your watchlist. A key of the realtime kind may read this and send bars, nothing else.
+         */
+        get: operations["listRealtimeTickers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/bars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the 5-minute bars of your MetaTrader 5
+         * @description Only a key of the realtime kind may send bars, once a minute at most. A push carries at most 500 bars, each starting on a multiple of five minutes and at most two days old. Bars of shares outside your watchlist are left out. A bar sent again replaces the one of the same start, so the bar that is forming may be sent on each push. The bars of the session tell your prices to buy and to sell once a day, with the check after the session. Bars are kept for the days an admin sets, 30 by default.
+         */
+        post: operations["pushRealtimeBars"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        /** Read the bars of a share that your MetaTrader 5 sent in the last two days */
+        get: operations["getRealtimeBars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/watchlist/{ticker}": {
         parameters: {
             query?: never;
@@ -1193,10 +1252,111 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * @description A read key can only use GET
+         * @description A read key can only use GET. A realtime key can only send the bars of a MetaTrader 5 and read the shares to send
          * @enum {string}
          */
-        APIKeyAccess: "read" | "write";
+        APIKeyAccess: "read" | "write" | "realtime";
+        /**
+         * @example {
+         *       "ticker": "PETR4",
+         *       "at": "2026-12-22T13:05:00Z",
+         *       "open": 30.1,
+         *       "high": 30.2,
+         *       "low": 29.8,
+         *       "close": 29.9,
+         *       "volume": 125300
+         *     }
+         */
+        RealtimeBar: {
+            ticker: components["schemas"]["Ticker"];
+            /**
+             * Format: date-time
+             * @description Start of the bar
+             */
+            at: string;
+            open: number;
+            high: number;
+            low: number;
+            close: number;
+            /** @description Shares traded */
+            volume: number;
+        };
+        /**
+         * @example {
+         *       "bars": [
+         *         {
+         *           "ticker": "PETR4",
+         *           "at": "2026-12-22T13:05:00Z",
+         *           "open": 30.1,
+         *           "high": 30.2,
+         *           "low": 29.8,
+         *           "close": 29.9,
+         *           "volume": 125300
+         *         }
+         *       ]
+         *     }
+         */
+        RealtimeBarsInput: {
+            bars: components["schemas"]["RealtimeBar"][];
+        };
+        /**
+         * @example {
+         *       "stored": 12,
+         *       "ignored": 0,
+         *       "notifications": 1
+         *     }
+         */
+        RealtimePush: {
+            stored: number;
+            /** @description Bars of shares outside the watchlist */
+            ignored: number;
+            /** @description Prices of the watchlist that the bars reached */
+            notifications: number;
+        };
+        /**
+         * @example {
+         *       "tickers": [
+         *         "PETR4",
+         *         "VALE3"
+         *       ]
+         *     }
+         */
+        RealtimeTickers: {
+            tickers: string[];
+        };
+        /**
+         * @example {
+         *       "ticker": "PETR4",
+         *       "source": "mt5",
+         *       "items": [
+         *         {
+         *           "at": "2026-12-22T13:05:00Z",
+         *           "open": 30.1,
+         *           "high": 30.2,
+         *           "low": 29.8,
+         *           "close": 29.9,
+         *           "volume": 125300
+         *         }
+         *       ]
+         *     }
+         */
+        RealtimeBars: {
+            ticker: string;
+            /**
+             * @description The bars came from your MetaTrader 5
+             * @enum {string}
+             */
+            source: "mt5";
+            items: {
+                /** Format: date-time */
+                at: string;
+                open: number;
+                high: number;
+                low: number;
+                close: number;
+                volume: number;
+            }[];
+        };
         /**
          * @example {
          *       "name": "Spreadsheet",
@@ -2659,6 +2819,16 @@ export interface components {
             leg?: string;
             /** @description The options to sell in the next series */
             quantity?: number;
+            /**
+             * @description For a notification of the session itself: the delayed quotes of B3, at least 15 minutes old, or the bars of your MetaTrader 5. Absent after the session
+             * @enum {string}
+             */
+            source?: "b3_delayed" | "mt5";
+            /**
+             * Format: date-time
+             * @description Time of the prices of a notification of the session
+             */
+            quoted_at?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4481,6 +4651,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Watchlist"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRealtimeTickers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tickers, in order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeTickers"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    pushRealtimeBars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RealtimeBarsInput"];
+            };
+        };
+        responses: {
+            /** @description What the push kept */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimePush"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRealtimeBars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bars, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeBars"];
                 };
             };
             400: components["responses"]["Problem"];

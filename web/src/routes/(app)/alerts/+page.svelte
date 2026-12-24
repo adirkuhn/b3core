@@ -4,7 +4,7 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import { isTelegramLink, parseTickers } from '#lib/alerts/alerts.ts';
 	import Notice from '#lib/components/Notice.svelte';
-	import { describeNotification, notificationLink } from '#lib/alerts/describe.ts';
+	import { describeNotification, notificationLink, notificationSource } from '#lib/alerts/describe.ts';
 	import { formatMoment } from '#lib/i18n/format.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import type { PageProps } from './$types';
@@ -180,6 +180,7 @@
 						<span aria-hidden="true">●</span>
 					{/if}
 					<a href={notificationLink(n)}>{describeNotification(n)}</a>
+					{#if notificationSource(n)}<small class="source">{notificationSource(n)}</small>{/if}
 					{#if !n.read_at}<span class="badge">{t('alerts.new')}</span>{/if}
 					<span class="small">{formatMoment(n.created_at)}</span>
 				</li>

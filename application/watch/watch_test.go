@@ -289,3 +289,69 @@ func TestACheckTellsEachUserOnce(t *testing.T) {
 		t.Errorf("again: %v, %d notes, %d events", err, len(w.notes[tenant]), len(w.events))
 	}
 }
+
+type quotes map[string]market.DelayedQuote
+
+func (q quotes) DelayedQuotes(_ context.Context, tickers []string) (map[string]market.DelayedQuote, error) {
+	out := map[string]market.DelayedQuote{}
+	for _, t := range tickers {
+		if v, ok := q[t]; ok {
+			out[t] = v
+		}
+	}
+	return out, nil
+}
+
+func TestTheQuotesOfTheSessionPriceTheEntries(t *testing.T) {
+	w := newWorld()
+	tenant, ana := uuid.New(), uuid.New()
+	// Tuesday at 14:20 in São Paulo: the ideas are those of Monday.
+	now := time.Date(2026, 12, 22, 17, 20, 0, 0, time.UTC)
+	fence := strategy.Scenario{Key: strategy.Key{Underlying: "PETR4", Structure: strategy.Fence}, Date: monday, Expiry: monday.AddDate(0, 1, 0),
+		Legs: strategy.Position{
+			{Side: strategy.Buy, Instrument: strategy.Stock, Ticker: "PETR4", Price: 30, Quantity: 1},
+			{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "PETRA320", Strike: 32, Price: 1, Quantity: 1},
+			{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "PETRM280", Strike: 28, Price: 0.5, Quantity: 1}},
+		Idea: &strategy.Idea{Structure: strategy.Fence, ProbTheoretical: 0.5}}
+	collar := fence
+	collar.Key.Structure, collar.Legs = strategy.Collar, strategy.Position{{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "PETRM300", Price: 1, Quantity: 1}}
+	w.ideas[monday] = []strategy.Scenario{fence, collar}
+	w.items[tenant] = map[uuid.UUID][]watch.Item{ana: {{Ticker: "PETR4", Entries: []watch.Entry{
+		{Structure: strategy.Fence, Target: 29, UpdatedAt: monday}, {Structure: strategy.Collar, Target: 5, UpdatedAt: monday}}}}}
+	w.rules[tenant] = []alerts.Rule{{UserID: ana, RuleInput: alerts.RuleInput{Telegram: true, WatchLevels: true}}}
+	fresh := now.Add(-16 * time.Minute)
+	d := deps(w, now)
+	d.Quotes = quotes{
+		"PETR4":    {Ticker: "PETR4", Price: 29.5, FetchedAt: fresh},
+		"PETRA320": {Ticker: "PETRA320", Price: 1.2, FetchedAt: fresh},
+		"PETRM280": {Ticker: "PETRM280", Price: 0.6, FetchedAt: fresh},
+		// The collar has a quote of Monday only.
+		"PETRM300": {Ticker: "PETRM300", Price: 0.1, FetchedAt: monday.Add(20 * time.Hour)},
+	}
+	uc := appwatch.NewCheckQuotes(d)
+	if err := uc.Execute(t.Context(), origin); err != nil {
+		t.Fatal(err)
+	}
+	notes := w.notes[tenant]
+	// 29.5 - 1.2 + 0.6 = 28.9, within the entry of 29.
+	if len(notes) != 1 || notes[0].Kind != alerts.EntryReached || notes[0].Structure != "fence" || *notes[0].Cost != 28.9 || *notes[0].Level != 29 ||
+		!notes[0].Date.Equal(tuesday) || notes[0].Source != alerts.DelayedB3 || !notes[0].QuotedAt.Equal(fresh) || notes[0].UserID != ana {
+		t.Fatalf("notes = %+v", notes)
+	}
+	types := map[string]int{}
+	for _, e := range w.events {
+		types[e.Type]++
+	}
+	if types[events.TypeNotificationCreated] != 1 || types["watch.quotes.checked"] != 1 {
+		t.Errorf("events = %v", types)
+	}
+	// Once a day; and nothing on a day without a session.
+	if err := uc.Execute(t.Context(), origin); err != nil || len(w.notes[tenant]) != 1 {
+		t.Errorf("again: %v, %d", err, len(w.notes[tenant]))
+	}
+	saturday := deps(w, time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC))
+	saturday.Quotes = d.Quotes
+	if err := appwatch.NewCheckQuotes(saturday).Execute(t.Context(), origin); err != nil || len(w.notes[tenant]) != 1 {
+		t.Errorf("saturday: %v", err)
+	}
+}

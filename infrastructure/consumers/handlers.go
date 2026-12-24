@@ -9,6 +9,8 @@ type Deps struct {
 	Checker   Checker
 	// Journal checks the open trades against a session.
 	Journal Checker
+	// Quotes prices the followed entries during the session.
+	Quotes QuotesChecker
 }
 
 // Handlers returns every event handler of the platform.
@@ -20,6 +22,7 @@ func Handlers(d Deps) []Handler {
 		NewTelegramSender(d.Deliverer),
 		NewWatchChecker(d.Checker),
 		NewJournalChecker(d.Journal),
+		NewWatchQuotesChecker(d.Quotes),
 	}
 }
 

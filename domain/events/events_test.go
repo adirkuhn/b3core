@@ -150,6 +150,10 @@ func TestNewWatchEvents(t *testing.T) {
 		"trade planned": {func() (events.Event, error) {
 			return events.NewTradePlanned(tenant, events.TradePayload{TradeID: user}, origin, at)
 		}, "journal.trade.planned", "urn:b3lab:trade:" + user.String()},
+		"realtime bars": {func() (events.Event, error) {
+			return events.NewRealtimeBarsReceived(tenant, events.RealtimeBarsPayload{UserID: user, Bars: 3}, origin, at)
+		}, "realtime.bars.received", "urn:b3lab:user:" + user.String()},
+		"quotes checked":  {func() (events.Event, error) { return events.NewQuotesChecked(tenant, day, 1, origin, at) }, "watch.quotes.checked", "urn:b3lab:session:2026-12-23"},
 		"journal checked": {func() (events.Event, error) { return events.NewJournalChecked(tenant, day, 2, origin, at) }, "journal.session.checked", "urn:b3lab:session:2026-12-23"},
 	} {
 		e, err := tc.build()

@@ -52,7 +52,9 @@ func (f fakeInbox) List(context.Context, identity.Identity, int) (appalerts.List
 		{ID: uuid.New(), Kind: alerts.StopReached, Ticker: "PETR4", Structure: "bull_put_spread", Date: time.Now(), TradeID: uuid.New(), Level: new(500.0),
 			Price: new(-520.0), CreatedAt: time.Now()},
 		{ID: uuid.New(), Kind: alerts.RollDue, Ticker: "PETR4", Structure: "covered_call", Date: time.Now(), TradeID: uuid.New(), Leg: "PETRA400",
-			Quantity: 900, Expiry: new(time.Now()), Level: new(1.2), Price: new(0.8), CreatedAt: time.Now()}}, Unread: 2}, f.err
+			Quantity: 900, Expiry: new(time.Now()), Level: new(1.2), Price: new(0.8), CreatedAt: time.Now()},
+		{ID: uuid.New(), Kind: alerts.EntryReached, Ticker: "PETR4", Structure: "fence", Date: time.Now(), Cost: new(0.2), Level: new(0.3),
+			Expiry: new(time.Now()), Source: alerts.DelayedB3, QuotedAt: new(time.Now()), CreatedAt: time.Now()}}, Unread: 2}, f.err
 }
 func (f fakeInbox) MarkRead(context.Context, identity.Identity, events.Origin) (int, error) {
 	return 2, f.err

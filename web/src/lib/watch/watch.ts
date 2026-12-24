@@ -22,3 +22,12 @@ export const reached = (entry: { target: number; idea?: { cost: number } }) =>
 /** How far a close is from a level, as a share of the level. */
 export const distance = (close: number, level: number | undefined) =>
 	level === undefined || level <= 0 ? undefined : close / level - 1;
+
+const saoPaulo = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' });
+
+/** The last bar from MetaTrader 5 of the day of now in São Paulo, if any. */
+export function liveBar<T extends { at: string }>(bars: T[], now: Date): T | undefined {
+	const last = bars.at(-1);
+	if (!last) return undefined;
+	return saoPaulo.format(new Date(last.at)) === saoPaulo.format(now) ? last : undefined;
+}

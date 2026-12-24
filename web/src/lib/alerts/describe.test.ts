@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
-import { describeNotification, netPrice, notificationLink } from './describe';
+import { describeNotification, netPrice, notificationLink, notificationSource } from './describe';
 
 const base = { id: 'n', uri: 'u', ticker: 'PETR4', date: '2026-12-22', created_at: '2026-12-22T22:00:00Z' };
 
@@ -90,4 +90,11 @@ it('links the news of a trade to the journal', () => {
 		notificationLink({ ...base, kind: 'stop_reached', trade_id: 'a/b' } as Schemas['Notification'])
 	).toBe('/journal#trade-a%2Fb');
 	expect(notificationLink({ ...base, kind: 'detected' } as Schemas['Notification'])).toBe('/assets/PETR4');
+});
+
+it('names the prices of a notification of the session', () => {
+	const n = { ...base, kind: 'entry_reached', quoted_at: '2026-12-22T15:42:00Z' } as Schemas['Notification'];
+	expect(notificationSource({ ...n, source: 'b3_delayed' })).toBe('B3, 15 min delayed, 12:42');
+	expect(notificationSource({ ...n, source: 'mt5' })).toBe('real time (MT5), 12:42');
+	expect(notificationSource({ ...base, kind: 'detected' } as Schemas['Notification'])).toBeUndefined();
 });

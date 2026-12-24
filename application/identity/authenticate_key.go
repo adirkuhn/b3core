@@ -18,9 +18,11 @@ type SettingValues interface {
 
 // Grant says who sends a request with an API key and what it may do.
 type Grant struct {
-	Identity          identity.Identity
-	KeyID             uuid.UUID
-	MayWrite          bool
+	Identity identity.Identity
+	KeyID    uuid.UUID
+	MayWrite bool
+	// Realtime is a key that may only send the bars of a MetaTrader 5.
+	Realtime          bool
 	MarketData        bool
 	RequestsPerMinute int
 }
@@ -60,7 +62,8 @@ func (uc *AuthenticateKey) Execute(ctx context.Context, token string) (Grant, er
 			return Grant{}, fmt.Errorf("note use of API key: %w", err)
 		}
 	}
-	grant := Grant{Identity: use.Identity, KeyID: use.KeyID, MayWrite: use.Access == identity.WriteAccess}
+	grant := Grant{Identity: use.Identity, KeyID: use.KeyID, MayWrite: use.Access == identity.WriteAccess,
+		Realtime: use.Access == identity.RealtimeAccess}
 	err = uc.transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
 		values, err := uc.values.All(ctx)
 		grant.MarketData, grant.RequestsPerMinute = settings.Values(values).APIPolicy()

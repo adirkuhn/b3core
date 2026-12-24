@@ -16,6 +16,7 @@ import (
 	"github.com/adirkuhn/b3core/application/journal"
 	"github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/portfolio"
+	"github.com/adirkuhn/b3core/application/realtime"
 	"github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/application/watch"
 	"github.com/adirkuhn/b3core/domain/settings"
@@ -63,14 +64,16 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		return err
 	}
 	var (
-		transactor = postgres.NewTransactor(db)
-		directory  = postgres.NewDirectory(db)
-		sessions   = postgres.SessionRepository{}
-		recorder   = eventrecord.Recorder{}
-		hasher     = crypto.NewPasswordHasher(simultaneousHashes)
-		limiter    = ratelimit.NewLogins(time.Now)
-		now        = clock.System{}
-		values     = postgres.NewSettingsRepository(box)
+		transactor   = postgres.NewTransactor(db)
+		directory    = postgres.NewDirectory(db)
+		sessions     = postgres.SessionRepository{}
+		recorder     = eventrecord.Recorder{}
+		hasher       = crypto.NewPasswordHasher(simultaneousHashes)
+		limiter      = ratelimit.NewLogins(time.Now)
+		now          = clock.System{}
+		values       = postgres.NewSettingsRepository(box)
+		realtimeDeps = realtime.Deps{Transactor: transactor, Bars: postgres.RealtimeRepository{}, Watchlist: postgres.WatchRepository{},
+			Alerts: postgres.AlertRepository{}, Daily: postgres.MarketRepository{}, Settings: values, Recorder: recorder, Clock: now}
 	)
 	currentSettings := func(ctx context.Context) (current map[string]string, err error) {
 		err = transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
@@ -133,6 +136,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		Watchlist: watch.NewWatchlist(watch.Deps{Transactor: transactor, Items: postgres.WatchRepository{},
 			Notifications: postgres.AlertRepository{}, Bars: postgres.MarketRepository{}, Signals: postgres.SignalRepository{},
 			Ideas: postgres.ScenarioRepository{}, Recorder: recorder, Clock: now}),
+		RealtimePush:    realtime.NewPush(realtimeDeps),
+		RealtimeTickers: realtime.NewTickers(realtimeDeps),
+		RealtimeBars:    realtime.NewBrowse(realtimeDeps),
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
 		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),

@@ -19,6 +19,7 @@ import (
 	appmarket "github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/observability"
 	appportfolio "github.com/adirkuhn/b3core/application/portfolio"
+	apprealtime "github.com/adirkuhn/b3core/application/realtime"
 	"github.com/adirkuhn/b3core/application/settings"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
 	appwatch "github.com/adirkuhn/b3core/application/watch"
@@ -30,6 +31,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/portfolio"
+	"github.com/adirkuhn/b3core/domain/realtime"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/tenancy"
 	"github.com/adirkuhn/b3core/domain/watch"
@@ -233,6 +235,18 @@ type (
 		SaveEntry(ctx context.Context, in appwatch.SaveEntryInput) (watch.Entry, error)
 		RemoveEntry(ctx context.Context, user identity.Identity, ticker string, s strategy.Structure, origin events.Origin) error
 	}
+	// RealtimePush stores the bars that the MetaTrader 5 of a user sends.
+	RealtimePush interface {
+		Execute(ctx context.Context, in apprealtime.PushInput) (apprealtime.Pushed, error)
+	}
+	// RealtimeTickers lists the shares whose bars a MetaTrader 5 sends.
+	RealtimeTickers interface {
+		Execute(ctx context.Context, user identity.Identity) ([]string, error)
+	}
+	// RealtimeBars reads the bars of a share that a user sent.
+	RealtimeBars interface {
+		Execute(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Bar, error)
+	}
 	// Screener screens shares by the statements of their companies.
 	Screener interface {
 		Execute(ctx context.Context, input appfundamentals.ScreenInput) (appfundamentals.Screened, error)
@@ -304,12 +318,15 @@ type API struct {
 	ReopenLeg         ReopenLeg
 	Trades            Trades
 
-	Screener      Screener
-	Signals       Signals
-	AlertRules    AlertRules
-	Notifications Notifications
-	Telegram      Telegram
-	Watchlist     Watchlist
+	Screener        Screener
+	Signals         Signals
+	AlertRules      AlertRules
+	Notifications   Notifications
+	Telegram        Telegram
+	Watchlist       Watchlist
+	RealtimePush    RealtimePush
+	RealtimeTickers RealtimeTickers
+	RealtimeBars    RealtimeBars
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -401,6 +418,9 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/portfolio/:ticker/movements", d.listPortfolioMovements)
 	private.GET("/calendar/:date", getCalendarDay)
 	private.GET("/watchlist", d.listWatchlist)
+	private.GET("/realtime/tickers", d.listRealtimeTickers)
+	private.POST("/realtime/bars", d.pushRealtimeBars)
+	private.GET("/realtime/:ticker", d.getRealtimeBars)
 	private.PUT("/watchlist/:ticker", d.saveWatchItem)
 	private.DELETE("/watchlist/:ticker", d.removeWatchItem)
 	private.PUT("/watchlist/:ticker/entries/:structure", d.saveWatchEntry)

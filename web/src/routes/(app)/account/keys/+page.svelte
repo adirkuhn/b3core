@@ -1,4 +1,9 @@
 <script lang="ts">
+	const accessLabels = {
+		read: 'account.read',
+		write: 'account.read_write',
+		realtime: 'account.realtime'
+	} as const;
 	import { invalidateAll } from '$app/navigation';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call } from '#lib/api/client.ts';
@@ -48,7 +53,7 @@
 						<td>{key.name}</td>
 						<td>{key.hint}…</td>
 						<td>{key.email}</td>
-						<td>{key.access === 'write' ? t('account.read_write') : t('account.read')}</td>
+						<td>{t(accessLabels[key.access])}</td>
 						<td>
 							{#if new Date(key.expires_at) < new Date()}{t('account.expired')}{:else}<Time
 									at={key.expires_at}

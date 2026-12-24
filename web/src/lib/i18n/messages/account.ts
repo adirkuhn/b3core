@@ -35,6 +35,9 @@ const en = {
 	'account.access': 'Access',
 	'account.read': 'Read',
 	'account.read_write': 'Read and write',
+	'account.realtime': 'MetaTrader 5 bars only',
+	'account.realtime_help':
+		'This key sends the 5-minute bars of your MetaTrader 5 and nothing else: it reads the shares of your watchlist and sends their bars, once a minute at most. Keep it on the computer of the MetaTrader 5, in the Windows Credential Manager, and never give it your broker login.',
 	'account.valid_days': 'Valid for days',
 	'account.create_key': 'Create key',
 	'account.copy_key': 'Copy this key now. It is not shown again, and whoever has it can act as you.',
@@ -94,6 +97,9 @@ const pt: Record<keyof typeof en, string> = {
 	'account.access': 'Acesso',
 	'account.read': 'Leitura',
 	'account.read_write': 'Leitura e escrita',
+	'account.realtime': 'Só barras do MetaTrader 5',
+	'account.realtime_help':
+		'Esta chave envia as barras de 5 minutos do seu MetaTrader 5 e nada mais: lê as ações do seu Acompanhar e envia as barras delas, no máximo uma vez por minuto. Guarde-a no computador do MetaTrader 5, no Gerenciador de Credenciais do Windows, e nunca dê a ela o login da corretora.',
 	'account.valid_days': 'Validade em dias',
 	'account.create_key': 'Criar chave',
 	'account.copy_key':

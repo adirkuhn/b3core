@@ -45,6 +45,7 @@ type fakes struct {
 	screened    appfundamentals.ScreenInput
 	alerts      fakeAlerts
 	watch       fakeWatchlist
+	realtime    fakeRealtime
 }
 
 func newFakes() *fakes {
@@ -94,7 +95,7 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		AdjustTrade: fakeAdjust{&f.desk}, PlanTrade: fakePlan{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk}, BacktestHistory: fakeBacktestHistory{&f.desk},
 		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}, Screener: fakeScreener{f},
 		Signals: f.alertFakes(), AlertRules: f.alertFakes(), Notifications: fakeInbox{f.alertFakes()}, Telegram: fakeTelegram{f.alertFakes()},
-		Watchlist: f.watchFakes()})
+		Watchlist: f.watchFakes(), RealtimePush: &f.realtime, RealtimeTickers: realtimeTickers{&f.realtime}, RealtimeBars: realtimeBars{&f.realtime}})
 	if err != nil {
 		t.Fatal(err)
 	}

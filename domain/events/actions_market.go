@@ -55,6 +55,10 @@ type JobRunPayload struct {
 	ReferenceDate string `json:"reference_date" doc:"The day that the job is about, as YYYY-MM-DD"`
 }
 
+// TypeQuotesUpdated is the type that the check of the entries during the
+// session consumes.
+const TypeQuotesUpdated = "market.delayed_quotes.updated"
+
 var (
 	dailyPricesImported = define(Definition{
 		Type: "market.daily_prices.imported", SchemaVersion: 1,
@@ -69,7 +73,7 @@ var (
 		Description: "Statements or the register of listed companies were stored from the open data of the CVM.", Payload: FundamentalsPayload{},
 	})
 	quotesUpdated = define(Definition{
-		Type: "market.delayed_quotes.updated", SchemaVersion: 1,
+		Type: TypeQuotesUpdated, SchemaVersion: 1,
 		Description: "Delayed quotes were stored.", Payload: QuotesPayload{},
 	})
 	b3FileImported = define(Definition{

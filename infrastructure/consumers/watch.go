@@ -69,3 +69,29 @@ func checkSession(ctx context.Context, checker Checker, event eventwire.Envelope
 	}
 	return checker.Execute(tenant.Detached(ctx), date, originOf(event))
 }
+
+// QuotesChecker checks the entries of the watchlists against the delayed
+// quotes of the session.
+type QuotesChecker interface {
+	Execute(ctx context.Context, origin events.Origin) error
+}
+
+// WatchQuotesChecker prices the followed entries when delayed quotes arrive.
+// Like WatchChecker, it leaves the transaction of the event.
+type WatchQuotesChecker struct{ checker QuotesChecker }
+
+var _ Handler = (*WatchQuotesChecker)(nil)
+
+// NewWatchQuotesChecker returns the handler.
+func NewWatchQuotesChecker(c QuotesChecker) *WatchQuotesChecker { return &WatchQuotesChecker{c} }
+
+// Name implements Handler.
+func (h *WatchQuotesChecker) Name() string { return "watch_quotes_checker" }
+
+// EventType implements Handler.
+func (h *WatchQuotesChecker) EventType() string { return events.TypeQuotesUpdated }
+
+// Handle implements Handler.
+func (h *WatchQuotesChecker) Handle(ctx context.Context, event eventwire.Envelope) error {
+	return h.checker.Execute(tenant.Detached(ctx), originOf(event))
+}

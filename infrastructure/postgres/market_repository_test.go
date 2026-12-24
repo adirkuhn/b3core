@@ -47,7 +47,7 @@ func asSystem(t *testing.T, role string) func(func(context.Context) error) {
 
 func resetMarket(t *testing.T) {
 	t.Helper()
-	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, intraday_bars, provisional_bars, option_prices, options, b3_file_sessions, risk_free_rates, delayed_quotes, job_runs, strategy_scenarios, suggestions, trades, trade_legs, notifications")
+	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE assets, daily_bars, intraday_bars, provisional_bars, option_prices, options, b3_file_sessions, risk_free_rates, delayed_quotes, job_runs, strategy_scenarios, suggestions, trades, trade_legs, notifications, option_delayed_quotes")
 }
 
 var (
@@ -353,11 +353,23 @@ func TestRatesAndQuotes(t *testing.T) {
 	quote := market.DelayedQuote{Ticker: "ABCD3", Price: 11, Open: 10, High: 12, Low: 9, Change: 0.01, FetchedAt: time.Now().UTC().Truncate(time.Millisecond)}
 	unknown := quote
 	unknown.Ticker = "NOPE3"
+	option, strange := quote, quote
+	option.Ticker, option.Price = "ABCDA110", 0.42
+	strange.Ticker = "ABCDA999"
 	write(func(ctx context.Context) error {
 		return errors.Join(
 			r.SaveRates(ctx, []market.Rate{{Date: thursday, Selic: 0.1365, CDI: new(0.1364)}}),
 			r.SaveRates(ctx, []market.Rate{{Date: thursday, Selic: 0.14}}),
 			r.SaveDay(ctx, sampleDay(friday, "A")), r.SaveQuotes(ctx, []market.DelayedQuote{quote, unknown}))
+	})
+	// Options are quoted apart from the assets, and only known ones.
+	write(func(ctx context.Context) error { return r.SaveQuotes(ctx, []market.DelayedQuote{option, strange}) })
+	asSystem(t, pgtest.AppRole)(func(ctx context.Context) error {
+		got, err := r.DelayedQuotes(ctx, []string{"ABCD3", "ABCDA110", "ABCDA999", "NOPE3"})
+		if len(got) != 2 || got["ABCD3"].Price != 11 || got["ABCDA110"].Price != 0.42 || !got["ABCDA110"].FetchedAt.Equal(quote.FetchedAt) {
+			t.Errorf("DelayedQuotes() = %+v", got)
+		}
+		return err
 	})
 	write(func(ctx context.Context) error {
 		got, err := r.RateOn(ctx, friday)

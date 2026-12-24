@@ -52,3 +52,31 @@ func checkedOutside(t *testing.T, name string) {
 		t.Error("a bad date passes")
 	}
 }
+
+type quotesCalls struct {
+	origin   events.Origin
+	detached bool
+}
+
+func (c *quotesCalls) Execute(ctx context.Context, origin events.Origin) error {
+	_, err := txctx.FromContext(ctx)
+	c.origin, c.detached = origin, err != nil
+	return nil
+}
+
+func TestTheEntriesArePricedWhenQuotesArrive(t *testing.T) {
+	calls := &quotesCalls{}
+	var handler consumers.Handler
+	for _, h := range consumers.Handlers(consumers.Deps{Quotes: calls}) {
+		if h.EventType() == events.TypeQuotesUpdated {
+			handler = h
+		}
+	}
+	if handler == nil || handler.Name() != "watch_quotes_checker" {
+		t.Fatalf("handler = %v", handler)
+	}
+	event := envelope(t, events.TypeQuotesUpdated, events.QuotesPayload{})
+	if err := handler.Handle(txctx.With(t.Context(), &gorm.DB{}), event); err != nil || !calls.detached || calls.origin.CausationID.UUID != event.EventID {
+		t.Errorf("calls = %+v, %v", calls, err)
+	}
+}

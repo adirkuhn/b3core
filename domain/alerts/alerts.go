@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/urn"
 )
@@ -139,6 +140,17 @@ const (
 	MeshStep Kind = "mesh_step"
 )
 
+// Source names the prices that a notification of the session read.
+type Source string
+
+// The sources of the prices during the session.
+const (
+	// DelayedB3 is the delayed quotes of B3, 15 minutes old at least.
+	DelayedB3 Source = "b3_delayed"
+	// MT5 is the 5-minute bars of the MetaTrader 5 of the user.
+	MT5 Source = "mt5"
+)
+
 // Journal tells the kinds that come from an open trade.
 func (k Kind) Journal() bool {
 	return k == StopReached || k == TargetReached || k == ManagePoint || k == RollDue || k == MeshStep
@@ -181,9 +193,13 @@ type Notification struct {
 	Expiry    *time.Time
 	// TradeID is set for the kinds of the journal; Leg, the option to roll,
 	// and Quantity, the units to roll it with, for a roll.
-	TradeID   uuid.UUID
-	Leg       string
-	Quantity  int64
+	TradeID  uuid.UUID
+	Leg      string
+	Quantity int64
+	// Source and QuotedAt tell a notification of the session itself: the
+	// prices it read and their time. Empty after the session.
+	Source    Source
+	QuotedAt  *time.Time
 	CreatedAt time.Time
 	ReadAt    *time.Time
 }
@@ -232,6 +248,7 @@ func (n Notification) Message(site string) string {
 		}
 		fmt.Fprintf(&b, "%s fez %s de %s em %s e chegou ao seu preço de %s, %s.", n.Ticker, low, price(valueOf(n.Price)),
 			brazilian(n.Date), side, price(valueOf(n.Level)))
+		n.sourceNote(&b)
 	case IdeaNew, EntryReached:
 		structure := strings.ReplaceAll(n.Structure, "_", " ")
 		expiry := ""
@@ -241,6 +258,10 @@ func (n Notification) Message(site string) string {
 		if n.Kind == IdeaNew {
 			fmt.Fprintf(&b, "%s: nova ideia de %s%s depois do pregão de %s, com %s.", n.Ticker, structure, expiry, brazilian(n.Date),
 				cost(valueOf(n.Cost)))
+		} else if n.QuotedAt != nil {
+			fmt.Fprintf(&b, "%s: a %s%s chegou à sua entrada às %s de %s: %s, para uma entrada de %s.", n.Ticker, structure,
+				expiry, calendar.Local(*n.QuotedAt).Format("15:04"), brazilian(n.Date), cost(valueOf(n.Cost)), cost(valueOf(n.Level)))
+			n.sourceNote(&b)
 		} else {
 			fmt.Fprintf(&b, "%s: a %s%s chegou à sua entrada depois do pregão de %s: %s, para uma entrada de %s.", n.Ticker, structure,
 				expiry, brazilian(n.Date), cost(valueOf(n.Cost)), cost(valueOf(n.Level)))
@@ -261,6 +282,17 @@ func (n Notification) Message(site string) string {
 }
 
 func money(v float64) string { return "R$ " + price(v) }
+
+// sourceNote names the prices of a notification of the session.
+func (n Notification) sourceNote(b *strings.Builder) {
+	switch {
+	case n.QuotedAt == nil:
+	case n.Source == DelayedB3:
+		fmt.Fprintf(b, " Pelas cotações da B3 com 15 minutos de atraso, de %s.", calendar.Local(*n.QuotedAt).Format("15:04"))
+	case n.Source == MT5:
+		fmt.Fprintf(b, " Pelo tempo real (MT5), %s.", calendar.Local(*n.QuotedAt).Format("15:04"))
+	}
+}
 
 func (n Notification) journalMessage(b *strings.Builder) {
 	structure := strings.ReplaceAll(n.Structure, "_", " ")

@@ -1,5 +1,6 @@
 import { api } from '#lib/api/client.ts';
 import { loaded, loadedIfFound } from '#lib/api/load.ts';
+import { liveBar } from '#lib/watch/watch.ts';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, params, url }) => {
@@ -14,5 +15,10 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
 		// Funds, BDRs and indices file no statements.
 		loadedIfFound(api.GET('/api/v1/assets/{ticker}/fundamentals', { fetch, params: { path } }))
 	]);
-	return { detail, bars: bars.items, analysis, chain, gamma, fundamentals };
+	// The bars of the MetaTrader 5 of the user, if it sends this share. They are a bonus.
+	const live = await api
+		.GET('/api/v1/realtime/{ticker}', { fetch, params: { path } })
+		.then(({ data }) => (data ? liveBar(data.items, new Date()) : undefined))
+		.catch(() => undefined);
+	return { detail, bars: bars.items, analysis, chain, gamma, fundamentals, live };
 };

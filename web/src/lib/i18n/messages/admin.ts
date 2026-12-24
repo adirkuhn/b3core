@@ -160,6 +160,10 @@ const en = {
 	'setting.jobs.delayed_quotes_minutes.help':
 		'How often the quotes are fetched during the session. 15 fetches each asset every 15 minutes; 0 turns the quotes off. Each update asks B3 once per asset, so a short interval with many assets takes longer.',
 	'setting.jobs.delayed_quotes_minutes.unit': 'minutes',
+	'setting.realtime.retention_days.label': 'Keep MetaTrader 5 bars for',
+	'setting.realtime.retention_days.help':
+		'How long the 5-minute bars that users send from their own MetaTrader 5 are kept. They come from the broker of each user, so only that user reads them.',
+	'setting.realtime.retention_days.unit': 'days',
 	'setting.jobs.delayed_quotes_tickers.label': 'Assets',
 	'setting.jobs.delayed_quotes_tickers.help':
 		'The tickers with quotes, separated by commas, at most 50, such as PETR4,VALE3,BOVA11. With an interval but no assets, the runs fail and say so in Jobs.',
@@ -399,6 +403,10 @@ const pt: Record<keyof typeof en, string> = {
 	'setting.jobs.delayed_quotes_minutes.help':
 		'Com que frequência as cotações são buscadas durante o pregão. 15 busca cada ativo a cada 15 minutos; 0 desliga as cotações. Cada atualização consulta a B3 uma vez por ativo, então intervalo curto com muitos ativos demora mais.',
 	'setting.jobs.delayed_quotes_minutes.unit': 'minutos',
+	'setting.realtime.retention_days.label': 'Guardar as barras do MetaTrader 5 por',
+	'setting.realtime.retention_days.help':
+		'Por quanto tempo as barras de 5 minutos que os usuários enviam do próprio MetaTrader 5 são guardadas. Elas vêm da corretora de cada um, então só esse usuário as lê.',
+	'setting.realtime.retention_days.unit': 'dias',
 	'setting.jobs.delayed_quotes_tickers.label': 'Ativos',
 	'setting.jobs.delayed_quotes_tickers.help':
 		'Os códigos com cotação, separados por vírgula, no máximo 50, como PETR4,VALE3,BOVA11. Com intervalo mas sem ativos, as execuções falham e avisam em Jobs.',

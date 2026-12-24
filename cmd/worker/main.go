@@ -74,7 +74,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		Messenger: bot, Settings: settings, Recorder: eventrecord.Recorder{}, Clock: clock.System{}}
 	handlers := consumers.Handlers(consumers.Deps{Reader: postgres.EventStore{}, Publisher: messaging.NewPublisher(js, publishTimeout),
 		Notifier: appalerts.NewNotify(deps), Deliverer: appalerts.NewDeliver(deps), Checker: appwatch.NewCheck(watchDeps(transactor)),
-		Journal: appjournal.NewCheck(journalDeps(transactor, settings))})
+		Journal: appjournal.NewCheck(journalDeps(transactor, settings)), Quotes: appwatch.NewCheckQuotes(watchDeps(transactor))})
 
 	var running sync.WaitGroup
 	for _, handler := range handlers {
@@ -90,7 +90,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 // watchDeps wires the watchlists to the database.
 func watchDeps(transactor *postgres.Transactor) appwatch.Deps {
 	return appwatch.Deps{Transactor: transactor, Items: postgres.WatchRepository{}, Notifications: postgres.AlertRepository{},
-		Bars: postgres.MarketRepository{}, Signals: postgres.SignalRepository{}, Ideas: postgres.ScenarioRepository{},
+		Bars: postgres.MarketRepository{}, Signals: postgres.SignalRepository{}, Ideas: postgres.ScenarioRepository{}, Quotes: postgres.MarketRepository{},
 		Recorder: eventrecord.Recorder{}, Clock: clock.System{}}
 }
 

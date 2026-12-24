@@ -5,6 +5,7 @@ package watch
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -49,6 +50,11 @@ type Notifications interface {
 	AddNotification(ctx context.Context, tenant uuid.UUID, n alerts.Notification) (bool, error)
 }
 
+// Quotes reads the delayed quotes of assets and options by ticker.
+type Quotes interface {
+	DelayedQuotes(ctx context.Context, tickers []string) (map[string]market.DelayedQuote, error)
+}
+
 // Deps are what the use cases of the watchlists need.
 type Deps struct {
 	Transactor    application.Transactor
@@ -57,8 +63,10 @@ type Deps struct {
 	Bars          Bars
 	Signals       Signals
 	Ideas         Ideas
-	Recorder      events.Recorder
-	Clock         application.Clock
+	// Quotes reads the delayed quotes of B3, for the check during the session.
+	Quotes   Quotes
+	Recorder events.Recorder
+	Clock    application.Clock
 }
 
 func (d Deps) record(ctx context.Context, build func() (events.Event, error)) error {
@@ -75,7 +83,8 @@ func ownerOf(user identity.Identity) watch.Owner {
 
 // IdeaOf is the idea of a scenario as the watchlists read it.
 func IdeaOf(s strategy.Scenario) watch.Idea {
-	return watch.Idea{Structure: s.Structure, Cost: s.Legs.Cost(), Expiry: s.Expiry}
+	// The net price in units of a ten-thousandth, as the prices of B3.
+	return watch.Idea{Structure: s.Structure, Cost: math.Round(s.Legs.Cost()*1e4) / 1e4, Expiry: s.Expiry}
 }
 
 // Summary is a watched share with what the last session brought.

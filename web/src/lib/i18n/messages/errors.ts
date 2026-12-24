@@ -5,6 +5,13 @@ const en = {
 	'error.NOT_AUTHENTICATED': 'Your session has ended. Log in again.',
 	'error.FORBIDDEN': 'You do not have the right to do this.',
 	'error.NOT_FOUND': 'This does not exist, or no longer does.',
+	'error.STOP_REQUIRED': 'A credit spread or an iron condor needs a stop.',
+	'error.NOT_MANAGED':
+		'A credit spread or an iron condor is stopped, not managed: leave the price to manage empty.',
+	'error.REALTIME_KEY': 'A MetaTrader 5 key can only send bars.',
+	'error.REALTIME_KEY_REQUIRED': 'Only a MetaTrader 5 key can send bars.',
+	'error.INVALID_BARS':
+		'The bars must start on a multiple of five minutes, be at most two days old and have consistent prices.',
 	'error.WATCHLIST_FULL': 'The watchlist holds at most 50 shares, and 10 entries on each. Remove one first.',
 	'error.ALREADY_RESOLVED':
 		'Somebody has already retried or archived this. Reload the page to see its state.',
@@ -50,6 +57,12 @@ const pt: Record<keyof typeof en, string> = {
 	'error.NOT_AUTHENTICATED': 'Sua sessão terminou. Entre de novo.',
 	'error.FORBIDDEN': 'Você não tem permissão para fazer isto.',
 	'error.NOT_FOUND': 'Isto não existe, ou não existe mais.',
+	'error.STOP_REQUIRED': 'Trava de crédito e iron condor precisam de stop.',
+	'error.NOT_MANAGED': 'Trava de crédito e iron condor têm stop, não manejo: deixe o preço de manejo vazio.',
+	'error.REALTIME_KEY': 'Uma chave do MetaTrader 5 só envia barras.',
+	'error.REALTIME_KEY_REQUIRED': 'Só uma chave do MetaTrader 5 envia barras.',
+	'error.INVALID_BARS':
+		'As barras devem começar num múltiplo de cinco minutos, ter no máximo dois dias e preços coerentes.',
 	'error.WATCHLIST_FULL': 'O Acompanhar tem no máximo 50 ações, e 10 entradas em cada. Remova uma antes.',
 	'error.ALREADY_RESOLVED':
 		'Alguém já tentou de novo ou arquivou isto. Recarregue a página para ver o estado.',

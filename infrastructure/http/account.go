@@ -14,7 +14,7 @@ import (
 
 type newAPIKey struct {
 	Name          string `json:"name" validate:"required,max=100"`
-	Access        string `json:"access" validate:"oneof=read write"`
+	Access        string `json:"access" validate:"oneof=read write realtime"`
 	ExpiresInDays int    `json:"expires_in_days" validate:"min=1,max=365"`
 }
 

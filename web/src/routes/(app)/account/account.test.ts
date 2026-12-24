@@ -18,6 +18,17 @@ it('shows a new key until the user has saved it', async () => {
 	expect(screen.queryByText('b3k_secret')).toBeNull();
 });
 
+it('makes a key for MetaTrader 5 that only sends bars', async () => {
+	const sent = answerWith(201, { token: 'b3k_secret', key: {} });
+	render(KeyForm);
+	await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'MT5' } });
+	await fireEvent.change(screen.getByLabelText('Access'), { target: { value: 'realtime' } });
+	expect(screen.getByText(/sends the 5-minute bars of your MetaTrader 5 and nothing else/)).toBeTruthy();
+	await fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
+	await screen.findByText('b3k_secret');
+	expect(sent[0]?.body).toEqual({ name: 'MT5', access: 'realtime', expires_in_days: 90 });
+});
+
 it('explains a wrong current password', async () => {
 	const sent = answerWith(403, problem(403, 'WRONG_PASSWORD'));
 	render(PasswordForm);

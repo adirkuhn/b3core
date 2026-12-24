@@ -15,6 +15,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/observability"
 	"github.com/adirkuhn/b3core/domain/portfolio"
+	"github.com/adirkuhn/b3core/domain/realtime"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/tenancy"
@@ -122,6 +123,7 @@ var expected = []struct {
 	{watch.ErrUnknownAsset, http.StatusNotFound, "NOT_FOUND", nil},
 	{watch.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{watch.ErrFull, http.StatusConflict, "WATCHLIST_FULL", nil},
+	{realtime.ErrInvalid, http.StatusBadRequest, "INVALID_BARS", nil},
 	{tenancy.ErrInvalidName, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tenant_name", "INVALID_NAME"}}},
 }
 

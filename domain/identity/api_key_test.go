@@ -29,6 +29,12 @@ func TestNewAPIKey(t *testing.T) {
 	}
 }
 
+func TestARealtimeKeyIsAKind(t *testing.T) {
+	if _, _, err := identity.NewAPIKey(identity.Identity{}, "MT5", identity.RealtimeAccess, 365, time.Now()); err != nil {
+		t.Errorf("a realtime key: %v", err)
+	}
+}
+
 func TestInvalidAPIKeys(t *testing.T) {
 	for name, tt := range map[string]struct {
 		name   string

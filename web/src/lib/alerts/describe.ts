@@ -1,5 +1,5 @@
 import type { Schemas } from '#lib/api/client.ts';
-import { formatDay, formatMoney, formatPrice } from '#lib/i18n/format.ts';
+import { formatDay, formatMoney, formatPrice, formatTime } from '#lib/i18n/format.ts';
 import { t } from '#lib/i18n/i18n.svelte.ts';
 
 /** A net price in words: money received is a credit. */
@@ -53,6 +53,13 @@ function describeTrade(n: Schemas['Notification'], day: string): string {
 		price: formatPrice(n.price ?? 0),
 		level: formatPrice(n.level ?? 0)
 	});
+}
+
+/** Names the prices of a notification of the session: delayed or from MetaTrader 5. */
+export function notificationSource(n: Schemas['Notification']): string | undefined {
+	if (!n.quoted_at || !n.source) return undefined;
+	const time = formatTime(n.quoted_at);
+	return n.source === 'mt5' ? t('alerts.source_mt5', { time }) : t('alerts.source_b3', { time });
 }
 
 /** What a notification tells, in the language of the page. */

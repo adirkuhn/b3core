@@ -31,3 +31,7 @@ COTAHIST*.ZIP
 .idea/
 .vscode/
 .DS_Store
+
+# Python
+__pycache__/
+.venv/

@@ -93,6 +93,9 @@ func TestDefaultsAreValidAndUsed(t *testing.T) {
 		CheapRank: 0.2, CheapPercentile: 0.25, RichRank: 0.6, RichPercentile: 0.7, Premium: true, MarginShock: 0.2}) {
 		t.Errorf("rules = %+v", got)
 	}
+	if got := none.RealtimeRetention(); got != 30*24*time.Hour {
+		t.Errorf("retention = %v", got)
+	}
 	if got := none.Checks(); got != (journal.CheckRules{RollExtrinsic: 0.3, RollReduction: 0.1, MeshStep: 0.03}) {
 		t.Errorf("checks = %+v", got)
 	}

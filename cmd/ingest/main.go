@@ -68,7 +68,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.Rates:         work(rates),
 		domain.DailyPrices:   work(market.NewImportDailyPrices(exchange, settings, store)),
 		domain.YearlyPrices:  work(market.NewImportYearlyPrices(exchange, settings, store)),
-		domain.DelayedQuotes: work(market.NewUpdateQuotes(exchange, settings, store, quotePause)),
+		domain.DelayedQuotes: work(market.NewUpdateQuotes(exchange, settings, store, postgres.MarketRepository{}, quotePause)),
 		domain.History:       work(market.NewImportHistory(rates, runs, settings, store)),
 		domain.B3Premiums:    work(market.NewImportOptionReferences(marketdata.PremiumFile, exchange, store)),
 		domain.B3PriceReport: work(market.NewImportOptionReferences(marketdata.PriceReport, exchange, store)),

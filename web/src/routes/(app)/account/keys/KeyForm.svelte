@@ -33,6 +33,7 @@
 		<select id="access" bind:value={access}>
 			<option value="read">{t('account.read')}</option>
 			<option value="write">{t('account.read_write')}</option>
+			<option value="realtime">{t('account.realtime')}</option>
 		</select>
 	</div>
 	<div class="field">
@@ -41,6 +42,7 @@
 	</div>
 	<button type="submit" disabled={action.busy}>{t('account.create_key')}</button>
 </form>
+{#if access === 'realtime'}<p class="help">{t('account.realtime_help')}</p>{/if}
 <Notice error={action.error} />
 {#if token}
 	<div class="token" role="status">
@@ -51,6 +53,10 @@
 {/if}
 
 <style>
+	.help {
+		color: var(--muted);
+		max-width: 70ch;
+	}
 	.token {
 		display: grid;
 		gap: 0.75rem;
