@@ -26,10 +26,23 @@ type fundamentalsEvaluationView struct {
 	MarketCap  *float64                 `json:"market_cap,omitempty"`
 	AsOf       *string                  `json:"as_of,omitempty"`
 	Criteria   map[string]criterionView `json:"criteria"`
+	// What the yield and the P/L rest on, and warnings of numbers that may
+	// not repeat.
+	TrailingYield   *float64 `json:"trailing_yield,omitempty"`
+	Payout          *float64 `json:"payout,omitempty"`
+	Payout5y        *float64 `json:"payout_5y,omitempty"`
+	PriceEarnings5y *float64 `json:"price_earnings_5y,omitempty"`
+	PriceToBook     *float64 `json:"price_to_book,omitempty"`
+	Flags           []string `json:"flags"`
 }
 
 func viewEvaluation(e fundamentals.Evaluation) fundamentalsEvaluationView {
-	v := fundamentalsEvaluationView{Score: e.Score, Applicable: e.Applicable, MarketCap: finite(e.MarketCap), Criteria: map[string]criterionView{}}
+	v := fundamentalsEvaluationView{Score: e.Score, Applicable: e.Applicable, MarketCap: finite(e.MarketCap), Criteria: map[string]criterionView{},
+		TrailingYield: finite(e.TrailingYield), Payout: finite(e.Payout), Payout5y: finite(e.Payout5y),
+		PriceEarnings5y: finite(e.PriceEarnings5y), PriceToBook: finite(e.PriceToBook), Flags: []string{}}
+	for _, f := range e.Flags {
+		v.Flags = append(v.Flags, string(f))
+	}
 	if !e.AsOf.IsZero() {
 		v.AsOf = new(formatDate(e.AsOf))
 	}

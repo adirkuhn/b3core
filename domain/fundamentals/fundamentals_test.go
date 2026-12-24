@@ -2,6 +2,7 @@ package fundamentals_test
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,7 +53,9 @@ func petrobras() fundamentals.Inputs {
 	flows := []fundamentals.Flow{}
 	for i, income := range []fundamentals.Money{50_000, 60_000, 70_000, 80_000, 90_000, 110_129} {
 		y := 2020 + i
-		flows = append(flows, fundamentals.Flow{Start: d(y, 1, 1), End: d(y, 12, 31), NetIncome: income + 500, ControllerIncome: income, ValueAdded: true})
+		// Each year pays the same: the average of five years is the last one.
+		flows = append(flows, fundamentals.Flow{Start: d(y, 1, 1), End: d(y, 12, 31), NetIncome: income + 500, ControllerIncome: income,
+			InterestOnEquity: 30_682, Dividends: 10_554, ValueAdded: true})
 	}
 	last := &flows[len(flows)-1]
 	last.Revenue, last.EBIT, last.DandA = 497_549, 145_628, -84_388
@@ -85,11 +88,83 @@ func TestEvaluateTheSixCriteria(t *testing.T) {
 	}
 }
 
+func TestEvaluateTheSixCriteriaAndWhatTheyRestOn(t *testing.T) {
+	got := fundamentals.Evaluate(petrobras(), fundamentals.DefaultThresholds())
+	dividends, incomes := 41_236.0, []float64{60_000, 70_000, 80_000, 90_000, 110_129}
+	sum := 0.0
+	for _, v := range incomes {
+		sum += v
+	}
+	value := func(name string, got *float64, want float64) {
+		t.Helper()
+		if got == nil || math.Abs(*got-want) > 1e-6 {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+	value("trailing yield", got.TrailingYield, dividends/600_000)
+	value("payout", got.Payout, dividends/110_129)
+	value("payout of five years", got.Payout5y, 5*dividends/sum)
+	value("P/L over five years", got.PriceEarnings5y, 600_000/(sum/5))
+	value("P/VP", got.PriceToBook, 600_000.0/(417_587-1_801))
+	if len(got.Flags) != 0 {
+		t.Errorf("flags = %v", got.Flags)
+	}
+}
+
+// One year of extraordinary dividends does not make a high yield: the
+// criterion takes the average of five years, and the year is flagged.
+func TestDividendYieldIsTheAverageOfFiveYears(t *testing.T) {
+	in := petrobras()
+	for i := range in.Flows {
+		in.Flows[i].InterestOnEquity, in.Flows[i].Dividends = 0, 20_000
+	}
+	in.Flows[len(in.Flows)-1].Dividends = 120_000
+	got := fundamentals.Evaluate(in, fundamentals.DefaultThresholds())
+	approx(t, "dy", got.Metrics[fundamentals.DividendYield], (4*20_000.0+120_000)/5/600_000, fundamentals.Pass)
+	if got.TrailingYield == nil || math.Abs(*got.TrailingYield-0.2) > 1e-9 {
+		t.Errorf("trailing yield = %v", got.TrailingYield)
+	}
+	if !slices.Equal(got.Flags, []fundamentals.Flag{fundamentals.DividendMayNotRepeat}) {
+		t.Errorf("flags = %v", got.Flags)
+	}
+	// Paying more than the profit cannot last either.
+	in = petrobras()
+	for i := range in.Flows {
+		in.Flows[i].Dividends = in.Flows[i].ControllerIncome
+	}
+	if got := fundamentals.Evaluate(in, fundamentals.DefaultThresholds()); !slices.Contains(got.Flags, fundamentals.DividendMayNotRepeat) {
+		t.Errorf("payout above the profit: flags = %v", got.Flags)
+	}
+}
+
+// Under three years of statements of value added, the yield is of the last
+// twelve months, flagged.
+func TestAShortHistoryKeepsTheTrailingYield(t *testing.T) {
+	in := petrobras()
+	in.Flows = in.Flows[len(in.Flows)-2:]
+	got := fundamentals.Evaluate(in, fundamentals.DefaultThresholds())
+	approx(t, "dy", got.Metrics[fundamentals.DividendYield], 41_236.0/600_000, fundamentals.Pass)
+	if !slices.Equal(got.Flags, []fundamentals.Flag{fundamentals.ShortHistory}) || got.PriceEarnings5y != nil {
+		t.Errorf("flags = %v, P/L of five years = %v", got.Flags, got.PriceEarnings5y)
+	}
+}
+
+// A profit far above the usual one, as a sale of assets, is flagged.
+func TestAnUnusualProfitIsFlagged(t *testing.T) {
+	in := petrobras()
+	in.Flows[len(in.Flows)-1].ControllerIncome = 300_000
+	got := fundamentals.Evaluate(in, fundamentals.DefaultThresholds())
+	if !slices.Equal(got.Flags, []fundamentals.Flag{fundamentals.UnusualProfit}) {
+		t.Errorf("flags = %v", got.Flags)
+	}
+}
+
 func TestEvaluateFailsAndLeavesUnknownsOpen(t *testing.T) {
 	in := petrobras()
 	in.Flows[0].ControllerIncome = -10 // the base of the growth is a loss
-	last := &in.Flows[len(in.Flows)-1]
-	last.InterestOnEquity, last.Dividends = 0, 0
+	for i := range in.Flows {
+		in.Flows[i].InterestOnEquity, in.Flows[i].Dividends = 0, 0
+	}
 	delete(in.Prices, fundamentals.Preferred) // the other class takes the price of the ordinary
 	got := fundamentals.Evaluate(in, fundamentals.DefaultThresholds())
 	if *got.MarketCap != 620_000 {

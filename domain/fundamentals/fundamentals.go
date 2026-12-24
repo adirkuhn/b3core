@@ -384,6 +384,89 @@ type Evaluation struct {
 	// Trailing is the twelve months behind the metrics, and AsOf their end.
 	Trailing Flow
 	AsOf     time.Time
+	// TrailingYield is the dividend yield of the last twelve months; the
+	// criterion takes the average of five years. Payout is the share of the
+	// profit paid out, over the twelve months and over five years.
+	TrailingYield *float64
+	Payout        *float64
+	Payout5y      *float64
+	// PriceEarnings5y is the market value over the average profit of five
+	// years, and PriceToBook over the equity of the shareholders.
+	PriceEarnings5y *float64
+	PriceToBook     *float64
+	// Flags warn of numbers that may not repeat.
+	Flags []Flag
+}
+
+// Flag warns that a number rests on something unusual.
+type Flag string
+
+// The flags.
+const (
+	// DividendMayNotRepeat: the twelve months paid much more than the
+	// average of five years, or more than the profit.
+	DividendMayNotRepeat Flag = "dividend_may_not_repeat"
+	// ShortHistory: fewer than three years of dividends are known, so the
+	// yield is of the twelve months.
+	ShortHistory Flag = "short_history"
+	// UnusualProfit: the profit of the twelve months is more than twice the
+	// median of five years, as with a sale of assets.
+	UnusualProfit Flag = "unusual_profit"
+)
+
+// The rules of recurrence.
+const (
+	historyYears    = 5
+	minHistoryYears = 3
+	extraordinary   = 1.5
+	unusualProfit   = 2.0
+)
+
+// history holds the full calendar years with a statement of value added,
+// the latest last, at most historyYears.
+type history struct {
+	dividends []float64
+	incomes   []float64
+}
+
+func historyOf(flows []Flow) history {
+	years := map[int]Flow{}
+	for _, f := range flows {
+		if f.FullYear() && f.End.Month() == time.December && f.ValueAdded {
+			years[f.End.Year()] = f
+		}
+	}
+	keys := make([]int, 0, len(years))
+	for y := range years {
+		keys = append(keys, y)
+	}
+	slices.Sort(keys)
+	if len(keys) > historyYears {
+		keys = keys[len(keys)-historyYears:]
+	}
+	var h history
+	for _, y := range keys {
+		h.dividends = append(h.dividends, float64(years[y].InterestOnEquity+years[y].Dividends))
+		h.incomes = append(h.incomes, float64(years[y].ControllerIncome))
+	}
+	return h
+}
+
+func mean(v []float64) float64 {
+	sum := 0.0
+	for _, x := range v {
+		sum += x
+	}
+	return sum / float64(len(v))
+}
+
+func median(v []float64) float64 {
+	s := slices.Sorted(slices.Values(v))
+	if n := len(s); n%2 == 1 {
+		return s[n/2]
+	} else {
+		return (s[n/2-1] + s[n/2]) / 2
+	}
 }
 
 // Evaluate applies the criteria.
@@ -413,11 +496,40 @@ func Evaluate(in Inputs, th Thresholds) Evaluation {
 		capValue = *e.MarketCap
 	}
 	known := e.MarketCap != nil && ok
-	set(DividendYield, when(known && ttm.ValueAdded, ratio(float64(ttm.InterestOnEquity+ttm.Dividends), capValue)),
-		func(v float64) bool { return v > th.MinDividendYield })
+	h := historyOf(in.Flows)
+	long := len(h.dividends) >= minHistoryYears
+	paid := float64(ttm.InterestOnEquity + ttm.Dividends)
+	e.TrailingYield = when(known && ttm.ValueAdded, ratio(paid, capValue))
+	// The criterion takes the dividends of an ordinary year: the average of
+	// five, when three are known at least, the last twelve months among them.
+	recurring := e.TrailingYield
+	if long && ttm.ValueAdded {
+		recurring = when(known, ratio(mean(h.dividends), capValue))
+	}
+	set(DividendYield, recurring, func(v float64) bool { return v > th.MinDividendYield })
+	if ttm.ValueAdded && ttm.ControllerIncome > 0 {
+		e.Payout = ratio(paid, float64(ttm.ControllerIncome))
+	}
+	if long {
+		if sum := mean(h.incomes); sum > 0 {
+			e.Payout5y = ratio(mean(h.dividends), sum)
+			e.PriceEarnings5y = when(known, ratio(capValue, sum))
+		}
+		if m := median(h.incomes); m > 0 && ok && float64(ttm.ControllerIncome) > unusualProfit*m {
+			e.Flags = append(e.Flags, UnusualProfit)
+		}
+	}
+	switch {
+	case !ok || !ttm.ValueAdded || paid <= 0:
+	case !long:
+		e.Flags = append(e.Flags, ShortHistory)
+	case paid > extraordinary*mean(h.dividends) || ttm.ControllerIncome <= 0 || paid > float64(ttm.ControllerIncome):
+		e.Flags = append(e.Flags, DividendMayNotRepeat)
+	}
 	set(PriceEarnings, when(known, ratio(capValue, float64(ttm.ControllerIncome))),
 		func(v float64) bool { return v >= th.MinPriceEarnings && v <= th.MaxPriceEarnings })
 	equity := in.Balance.Equity - in.Balance.Minority
+	e.PriceToBook = when(known && equity > 0, ratio(capValue, float64(equity)))
 	set(ReturnOnEquity, when(equity > 0, ratio(float64(ttm.ControllerIncome), float64(equity))),
 		func(v float64) bool { return v >= th.MinROE })
 	if in.Company.Financial() {

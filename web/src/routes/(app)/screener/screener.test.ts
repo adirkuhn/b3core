@@ -30,6 +30,7 @@ const bank: Schemas['Evaluation'] = {
 	score: 4,
 	applicable: 4,
 	market_cap: 1e9,
+	flags: [],
 	as_of: '2026-09-30',
 	criteria: {
 		dividend_yield: { status: 'pass', value: 0.081 },

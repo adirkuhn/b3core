@@ -2503,7 +2503,20 @@ export interface components {
              * @description Last day of the twelve months behind the criteria
              */
             as_of?: string;
+            /** @description The dividend yield is the average of the last five full years over today's market value, when three years are known at least; else of the last twelve months, flagged short_history. */
             criteria: components["schemas"]["CriterionResults"];
+            /** @description Dividends and interest on equity of the last twelve months over the market value */
+            trailing_yield?: number;
+            /** @description Share of the profit of the last twelve months paid out; absent without a profit */
+            payout?: number;
+            /** @description Share of the profit paid out over the last five full years */
+            payout_5y?: number;
+            /** @description Market value over the average profit of the last five full years */
+            price_earnings_5y?: number;
+            /** @description Market value over the equity of the shareholders */
+            price_to_book?: number;
+            /** @description dividend_may_not_repeat - the twelve months paid more than 1.5 times the average of five years, or more than the profit; short_history - fewer than three years of dividends are known; unusual_profit - the profit of the twelve months is more than twice the median of five years. */
+            flags: ("dividend_may_not_repeat" | "short_history" | "unusual_profit")[];
         };
         ScreenerThresholds: {
             min_liquidity: number;
@@ -2559,6 +2572,12 @@ export interface components {
          *             "applicable": 6,
          *             "market_cap": 535000000000,
          *             "as_of": "2026-09-30",
+         *             "trailing_yield": 0.081,
+         *             "payout": 0.45,
+         *             "payout_5y": 0.5,
+         *             "price_earnings_5y": 5.6,
+         *             "price_to_book": 1.2,
+         *             "flags": [],
          *             "criteria": {
          *               "dividend_yield": {
          *                 "status": "pass",

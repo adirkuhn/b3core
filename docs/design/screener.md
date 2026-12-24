@@ -32,6 +32,13 @@ The statement of value added is filed for the year to date only. A single quarte
 
 The dividend yield uses the interest on equity and dividends of the DVA (7.08.04.01 and 7.08.04.02): what the company declared for the fiscal year, from the same CVM files. The user chose this over the corporate actions of B3, which tell what was paid and when, but need data from the B3 site.
 
+One year of extraordinary dividends, from a sale of assets or a distribution of reserves, made a yield of 30% that does not repeat. So the criterion takes the average dividends of the last five full calendar years with a DVA, over today's market value, when three years at least are known and the last twelve months have a DVA; with fewer years it takes the twelve months and flags `short_history`. The twelve-month yield is shown beside it. The payout, over twelve months and over five years, and the P/L over the average profit of five years are shown too. Flags warn of what may not repeat:
+
+- `dividend_may_not_repeat`: the twelve months paid more than 1.5 times the average of five years, more than the profit, or without a profit.
+- `unusual_profit`: the profit of the twelve months is more than twice the median of five years.
+
+The average is over today's price, not each year's: the prices of older years are kept only for the years of history chosen in the settings.
+
 ## Criteria
 
 The figures are the last twelve months: the last full year, or the year to date plus the last year minus the same months of that year.

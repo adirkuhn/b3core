@@ -30,7 +30,23 @@ func sampleEvaluation() fundamentals.Evaluation {
 			fundamentals.NetMargin:       {Status: fundamentals.NotApplicable},
 			fundamentals.NetDebtToEBITDA: {Status: fundamentals.NotApplicable},
 			fundamentals.ProfitGrowth:    {Status: fundamentals.Pass, Value: value(math.Inf(1))},
-		}}
+		},
+		TrailingYield: value(0.3), Payout: value(1.4), Payout5y: value(0.6), PriceEarnings5y: value(7), PriceToBook: value(1.1),
+		Flags: []fundamentals.Flag{fundamentals.DividendMayNotRepeat}}
+}
+
+// The numbers behind the dividend yield come along, so that a person sees
+// when it may not repeat.
+func TestScreenerShowsWhatTheYieldRestsOn(t *testing.T) {
+	f := newFakes()
+	r, w := withSession(jsonRequest("GET", "/api/v1/assets/BANK4/fundamentals", "")), httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, r)
+	for _, want := range []string{`"trailing_yield":0.3`, `"payout":1.4`, `"payout_5y":0.6`, `"price_earnings_5y":7`, `"price_to_book":1.1`,
+		`"flags":["dividend_may_not_repeat"]`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %s in %s", want, w.Body)
+		}
+	}
 }
 
 func (f fakeScreener) Execute(_ context.Context, in appfundamentals.ScreenInput) (appfundamentals.Screened, error) {

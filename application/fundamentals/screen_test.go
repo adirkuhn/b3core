@@ -89,7 +89,8 @@ func TestScreenRanksTheLiquidShares(t *testing.T) {
 		Balance: &fundamentals.Balance{End: end, Equity: 10}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 10}}}
 	day := calendar.Date(2026, 12, 22)
 	r := &reader{companies: []appfundamentals.CompanyData{weak, good, thin}, quotes: map[string]appfundamentals.Quote{
-		"GOOD3": {Close: 8, Day: day, Liquidity: 3e6}, "GOOD4": {Close: 7, Day: day, Liquidity: 9e6},
+		// Priced so that the average dividend of five years yields above 6%.
+		"GOOD3": {Close: 6, Day: day, Liquidity: 3e6}, "GOOD4": {Close: 5, Day: day, Liquidity: 9e6},
 		"WEAK3": {Close: 9, Day: day, Liquidity: 5e6}, "THIN3": {Close: 1, Day: day, Liquidity: 1e5},
 	}}
 	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
@@ -106,8 +107,8 @@ func TestScreenRanksTheLiquidShares(t *testing.T) {
 		t.Fatalf("rows = %+v", got.Rows)
 	}
 	g := got.Rows[0]
-	// 50 × 8 + 50 × 7 = 750 for a profit of 100: P/L 7.5.
-	if *g.Evaluation.MarketCap != 750 || *g.Evaluation.Metrics[fundamentals.PriceEarnings].Value != 7.5 || g.Position != 1 {
+	// 50 × 6 + 50 × 5 = 550 for a profit of 100: P/L 5.5.
+	if *g.Evaluation.MarketCap != 550 || *g.Evaluation.Metrics[fundamentals.PriceEarnings].Value != 5.5 || g.Position != 1 {
 		t.Errorf("good = %+v", g)
 	}
 	if w := got.Rows[2]; w.Evaluation.Metrics[fundamentals.NetMargin].Status != fundamentals.NotApplicable || w.Position != 3 {
@@ -207,7 +208,8 @@ func TestScreenFiltersSortsAndIgnores(t *testing.T) {
 		Balance: &fundamentals.Balance{End: end, Equity: 500}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 100}}}
 	day := calendar.Date(2026, 12, 22)
 	r := &reader{companies: []appfundamentals.CompanyData{weak, good, blind}, quotes: map[string]appfundamentals.Quote{
-		"GOOD3": {Close: 8, Day: day, Liquidity: 3e6}, "GOOD4": {Close: 7, Day: day, Liquidity: 9e6},
+		// Priced so that the average dividend of five years yields above 6%.
+		"GOOD3": {Close: 6, Day: day, Liquidity: 3e6}, "GOOD4": {Close: 5, Day: day, Liquidity: 9e6},
 		"WEAK3": {Close: 9, Day: day, Liquidity: 5e6}, "BLND3": {Close: 9, Day: day, Liquidity: 4e6},
 	}}
 	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})

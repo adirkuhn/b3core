@@ -2738,13 +2738,31 @@ components:
     Evaluation:
       type: object
       additionalProperties: false
-      required: [score, applicable, criteria]
+      required: [score, applicable, criteria, flags]
       properties:
         score: { type: integer, minimum: 0, maximum: 6, description: Criteria passed }
         applicable: { type: integer, minimum: 0, maximum: 6, description: Criteria that apply to the company }
         market_cap: { type: number, minimum: 0, description: Shares outstanding at the last closes, in reais }
         as_of: { type: string, format: date, description: Last day of the twelve months behind the criteria }
-        criteria: { $ref: "#/components/schemas/CriterionResults" }
+        criteria:
+          $ref: "#/components/schemas/CriterionResults"
+          description: >-
+            The dividend yield is the average of the last five full years over today's market value, when three years are
+            known at least; else of the last twelve months, flagged short_history.
+        trailing_yield: { type: number, description: Dividends and interest on equity of the last twelve months over the market value }
+        payout: { type: number, description: Share of the profit of the last twelve months paid out; absent without a profit }
+        payout_5y: { type: number, description: Share of the profit paid out over the last five full years }
+        price_earnings_5y: { type: number, description: Market value over the average profit of the last five full years }
+        price_to_book: { type: number, minimum: 0, description: Market value over the equity of the shareholders }
+        flags:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          description: >-
+            dividend_may_not_repeat - the twelve months paid more than 1.5 times the average of five years, or more than the
+            profit; short_history - fewer than three years of dividends are known; unusual_profit - the profit of the twelve
+            months is more than twice the median of five years.
+          items: { type: string, enum: [dividend_may_not_repeat, short_history, unusual_profit] }
     ScreenerThresholds:
       type: object
       additionalProperties: false
@@ -2810,6 +2828,12 @@ components:
               applicable: 6
               market_cap: 535000000000
               as_of: "2026-09-30"
+              trailing_yield: 0.081
+              payout: 0.45
+              payout_5y: 0.5
+              price_earnings_5y: 5.6
+              price_to_book: 1.2
+              flags: []
               criteria:
                 dividend_yield: { status: pass, value: 0.077 }
                 price_earnings: { status: pass, value: 4.9 }
