@@ -47,7 +47,8 @@ func (v Values) Thresholds() chart.Thresholds {
 func (v Values) Rules() strategy.Rules {
 	return strategy.Rules{MaxDebitShare: v.number(MaxDebitShare), DebitMinSessions: int(v.number(DebitMinSessions)),
 		RateMinYield: v.number(RateMinYield), CheapRank: v.number(CheapIVRank), CheapPercentile: v.number(CheapIVPercentile),
-		RichRank: v.number(RichIVRank), RichPercentile: v.number(RichIVPercentile), Premium: v.Get(ShortPremium) == "on"}
+		RichRank: v.number(RichIVRank), RichPercentile: v.number(RichIVPercentile), Premium: v.Get(ShortPremium) == "on",
+		MarginShock: v.number(MarginShock)}
 }
 
 // Schedule returns the configuration of the jobs.

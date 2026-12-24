@@ -177,3 +177,18 @@ func TestSignalsOfASession(t *testing.T) {
 		return err
 	})
 }
+
+func TestFalseBreakoutsAreStored(t *testing.T) {
+	resetSignals(t)
+	tradedDays(t, thursday, friday)
+	var r postgres.SignalRepository
+	top := chart.Signal{Ticker: "ABCD3", Setup: chart.Setup{Name: chart.FalseBreakout, Direction: chart.Bearish, Date: friday,
+		Level: new(9.5), Status: chart.SetupPending}}
+	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
+		saved, err := r.Save(ctx, []chart.Signal{top})
+		if len(saved) != 1 || !saved[0].New || *saved[0].Setup.Level != 9.5 {
+			t.Errorf("Save() = %+v", saved)
+		}
+		return err
+	})
+}

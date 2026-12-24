@@ -67,6 +67,8 @@ type planView struct {
 	ProfitAtTarget *float64 `json:"profit_at_target,omitempty"`
 	Roll           bool     `json:"roll,omitempty"`
 	BuyBack        *float64 `json:"buy_back,omitempty"`
+	AnnualRate     *float64 `json:"annual_rate,omitempty"`
+	Margin         *float64 `json:"margin,omitempty"`
 }
 
 type returnsView struct {
@@ -82,7 +84,8 @@ func viewPlan(p *strategy.Plan) *planView {
 		return nil
 	}
 	return &planView{ExitBy: formatDate(p.ExitBy), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,
-		Trigger: string(p.Trigger), Protection: p.Protection, Danger: p.Danger, ProfitAtTarget: p.ProfitAtTarget, Roll: p.Roll, BuyBack: p.BuyBack}
+		Trigger: string(p.Trigger), Protection: p.Protection, Danger: p.Danger, ProfitAtTarget: p.ProfitAtTarget, Roll: p.Roll, BuyBack: p.BuyBack,
+		AnnualRate: p.AnnualRate, Margin: p.Margin}
 }
 
 func viewReturns(r *strategy.Returns) *returnsView {

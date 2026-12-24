@@ -155,7 +155,7 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 	var ideas []Idea
 	var rejected []Rejection
 	for _, structure := range structuresFor(s, sessions, trigger, walls) {
-		if lineStructures(structure) && !slices.ContainsFunc(usual, func(m menu) bool { return m.long != nil }) {
+		if (lineStructures(structure) || chatLines(structure)) && !slices.ContainsFunc(usual, func(m menu) bool { return m.long != nil }) {
 			rejected = append(rejected, Rejection{structure, NoExpiry})
 			continue
 		}
@@ -209,7 +209,8 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 	if !ok {
 		return Idea{}, NoStrikes, false
 	}
-	if !plausible(legs) {
+	// A box loses nothing anywhere: its risk is the rate it lends at.
+	if !plausible(legs) && structure != Box {
 		return Idea{}, Implausible, false
 	}
 	idea := Idea{
@@ -219,7 +220,14 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 			Years: float64(m.sessions) / pricing.SessionsPerYear, Rate: pricing.ContinuousRate(s.Selic)}),
 		Plan: new(planOf(structure, legs, m.expiry, s.Rules)),
 	}
-	if trigger != nil && slices.Contains(setupStructures(trigger.Direction, BracketOf(s.Rank, s.Rules)), structure) {
+	if s.Rules.MarginShock > 0 {
+		idea.Plan.Margin = new(math.Round(legs.StressLoss(s.Spot, s.Rules.MarginShock)*100) / 100)
+	}
+	if structure == Box {
+		rate, _ := boxRate(legs, m.years())
+		idea.Plan.AnnualRate = new(rate)
+	}
+	if trigger != nil && slices.Contains(triggerStructures(*trigger, BracketOf(s.Rank, s.Rules)), structure) {
 		idea.Plan.Trigger = trigger.Name
 	}
 	if leveraged(structure) {
@@ -345,7 +353,7 @@ func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup, wall
 		}
 	}
 	if trigger != nil {
-		add(setupStructures(trigger.Direction, bracket)...)
+		add(triggerStructures(*trigger, bracket)...)
 	}
 	// A range turns at its levels: at the support it sells a bullish spread,
 	// at the resistance a bearish one. Buying a spread needs a setup.
@@ -379,6 +387,21 @@ func lineStructuresFor(s Situation, bracket Bracket, walls *market.Gamma) []Stru
 	return nil
 }
 
+// triggerStructures are the structures a setup calls for. A false breakout
+// also calls, at any volatility, for the leveraged structure of its turn: tops
+// come from false breakouts, so the test of the top sets up a fence.
+func triggerStructures(setup chart.Setup, bracket Bracket) []Structure {
+	out := setupStructures(setup.Direction, bracket)
+	if setup.Name == chart.FalseBreakout {
+		turn := Sigo
+		if setup.Direction == chart.Bearish {
+			turn = LeveragedFence
+		}
+		out = append(out, turn)
+	}
+	return out
+}
+
 // setupStructures are the spreads a setup adds in its direction, whatever the
 // regime: bought while options are cheap, sold while they are rich, both at a
 // fair volatility.
@@ -409,23 +432,23 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 	case chart.Uptrend, chart.BullishReversal:
 		switch bracket {
 		case Low:
-			return []Structure{BullCallSpread, CallBackspread, MonsterSlide, RateTrade}
+			return []Structure{BullCallSpread, CallBackspread, MonsterSlide, PMCC, RateTrade, Box}
 		case High:
 			return []Structure{BullPutSpread, CoveredCall, Sigo, Slide, CoveredStrangle, BoosterVertical, BoosterReverse,
-				DiagonalBooster, ReverseDiagonalBooster, TimeSlide, SlideLeao, RateTrade}
+				DiagonalBooster, ReverseDiagonalBooster, TimeSlide, SlideLeao, LeveragedSeagull, LockedSeagull, RateTrade, Box}
 		case Middle:
-			return []Structure{BullCallSpread, BullPutSpread, CoveredCall, Collar, RateTrade}
+			return []Structure{BullCallSpread, BullPutSpread, CoveredCall, Collar, PMCC, RateTrade, Box}
 		default:
-			return []Structure{Collar, RateTrade}
+			return []Structure{Collar, RateTrade, Box}
 		}
 	case chart.Downtrend, chart.BearishReversal:
 		switch bracket {
 		case Low:
-			return []Structure{BearPutSpread, PutBackspread, BrokenWingPut, LeveragedFence, Collar}
+			return []Structure{BearPutSpread, PutBackspread, BrokenWingPut, LeveragedFence, PMCP, Collar}
 		case High:
-			return []Structure{BearCallSpread, Collar, Fence}
+			return []Structure{BearCallSpread, Collar, Fence, StrangleLongPut}
 		case Middle:
-			return []Structure{BearPutSpread, BearCallSpread, Collar, Fence}
+			return []Structure{BearPutSpread, BearCallSpread, Collar, Fence, PMCP, StrangleLongPut}
 		default:
 			return []Structure{Collar}
 		}
@@ -433,16 +456,16 @@ func regimeStructures(s Situation, sessionsToExpiry int) []Structure {
 		switch {
 		case bracket == High:
 			return []Structure{IronCondor, CoveredCall, EquityButterfly, CoveredStraddle, Hexabox, HorizontalCallBooster,
-				HorizontalPutBooster, RateTrade}
+				HorizontalPutBooster, ITMGut, CoveredGut, TLAD, Atlas, StrangleLongPut, RateTrade, Box}
 		case bracket == Low && s.Calendar.CopomKnown && s.Calendar.SessionsToCopom < sessionsToExpiry:
-			return []Structure{LongStraddle, RateTrade}
+			return []Structure{LongStraddle, RateTrade, Box}
 		case bracket == Low:
 			// A calendar buys the later, cheap volatility; a butterfly costs little.
-			return []Structure{EquityButterfly, TimeSlide, RateTrade}
+			return []Structure{EquityButterfly, TimeSlide, RateTrade, Box}
 		case bracket == Middle:
-			return []Structure{EquityButterfly, IronCondor, TimeSlide, CoveredCall, RateTrade}
+			return []Structure{EquityButterfly, IronCondor, TimeSlide, CoveredCall, CoveredGut, StrangleLongPut, RateTrade, Box}
 		default:
-			return []Structure{RateTrade}
+			return []Structure{RateTrade, Box}
 		}
 	}
 }
@@ -617,6 +640,26 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 		return m.timeSlide(s.Chart.Support, rules.MaxDebitShare)
 	case SlideLeao:
 		return m.slideLeao(s.Chart.Support)
+	case ITMGut:
+		return m.itmGut()
+	case CoveredGut:
+		return m.coveredGut()
+	case LeveragedSeagull:
+		return m.seagull(false)
+	case LockedSeagull:
+		return m.seagull(true)
+	case TLAD:
+		return m.tlad(false)
+	case Atlas:
+		return m.tlad(true)
+	case StrangleLongPut:
+		return m.strangleLongPut()
+	case PMCC:
+		return m.poorMans(pricing.Call)
+	case PMCP:
+		return m.poorMans(pricing.Put)
+	case Box:
+		return m.box()
 	case LongStraddle:
 		call, ok1 := m.find(Buy, pricing.Call, 0.50, 0, highest)
 		put, ok2 := m.find(Buy, pricing.Put, 0.50, math.Nextafter(call.Strike, 0), math.Nextafter(call.Strike, highest))
@@ -814,12 +857,13 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 	}
 	switch structure {
 	case BullCallSpread, BullPutSpread, CoveredCall, CallBackspread, Sigo, Slide, CoveredStrangle, BoosterVertical,
-		BoosterReverse, MonsterSlide, DiagonalBooster, ReverseDiagonalBooster, TimeSlide, SlideLeao:
+		BoosterReverse, MonsterSlide, DiagonalBooster, ReverseDiagonalBooster, TimeSlide, SlideLeao, LeveragedSeagull,
+		LockedSeagull, PMCC:
 		if d := s.Spot - s.Chart.Support; d > 0 {
 			risk = math.Min(risk, math.Max(d, noise))
 		}
 		l.StopLower, l.TargetUpper = new(s.Spot-risk), new(s.Spot+2*risk)
-	case BearPutSpread, BearCallSpread, BrokenWingPut, LeveragedFence, PutBackspread:
+	case BearPutSpread, BearCallSpread, BrokenWingPut, LeveragedFence, PutBackspread, PMCP, StrangleLongPut:
 		if d := s.Chart.Resistance - s.Spot; d > 0 {
 			risk = math.Min(risk, math.Max(d, noise))
 		}
@@ -840,7 +884,7 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 		if b := legs.Breakevens(); len(b) == 2 {
 			l.TargetLower, l.TargetUpper = &b[0], &b[1]
 		}
-	case EquityButterfly, CoveredStraddle, Hexabox, HorizontalCallBooster, HorizontalPutBooster:
+	case EquityButterfly, CoveredStraddle, Hexabox, HorizontalCallBooster, HorizontalPutBooster, ITMGut, CoveredGut, TLAD, Atlas:
 		// Sideways structures lose outside their break-evens.
 		if b := legs.Breakevens(); len(b) > 0 {
 			l.StopLower = &b[0]

@@ -279,6 +279,17 @@
 					</dt>
 					<dd>{formatMoney(plan.profit_at_target * units)}</dd>
 				{/if}
+				{#if plan.annual_rate !== undefined}
+					<dt>
+						{t('idea.annual_rate')}
+						<Info label={t('idea.annual_rate')}>{t('idea.annual_rate.help')}</Info>
+					</dt>
+					<dd>{formatPercent(plan.annual_rate)}</dd>
+				{/if}
+				{#if plan.margin !== undefined}
+					<dt>{t('idea.margin')} <Info label={t('idea.margin')}>{t('idea.margin.help')}</Info></dt>
+					<dd>{formatMoney(plan.margin * units)}</dd>
+				{/if}
 				{#if plan.protection !== undefined}
 					<dt>
 						{t('idea.protection')}

@@ -75,6 +75,7 @@ func Setups(bars []Bar) []Setup {
 	values := rsiSeries(bars)
 	out = append(out, earlyBreakouts(bars, values)...)
 	out = append(out, divergences(bars, values)...)
+	out = append(out, FalseBreakouts(bars)...)
 	slices.SortStableFunc(out, func(a, b Setup) int { return a.Date.Compare(b.Date) })
 	if len(out) > MaxSetups {
 		out = out[len(out)-MaxSetups:]

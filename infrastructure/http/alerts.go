@@ -45,7 +45,7 @@ type signalPage struct {
 func (d API) listSignals(c *gin.Context) {
 	var f chart.SignalFilter
 	switch setup := chart.SetupName(c.Query("setup")); setup {
-	case "", chart.BollingerReentry, chart.RSIEarlyBreakout, chart.RSIDivergence:
+	case "", chart.BollingerReentry, chart.RSIEarlyBreakout, chart.RSIDivergence, chart.FalseBreakout:
 		f.Setup = setup
 	default:
 		invalidParameter(c, "setup")

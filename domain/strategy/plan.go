@@ -25,6 +25,9 @@ type Rules struct {
 	CheapRank, CheapPercentile float64
 	// Options are rich while both are at least these, and only then sold.
 	RichRank, RichPercentile float64
+	// MarginShock is the move of the price, down or up, that the margin
+	// estimate of an idea stands.
+	MarginShock float64
 	// Premium turns on the puts and calls sold about 45 days away by the
 	// quality of the company. A backtest over the history runs them anyway.
 	Premium bool
@@ -32,7 +35,7 @@ type Rules struct {
 
 // DefaultRules apply while no admin has changed them.
 var DefaultRules = Rules{MaxDebitShare: 0.25, DebitMinSessions: 30, RateMinYield: 0.02,
-	CheapRank: 0.25, CheapPercentile: 0.30, RichRank: 0.50, RichPercentile: 0.50}
+	CheapRank: 0.25, CheapPercentile: 0.30, RichRank: 0.50, RichPercentile: 0.50, MarginShock: 0.15}
 
 // Plan says how to manage a position. Prices are per unit of the structure.
 type Plan struct {
@@ -61,6 +64,11 @@ type Plan struct {
 	// BuyBack is the price at which the options sold of a premium structure
 	// are bought back, 65% of the credit earned.
 	BuyBack *float64
+	// AnnualRate is the yearly rate a box lends at.
+	AnnualRate *float64
+	// Margin is the worst loss per unit at the expiry within the shock of
+	// the rules: an estimate of the margin to keep, not the one of B3.
+	Margin *float64
 }
 
 const (

@@ -86,6 +86,7 @@ func TestWatchResponsesMatchTheContract(t *testing.T) {
 		{"DELETE", "/watchlist/PETR4/entries/fence", "", nil, 204, ""},
 		{"DELETE", "/watchlist/PETR4/entries/fence", "", watch.ErrNotFound, 404, "NOT_FOUND"},
 		{"GET", "/signals?setup=rsi_divergence", "", nil, 200, ""},
+		{"GET", "/signals?setup=false_breakout", "", nil, 200, ""},
 		{"GET", "/signals?setup=moon", "", nil, 400, "INVALID_PARAMETER"},
 	} {
 		t.Run(tt.method+tt.path+tt.code, func(t *testing.T) {

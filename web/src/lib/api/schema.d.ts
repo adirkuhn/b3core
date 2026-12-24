@@ -1532,7 +1532,7 @@ export interface components {
             candle: components["schemas"]["Candle"];
         };
         /**
-         * @description A sequence of sessions that calls for an entry. bollinger_reentry is a close outside a Bollinger band followed by a strong candle, not bigger than two usual sessions, that closes back inside it in the direction of the turn. rsi_early_breakout is the RSI (14) closing more than a point through the line of its last two falling swing highs, or rising swing lows, 5 to 60 sessions apart, while the close is still short of the highest high, or lowest low, since the first of them: the RSI breaks before the price. rsi_divergence is a higher swing high of the price with an RSI lower by more than a point, from above 50, or a lower swing low with a higher RSI, from below 50, known 5 sessions after the second swing. The RSI setups carry the level whose close beyond confirms them and the line of the RSI.
+         * @description A sequence of sessions that calls for an entry. bollinger_reentry is a close outside a Bollinger band followed by a strong candle, not bigger than two usual sessions, that closes back inside it in the direction of the turn. rsi_early_breakout is the RSI (14) closing more than a point through the line of its last two falling swing highs, or rising swing lows, 5 to 60 sessions apart, while the close is still short of the highest high, or lowest low, since the first of them: the RSI breaks before the price. rsi_divergence is a higher swing high of the price with an RSI lower by more than a point, from above 50, or a lower swing low with a higher RSI, from below 50, known 5 sessions after the second swing. false_breakout is a high above the highest high of the last 60 sessions, or a low below the lowest low, followed within 3 sessions by a close back inside; its level is the lowest low, or highest high, of those sessions. The RSI setups and the false breakout carry the level whose close beyond confirms them; the RSI setups also carry the line of the RSI.
          * @example {
          *       "name": "rsi_early_breakout",
          *       "direction": "bullish",
@@ -1553,7 +1553,7 @@ export interface components {
          */
         Setup: {
             /** @enum {string} */
-            name: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
+            name: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence" | "false_breakout";
             /** @enum {string} */
             direction: "bullish" | "bearish";
             /**
@@ -1846,10 +1846,10 @@ export interface components {
         /** @enum {string} */
         SuggestionStatus: "open" | "executed" | "ignored";
         /**
-         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria; protected_short_call sells a call of delta 0.16 with a call of delta 0.05 bought, on one that passes a third or fewer. thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. The legs of every structure are described in docs/design/strategy-rules.md
+         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria; protected_short_call sells a call of delta 0.16 with a call of delta 0.05 bought, on one that passes a third or fewer. thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. itm_gut sells a call and a put in the money, the call below the put; covered_gut also buys a put at the strike of the call. leveraged_seagull sells a put in the money for ten bull call spreads; locked_seagull also buys a cheap put far below. tlad sells two calls and two puts at the money and buys one of each in the next expiry; atlas adds its wings. strangle_long_put sells calls of the month for 1.8 puts months away each. box lends at the rate of its cost. pmcc and pmcp buy a deep option months away and sell one of the month. The legs of every structure are described in docs/design/strategy-rules.md and docs/design/chat-ideas.md
          * @enum {string}
          */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "custom";
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -2613,7 +2613,7 @@ export interface components {
              */
             date: string;
             /** @enum {string} */
-            setup?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
+            setup?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence" | "false_breakout";
             /** @enum {string} */
             direction?: "bullish" | "bearish";
             /** Format: date */
@@ -2754,7 +2754,7 @@ export interface components {
              * @description The setup of the session that called for the suggestion
              * @enum {string}
              */
-            trigger?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
+            trigger?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence" | "false_breakout";
             /** @description Rate trades only: how far the share may fall before a loss, as a share of its price */
             protection?: number;
             /** @description Call backspreads only: the price at which the position loses most at the expiry, its long strike (the valley) */
@@ -2763,6 +2763,10 @@ export interface components {
             profit_at_target?: number;
             /** @description short_put and protected_short_call only: the price per unit at which the options sold are bought back, 35% of the credit, so 65% of it is earned */
             buy_back?: number;
+            /** @description box only, the yearly rate its cost lends at to the expiry, as 0.14 for 14%. It is suggested only above the Selic */
+            annual_rate?: number;
+            /** @description The worst loss per unit at the expiry for a move of the price within strategy.margin_shock, down or up: an estimate of the margin to keep, not the margin that B3 computes */
+            margin?: number;
             /** @description THLs only: at the near expiry, sell the call of the next month at the same strike while the price stays within the band (target_lower to target_upper, two standard deviations of the month) */
             roll?: boolean;
         };
@@ -4378,7 +4382,7 @@ export interface operations {
     listSignals: {
         parameters: {
             query?: {
-                setup?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
+                setup?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence" | "false_breakout";
                 direction?: "bullish" | "bearish";
                 status?: "pending" | "confirmed";
                 /** @description The next_cursor of the previous page */

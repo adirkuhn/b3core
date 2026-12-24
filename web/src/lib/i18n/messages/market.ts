@@ -553,6 +553,16 @@ const en = {
 	'structure.thl_mesh': 'Mesh of line calendars',
 	'structure.thl_straddle': 'Financed line calendar at the money',
 	'structure.thl_strangle': 'Financed line calendar out of the money',
+	'structure.itm_gut': 'Gut strangle in the money',
+	'structure.covered_gut': 'Covered gut strangle',
+	'structure.leveraged_seagull': 'Leveraged seagull',
+	'structure.locked_seagull': 'Locked seagull',
+	'structure.tlad': 'TLAD',
+	'structure.atlas': 'Atlas',
+	'structure.strangle_long_put': 'Strangle long put',
+	'structure.box': 'Box',
+	'structure.pmcc': "Poor man's covered call",
+	'structure.pmcp': "Poor man's covered put",
 	'structure.short_put': 'Short put on a good company',
 	'structure.protected_short_call': 'Protected short call on a weak company',
 	'structure.call_backspread': 'Boi (call backspread)',
@@ -656,6 +666,26 @@ const en = {
 		'Three line calendars: one at the money and one about a standard deviation of the month to each side. It earns over a wider range of prices than a single one.',
 	'structure.thl_straddle.help':
 		'Sells the put and the call of the month at the money to pay for part of the long call at the same strike. The put sold can be exercised on a fall.',
+	'structure.itm_gut.help':
+		'Sells a call and a put in the money, the call below the put, for more than the distance between them, and buys a far call against a rally. Between the strikes it keeps the difference; outside it the loss grows until the far call, or down to zero for the put.',
+	'structure.covered_gut.help':
+		'The gut in the money with a put bought at the strike of the call: on a fall it pays the wing and no more. The risk stays on a rally, up to the far call.',
+	'structure.leveraged_seagull.help':
+		'Sells one put in the money and spends its premium on ten bull call spreads above the price. It earns a lot only on a strong rise past the spreads; the put sold can be exercised on a fall.',
+	'structure.locked_seagull.help':
+		'The leveraged seagull with a cheap put bought far below, which locks the loss of the put sold on a crash.',
+	'structure.tlad.help':
+		'Sells two calls and two puts at the money in the month and buys one of each at the same strike in the next expiry, for a credit, with a far call against a rally. It earns while the price stays near the strike and the near options lose their time value.',
+	'structure.atlas.help':
+		'The TLAD with its wings bought in the month: a call above and a put below the strike, so a strong move either way loses less.',
+	'structure.strangle_long_put.help':
+		'Sells calls of the month near the money and buys 1.8 puts months away for each, with far calls against a rally. For a sideways market or a moderate fall.',
+	'structure.box.help':
+		'Buys a bull call spread and a bear put spread on the same strikes. It pays the distance between them at the expiry whatever the price: a loan at the rate its cost tells, suggested only above the Selic. Calls of B3 can be exercised early.',
+	'structure.pmcc.help':
+		'Buys a deep call months away and sells a call of the month above the price, again each month: a covered call for a fraction of the money of the share.',
+	'structure.pmcp.help':
+		'Buys a deep put months away and sells a put of the month below the price, again each month: the bearish mirror of the PMCC.',
 	'structure.thl_strangle.help':
 		'Sells a put below and a call above the price, and buys the long call at the strike of the call sold. The put sold can be exercised on a fall.',
 	'structure.short_put.help':
@@ -697,6 +727,10 @@ const en = {
 	'setup.rsi_divergence': 'RSI divergence',
 	'setup.rsi_divergence.help':
 		'The price made a higher high with a lower RSI, from above 50, or a lower low with a higher RSI, from below 50: the move is losing strength. A close beyond the extreme between the two swings confirms the turn (✓). On the RSI pane the line joins the two swings.',
+	'setup.mark.false_breakout': 'False breakout',
+	'setup.false_breakout': 'False breakout',
+	'setup.false_breakout.help':
+		'The price went above the highest high of the last 60 sessions, or below the lowest low, and closed back inside within 3 sessions: the break did not hold. Tops often come from them, so the move tends to turn. A close beyond the low, or high, of those sessions confirms it (✓).',
 	'setup.bollinger_reentry': 'Closed outside, closed back inside',
 	'setup.bollinger_reentry.help':
 		'A session closed outside a Bollinger band and the next one closed back inside it with a strong candle, no bigger than two usual sessions. It often starts a move back toward the 20-session average.',
@@ -716,6 +750,12 @@ const en = {
 	'idea.protection.help': 'How far the share can fall until the expiry before the trade loses.',
 	'idea.danger': 'Valley',
 	'idea.buy_back': 'Buy back at',
+	'idea.annual_rate': 'Rate a year',
+	'idea.annual_rate.help':
+		'The yearly rate that the cost of the box lends at to the expiry, against the Selic.',
+	'idea.margin': 'Margin, estimated',
+	'idea.margin.help':
+		'The worst loss at the expiry for a move of the price within the shock set by the platform, down or up. It is an estimate of the margin to keep, not the margin that B3 computes.',
 	'idea.buy_back.help':
 		'The price per unit at which the options sold are bought back: 65% of the credit earned.',
 	'idea.roll':
@@ -1341,6 +1381,16 @@ const pt: Record<keyof typeof en, string> = {
 	'structure.thl_mesh': 'Malha de THL',
 	'structure.thl_straddle': 'THL financiada no dinheiro',
 	'structure.thl_strangle': 'THL financiada fora do dinheiro',
+	'structure.itm_gut': 'Gut strangle vendido ITM',
+	'structure.covered_gut': 'Strangle coberto',
+	'structure.leveraged_seagull': 'Seagull alavancada',
+	'structure.locked_seagull': 'Seagull travada',
+	'structure.tlad': 'TLAD',
+	'structure.atlas': 'Atlas',
+	'structure.strangle_long_put': 'Strangle long put',
+	'structure.box': 'Box de 4 pontas',
+	'structure.pmcc': 'PMCC',
+	'structure.pmcp': 'PMCP',
 	'structure.short_put': 'Venda de put em empresa boa',
 	'structure.protected_short_call': 'Venda de call protegida em empresa fraca',
 	'structure.call_backspread': 'Boi (call backspread)',
@@ -1445,6 +1495,26 @@ const pt: Record<keyof typeof en, string> = {
 		'Três THLs: uma no dinheiro e uma a cerca de um desvio padrão do mês para cada lado. Ganha numa faixa de preços mais larga que uma THL só.',
 	'structure.thl_straddle.help':
 		'Vende a put e a call do mês no dinheiro para pagar parte da call longa, no mesmo strike. A put vendida pode ser exercida numa queda.',
+	'structure.itm_gut.help':
+		'Vende uma call e uma put dentro do dinheiro, a call abaixo da put, por mais que a distância entre elas, e compra uma call longe contra uma alta. Entre os strikes fica com a diferença; fora deles a perda cresce até a call longe, ou até zero na put.',
+	'structure.covered_gut.help':
+		'O gut dentro do dinheiro com uma put comprada no strike da call: na queda paga a asa e nada mais. O risco fica na alta, até a call longe.',
+	'structure.leveraged_seagull.help':
+		'Vende uma put dentro do dinheiro e gasta o prêmio em dez travas de alta com call acima do preço. Ganha muito só numa alta forte além das travas; a put vendida pode ser exercida na queda.',
+	'structure.locked_seagull.help':
+		'A seagull alavancada com um pozinho, uma put barata comprada bem abaixo, que trava a perda da put vendida num tombo.',
+	'structure.tlad.help':
+		'Vende duas calls e duas puts no dinheiro no mês e compra uma de cada no mesmo strike no vencimento seguinte, com crédito, e uma call longe contra uma alta. Ganha enquanto o preço fica perto do strike e as opções do mês perdem valor no tempo.',
+	'structure.atlas.help':
+		'A TLAD com as asas compradas no mês: uma call acima e uma put abaixo do strike, para perder menos num movimento forte para qualquer lado.',
+	'structure.strangle_long_put.help':
+		'Vende calls do mês perto do dinheiro e compra 1,8 put de meses à frente para cada uma, com calls longe contra uma alta. Para mercado lateral ou queda moderada.',
+	'structure.box.help':
+		'Compra uma trava de alta com call e uma trava de baixa com put nos mesmos strikes. Paga a distância entre eles no vencimento, qualquer que seja o preço: um empréstimo à taxa que o custo indica, sugerido só acima da Selic. As calls da B3 podem ser exercidas antes.',
+	'structure.pmcc.help':
+		'Compra uma call bem dentro do dinheiro de meses à frente e vende uma call do mês acima do preço, de novo a cada mês: uma venda coberta com uma fração do dinheiro da ação.',
+	'structure.pmcp.help':
+		'Compra uma put bem dentro do dinheiro de meses à frente e vende uma put do mês abaixo do preço, de novo a cada mês: o espelho de baixa do PMCC.',
 	'structure.thl_strangle.help':
 		'Vende uma put abaixo e uma call acima do preço, e compra a call longa no strike da call vendida. A put vendida pode ser exercida numa queda.',
 	'structure.short_put.help':
@@ -1486,6 +1556,10 @@ const pt: Record<keyof typeof en, string> = {
 	'setup.rsi_divergence': 'Divergência do IFR',
 	'setup.rsi_divergence.help':
 		'O preço fez um topo mais alto com o IFR mais baixo, acima de 50, ou um fundo mais baixo com o IFR mais alto, abaixo de 50: o movimento perde força. Um fechamento além do extremo entre os dois pontos confirma a virada (✓). No painel do IFR a linha liga os dois pontos.',
+	'setup.mark.false_breakout': 'Rompimento falso',
+	'setup.false_breakout': 'Rompimento falso',
+	'setup.false_breakout.help':
+		'O preço passou da máxima dos últimos 60 pregões, ou da mínima, e fechou de volta para dentro em até 3 pregões: o rompimento não se sustentou. Topos costumam vir deles, então o movimento tende a virar. Um fechamento além da mínima, ou máxima, desses pregões confirma (✓).',
 	'setup.bollinger_reentry': 'Fechou fora, fechou dentro',
 	'setup.bollinger_reentry.help':
 		'Um pregão fechou fora de uma Banda de Bollinger e o seguinte fechou de volta dentro dela com um candle forte, não maior que dois pregões comuns. Costuma iniciar um movimento de volta à média de 20 pregões.',
@@ -1505,6 +1579,12 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.protection.help': 'Quanto a ação pode cair até o vencimento antes de a operação dar prejuízo.',
 	'idea.danger': 'Vale',
 	'idea.buy_back': 'Recomprar a',
+	'idea.annual_rate': 'Taxa ao ano',
+	'idea.annual_rate.help':
+		'A taxa anual a que o custo do box empresta até o vencimento, comparada com a Selic.',
+	'idea.margin': 'Margem estimada',
+	'idea.margin.help':
+		'A maior perda no vencimento para um movimento do preço dentro do choque definido pela plataforma, para baixo ou para cima. É uma estimativa da margem a manter, não a margem que a B3 calcula.',
 	'idea.buy_back.help':
 		'O preço por unidade em que as opções vendidas são recompradas: 65% do crédito ganho.',
 	'idea.roll':

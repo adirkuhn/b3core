@@ -4,7 +4,12 @@ type SignalQuery = NonNullable<operations['listSignals']['parameters']['query']>
 
 const directions = ['bullish', 'bearish'] as const;
 const statuses = ['pending', 'confirmed'] as const;
-export const setups = ['rsi_early_breakout', 'rsi_divergence', 'bollinger_reentry'] as const;
+export const setups = [
+	'rsi_early_breakout',
+	'rsi_divergence',
+	'false_breakout',
+	'bollinger_reentry'
+] as const;
 const share = /^[A-Z][A-Z0-9]{3}[0-9]{1,2}$/;
 
 /** The filters of the list of signals, from the address of the page. */

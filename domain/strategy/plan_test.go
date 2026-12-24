@@ -341,3 +341,21 @@ func TestRSISetupsSuggestADebitSpread(t *testing.T) {
 		}
 	}
 }
+
+// TestAFalseBreakoutCallsForAFence: tops come from false breakouts, so the
+// test of the top sets up a leveraged fence, and of the bottom a SIGO.
+func TestAFalseBreakoutCallsForAFence(t *testing.T) {
+	for direction, structure := range map[chart.Direction]strategy.Structure{
+		chart.Bearish: strategy.LeveragedFence, chart.Bullish: strategy.Sigo,
+	} {
+		for _, rank := range []float64{0.1, 0.9} {
+			s := atLevel(situation(chart.Range, rank), direction)
+			s.Chart.Setups = []chart.Setup{{Name: chart.FalseBreakout, Direction: direction, Date: friday, Level: new(40.0)}}
+			ideas, rejected := strategy.Consider(s)
+			if !slices.ContainsFunc(ideas, func(i strategy.Idea) bool { return i.Structure == structure && i.Plan.Trigger == chart.FalseBreakout }) &&
+				!slices.ContainsFunc(rejected, func(r strategy.Rejection) bool { return r.Structure == structure }) {
+				t.Errorf("%s at rank %v: %s not tried", direction, rank, structure)
+			}
+		}
+	}
+}

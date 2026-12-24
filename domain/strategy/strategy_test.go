@@ -118,14 +118,17 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		{chart.BullishReversal, 0.4, []strategy.Structure{strategy.BullCallSpread, strategy.BullPutSpread, strategy.CoveredCall,
 			strategy.Collar, strategy.RateTrade}},
 		{chart.Uptrend, 0.9, []strategy.Structure{strategy.BullPutSpread, strategy.CoveredCall, strategy.Sigo, strategy.Slide,
-			strategy.CoveredStrangle, strategy.BoosterVertical, strategy.BoosterReverse, strategy.RateTrade}},
+			strategy.CoveredStrangle, strategy.BoosterVertical, strategy.BoosterReverse, strategy.LeveragedSeagull,
+			strategy.LockedSeagull, strategy.RateTrade}},
 		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.BrokenWingPut, strategy.LeveragedFence, strategy.Collar}},
 		{chart.Downtrend, 0.4, []strategy.Structure{strategy.BearPutSpread, strategy.BearCallSpread, strategy.Collar, strategy.Fence}},
 		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar, strategy.Fence}},
 		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.EquityButterfly,
-			strategy.CoveredStraddle, strategy.Hexabox, strategy.RateTrade}},
+			strategy.CoveredStraddle, strategy.Hexabox, strategy.ITMGut, strategy.CoveredGut, strategy.TLAD, strategy.Atlas,
+			strategy.RateTrade}},
 		// The calendars need the price at a level, which it is not.
-		{chart.Range, 0.4, []strategy.Structure{strategy.EquityButterfly, strategy.IronCondor, strategy.CoveredCall, strategy.RateTrade}},
+		{chart.Range, 0.4, []strategy.Structure{strategy.EquityButterfly, strategy.IronCondor, strategy.CoveredCall,
+			strategy.CoveredGut, strategy.RateTrade}},
 		{chart.Range, 0.1, []strategy.Structure{strategy.EquityButterfly, strategy.RateTrade}}, // the Copom meets after the expiry
 	} {
 		ideas := strategy.Suggest(situation(tt.regime, tt.rank))
@@ -141,6 +144,9 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 			if idea.Structure == strategy.BullCallSpread || idea.Structure == strategy.BearPutSpread ||
 				idea.Structure == strategy.CallBackspread || idea.Structure == strategy.BrokenWingPut {
 				want = calendar.Date(2027, 2, 19) // the first at least 30 sessions away
+			}
+			if idea.Structure == strategy.LeveragedSeagull || idea.Structure == strategy.LockedSeagull {
+				want = idea.Expiry // the expiry whose put pays for the ten spreads
 			}
 			if !idea.Expiry.Equal(want) {
 				t.Errorf("%s: expiry = %s, want %s", idea.Structure, idea.Expiry, want)
@@ -311,7 +317,7 @@ func TestSuggestTriesTheNextExpiries(t *testing.T) {
 // TestConsiderTellsWhyAStructureWasLeftOut, so that the limits can be tuned.
 func TestConsiderTellsWhyAStructureWasLeftOut(t *testing.T) {
 	ideas, rejected := strategy.Consider(situation(chart.Range, 0.4))
-	if len(ideas) != 4 || !slices.Contains(rejected, strategy.Rejection{Structure: strategy.TimeSlide, Reason: strategy.NotAtLevel}) {
+	if len(ideas) != 5 || !slices.Contains(rejected, strategy.Rejection{Structure: strategy.TimeSlide, Reason: strategy.NotAtLevel}) {
 		t.Errorf("ideas %v, rejected %+v", structures(ideas), rejected)
 	}
 	s := situation(chart.Uptrend, 0.4)

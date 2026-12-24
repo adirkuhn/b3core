@@ -341,3 +341,20 @@ type Idea struct {
 	// Returns is nil when the profit has no limit.
 	Returns *Returns
 }
+
+// StressLoss is the worst loss at the expiry for any price within a shock of
+// the spot, down or up: an estimate of the margin, not the one of B3.
+func (p Position) StressLoss(spot, shock float64) float64 {
+	low, high := spot*(1-shock), spot*(1+shock)
+	prices := []float64{low, high, spot}
+	for _, l := range p {
+		if l.Strike > low && l.Strike < high {
+			prices = append(prices, l.Strike)
+		}
+	}
+	worst := 0.0
+	for _, price := range prices {
+		worst = math.Min(worst, p.ProfitAt(price))
+	}
+	return -worst
+}

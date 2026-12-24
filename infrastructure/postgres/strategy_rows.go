@@ -47,11 +47,14 @@ type planRow struct {
 	ProfitAtTarget *float64 `json:"profit_at_target,omitempty"`
 	Roll           bool     `json:"roll,omitempty"`
 	BuyBack        *float64 `json:"buy_back,omitempty"`
+	AnnualRate     *float64 `json:"annual_rate,omitempty"`
+	Margin         *float64 `json:"margin,omitempty"`
 }
 
 func planRowOf(p strategy.Plan) planRow {
 	return planRow{ExitBy: p.ExitBy.Format(time.DateOnly), MaxCost: p.MaxCost, TakeProfit: p.TakeProfit, PartialAt: p.PartialAt,
-		Trigger: string(p.Trigger), Protection: p.Protection, Danger: p.Danger, ProfitAtTarget: p.ProfitAtTarget, Roll: p.Roll, BuyBack: p.BuyBack}
+		Trigger: string(p.Trigger), Protection: p.Protection, Danger: p.Danger, ProfitAtTarget: p.ProfitAtTarget, Roll: p.Roll, BuyBack: p.BuyBack,
+		AnnualRate: p.AnnualRate, Margin: p.Margin}
 }
 
 func (r planRow) toDomain() (strategy.Plan, error) {
@@ -60,7 +63,8 @@ func (r planRow) toDomain() (strategy.Plan, error) {
 		return strategy.Plan{}, fmt.Errorf("decode plan: %w", err)
 	}
 	return strategy.Plan{ExitBy: exitBy, MaxCost: r.MaxCost, TakeProfit: r.TakeProfit, PartialAt: r.PartialAt,
-		Trigger: chart.SetupName(r.Trigger), Protection: r.Protection, Danger: r.Danger, ProfitAtTarget: r.ProfitAtTarget, Roll: r.Roll, BuyBack: r.BuyBack}, nil
+		Trigger: chart.SetupName(r.Trigger), Protection: r.Protection, Danger: r.Danger, ProfitAtTarget: r.ProfitAtTarget, Roll: r.Roll, BuyBack: r.BuyBack,
+		AnnualRate: r.AnnualRate, Margin: r.Margin}, nil
 }
 
 type returnsRow struct {
