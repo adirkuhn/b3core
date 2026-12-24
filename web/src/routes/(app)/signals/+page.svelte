@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { setups } from '#lib/alerts/alerts.ts';
 	import { page } from '$app/state';
 	import Pager from '#lib/components/Pager.svelte';
 	import {
@@ -14,7 +15,7 @@
 
 	let { data }: PageProps = $props();
 
-	function filter(name: 'direction' | 'status', value: string) {
+	function filter(name: 'setup' | 'direction' | 'status', value: string) {
 		const query = new URLSearchParams(page.url.search);
 		query.delete('cursor');
 		if (value) query.set(name, value);
@@ -29,6 +30,13 @@
 <p class="intro">{t('signals.intro')} <strong>{t('signals.advice')}</strong></p>
 
 <div class="filters">
+	<label>
+		{t('signals.setup')}
+		<select value={data.query.setup ?? ''} onchange={(e) => filter('setup', e.currentTarget.value)}>
+			<option value="">{t('signals.all')}</option>
+			{#each setups as s (s)}<option value={s}>{t(`setup.${s}`)}</option>{/each}
+		</select>
+	</label>
 	<label>
 		{t('signals.direction')}
 		<select value={data.query.direction ?? ''} onchange={(e) => filter('direction', e.currentTarget.value)}>
@@ -56,6 +64,7 @@
 			<thead>
 				<tr>
 					<th>{t('signals.share')}</th>
+					<th>{t('signals.setup')}</th>
 					<th>{t('signals.direction')}</th>
 					<th>{t('signals.session')}</th>
 					<th class="number">{t('signals.level')}</th>
@@ -84,6 +93,7 @@
 			<a href="/assets/{encodeURIComponent(s.ticker)}">{s.ticker}</a>
 			<span class="small name">{s.name}</span>
 		</th>
+		<td>{t(`setup.${s.setup.name}`)}</td>
 		<td class={['nowrap', s.setup.direction === 'bullish' ? 'gain' : 'loss']}>
 			{s.setup.direction === 'bullish' ? '▲' : '▼'}
 			{t(`signals.${s.setup.direction}_short`)}
@@ -91,13 +101,13 @@
 		<td class="nowrap">{formatShortDay(s.setup.date)}</td>
 		<td class="number">{s.setup.level === undefined ? '–' : formatPrice(s.setup.level)}</td>
 		<td class="number">{formatPrice(s.close)}</td>
-		<td class="number">{formatChange(s.distance)}</td>
+		<td class="number">{s.distance === undefined ? '–' : formatChange(s.distance)}</td>
 		<td>
 			{#if s.confirmed_on}
 				<strong>{t('signals.confirmed_on', { day: formatShortDay(s.confirmed_on) })}</strong>
-			{:else}
+			{:else if s.setup.status}
 				{t('signals.pending')}
-			{/if}
+			{:else}–{/if}
 		</td>
 		<td class="number">
 			{#if s.setup.rsi_line}

@@ -13,6 +13,7 @@ import (
 	"github.com/adirkuhn/b3core/application/jobs"
 	"github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/strategy"
+	appwatch "github.com/adirkuhn/b3core/application/watch"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	domain "github.com/adirkuhn/b3core/domain/jobs"
@@ -75,7 +76,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		domain.Fundamentals: work(fundamentals.NewImport(transactor, cvm.NewClient(cvm.Host), postgres.FundamentalsRepository{},
 			recorder, now)),
 		domain.Signals: work(market.NewScanSignals(transactor, signalMarket{postgres.SignalRepository{}, postgres.MarketRepository{}},
-			postgres.SignalRepository{}, settings, recorder, now, chart.RSIBreakouts)),
+			postgres.SignalRepository{}, settings, recorder, now, chart.Setups)),
+		domain.Watch: work(appwatch.NewReady(transactor, postgres.JobRepository{}, recorder, now)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
 			settings, recorder, now, fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, settings))),
 	})

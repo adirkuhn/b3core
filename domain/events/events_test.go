@@ -92,7 +92,7 @@ func TestCatalogIsWellFormed(t *testing.T) {
 func TestNewSignalEvents(t *testing.T) {
 	origin := events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
 	at := time.Date(2026, 12, 23, 21, 30, 0, 0, time.UTC)
-	payload := events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish", Date: "2026-12-23", Level: 38.5}
+	payload := events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish", Date: "2026-12-23", Level: new(38.5)}
 	uri := "urn:b3lab:signal:PETR4:rsi_early_breakout:bullish:2026-12-23"
 	detected, err := events.NewSignalDetected(uuid.New(), uri, payload, origin, at)
 	if err != nil || detected.Type != "chart.signal.detected" || detected.EntityURI != uri || detected.Payload != payload {
@@ -125,6 +125,32 @@ func TestNewAlertEvents(t *testing.T) {
 		got, err := tc.build()
 		if err != nil || got.Type != tc.typ || got.EntityURI != tc.uri || got.TenantID != tenant {
 			t.Errorf("%s: got %+v, %v", name, got, err)
+		}
+	}
+}
+
+func TestNewWatchEvents(t *testing.T) {
+	origin := events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
+	tenant, user := uuid.New(), uuid.New()
+	at := time.Date(2026, 12, 23, 21, 30, 0, 0, time.UTC)
+	item := events.WatchPayload{UserID: user, Ticker: "PETR4"}
+	entry := events.WatchPayload{UserID: user, Ticker: "PETR4", Structure: "fence"}
+	day := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		build func() (events.Event, error)
+		typ   string
+		uri   string
+	}{
+		"item saved":    {func() (events.Event, error) { return events.NewWatchItemSaved(tenant, item, origin, at) }, "watch.item.saved", "urn:b3lab:user:" + user.String() + ":watch:PETR4"},
+		"item removed":  {func() (events.Event, error) { return events.NewWatchItemRemoved(tenant, item, origin, at) }, "watch.item.removed", "urn:b3lab:user:" + user.String() + ":watch:PETR4"},
+		"entry saved":   {func() (events.Event, error) { return events.NewWatchEntrySaved(tenant, entry, origin, at) }, "watch.entry.saved", "urn:b3lab:user:" + user.String() + ":watch:PETR4:fence"},
+		"entry removed": {func() (events.Event, error) { return events.NewWatchEntryRemoved(tenant, entry, origin, at) }, "watch.entry.removed", "urn:b3lab:user:" + user.String() + ":watch:PETR4:fence"},
+		"session":       {func() (events.Event, error) { return events.NewSessionAnalysed(tenant, day, origin, at) }, "market.session.analysed", "urn:b3lab:session:2026-12-23"},
+		"watch checked": {func() (events.Event, error) { return events.NewWatchChecked(tenant, day, 4, origin, at) }, "watch.session.checked", "urn:b3lab:session:2026-12-23"},
+	} {
+		e, err := tc.build()
+		if err != nil || e.Type != tc.typ || e.EntityURI != tc.uri || e.TenantID != tenant {
+			t.Errorf("%s: %+v, %v", name, e, err)
 		}
 	}
 }

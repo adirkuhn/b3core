@@ -41,6 +41,7 @@ const (
 	Intraday      Name = "intraday_prices"
 	Fundamentals  Name = "fundamentals"
 	Signals       Name = "signals"
+	Watch         Name = "watch"
 )
 
 // Definition describes a job.
@@ -62,6 +63,7 @@ func Definitions() []Definition {
 		{B3PriceReport, "Open interest and best offers of options from the price report of B3 (PR)"},
 		{Fundamentals, "Register and statements of listed companies from the open data of the CVM, for the screener; archives that did not change are skipped"},
 		{Signals, "Early breakouts of the RSI in every liquid share after a session, which the alerts tell users about"},
+		{Watch, "Tells the workers that the signals and the ideas of a session are made, so they check the watchlists"},
 		{Intraday, "Candles of five minutes of one session from the trades of B3, which stay online for about 20 sessions"},
 	}
 }
@@ -193,7 +195,7 @@ func (r *Run) Release(at time.Time) {
 func CheckDate(job Name, date, today time.Time) error {
 	valid := !date.After(today)
 	switch job {
-	case DailyPrices, B3Premiums, B3PriceReport, Intraday:
+	case DailyPrices, B3Premiums, B3PriceReport, Intraday, Watch:
 		valid = valid && calendar.IsSession(date)
 	case DelayedQuotes:
 		valid = date.Equal(today)

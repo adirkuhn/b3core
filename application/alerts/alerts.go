@@ -118,6 +118,10 @@ func NewNotify(deps Deps) *Notify { return &Notify{deps} }
 // own. A notification that exists is left alone, so a redelivered signal adds
 // nothing. ctx must carry no transaction.
 func (uc *Notify) Execute(ctx context.Context, kind chart.SignalKind, signal events.SignalPayload, origin events.Origin) error {
+	// The rules are about breakouts: the watchlist tells the other setups.
+	if chart.SetupName(signal.Setup) != chart.RSIEarlyBreakout {
+		return nil
+	}
 	note, err := notificationOf(kind, signal)
 	if err != nil {
 		return err
@@ -132,7 +136,7 @@ func (uc *Notify) Execute(ctx context.Context, kind chart.SignalKind, signal eve
 	}
 	for _, tenant := range tenants {
 		if err := uc.deps.Transactor.WithTenant(ctx, tenant, func(ctx context.Context) error {
-			return uc.notifyTenant(ctx, tenant, note, origin)
+			return uc.notifyTenant(ctx, tenant, kind, note, origin)
 		}); err != nil {
 			return err
 		}
@@ -140,14 +144,14 @@ func (uc *Notify) Execute(ctx context.Context, kind chart.SignalKind, signal eve
 	return nil
 }
 
-func (uc *Notify) notifyTenant(ctx context.Context, tenant uuid.UUID, note alerts.Notification, origin events.Origin) error {
+func (uc *Notify) notifyTenant(ctx context.Context, tenant uuid.UUID, kind chart.SignalKind, note alerts.Notification, origin events.Origin) error {
 	rules, err := uc.deps.Repository.Rules(ctx)
 	if err != nil {
 		return err
 	}
 	now := uc.deps.Clock.Now()
 	for _, rule := range rules {
-		if !rule.Matches(note.Ticker, note.Direction, note.Kind) {
+		if !rule.Matches(note.Ticker, note.Setup, note.Direction, kind) {
 			continue
 		}
 		n := note
@@ -173,7 +177,7 @@ func notificationOf(kind chart.SignalKind, s events.SignalPayload) (alerts.Notif
 	if err != nil {
 		return alerts.Notification{}, fmt.Errorf("signal date: %w", err)
 	}
-	n := alerts.Notification{Kind: kind, Ticker: s.Ticker, Setup: chart.SetupName(s.Setup), Direction: chart.Direction(s.Direction),
+	n := alerts.Notification{Kind: alerts.KindOf(kind), Ticker: s.Ticker, Setup: chart.SetupName(s.Setup), Direction: chart.Direction(s.Direction),
 		Date: date, Level: s.Level}
 	if kind == chart.SignalConfirmed {
 		on, err := time.Parse(time.DateOnly, s.ConfirmedOn)

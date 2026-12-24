@@ -93,7 +93,7 @@ func (w *world) Tenants(_ context.Context, ticker string, d chart.Direction, k c
 	var out []uuid.UUID
 	for tenant, rules := range w.rules {
 		for _, r := range rules {
-			if r.Matches(ticker, d, k) && !slices.Contains(out, tenant) {
+			if r.Matches(ticker, chart.RSIEarlyBreakout, d, k) && !slices.Contains(out, tenant) {
 				out = append(out, tenant)
 			}
 		}
@@ -247,7 +247,7 @@ func TestASignalNotifiesTheUsersWhoAskedForIt(t *testing.T) {
 	}
 	w.rules[tenantB] = []alerts.Rule{{UserID: caio.UserID, RuleInput: alerts.RuleInput{Bullish: true, Tickers: []string{"PETR4"}}}}
 	notify := app.NewNotify(w.deps())
-	signal := events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish", Date: "2026-12-23", Level: 38.5}
+	signal := events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish", Date: "2026-12-23", Level: new(38.5)}
 	if err := notify.Execute(t.Context(), chart.SignalDetected, signal, origin); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestASignalNotifiesTheUsersWhoAskedForIt(t *testing.T) {
 		t.Error("a transaction was opened inside another")
 	}
 	if len(w.notes[tenantA]) != 1 || w.notes[tenantA][0].UserID != ana.UserID || len(w.notes[tenantB]) != 1 ||
-		w.notes[tenantB][0].Level != 38.5 || w.notes[tenantB][0].Kind != chart.SignalDetected || w.notes[tenantB][0].ID == uuid.Nil {
+		*w.notes[tenantB][0].Level != 38.5 || w.notes[tenantB][0].Kind != alerts.Detected || w.notes[tenantB][0].ID == uuid.Nil {
 		t.Fatalf("notes = %+v", w.notes)
 	}
 	// Only ana wants Telegram.
@@ -272,8 +272,16 @@ func TestASignalNotifiesTheUsersWhoAskedForIt(t *testing.T) {
 	if err := notify.Execute(t.Context(), chart.SignalConfirmed, confirmed, origin); err != nil || len(w.notes[tenantA]) != 1 {
 		t.Errorf("confirmation: %v, %+v", err, w.notes)
 	}
-	if err := notify.Execute(t.Context(), chart.SignalDetected, events.SignalPayload{Ticker: "PETR4", Direction: "bullish", Date: "x"}, origin); err == nil {
+	if err := notify.Execute(t.Context(), chart.SignalDetected, events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout",
+		Direction: "bullish", Date: "x"}, origin); err == nil {
 		t.Error("a bad date passes")
+	}
+	// The rules are about breakouts: a divergence reaches only those who watch the share.
+	before := len(w.notes[tenantB])
+	divergence := signal
+	divergence.Setup, divergence.Date = "rsi_divergence", "2026-12-22"
+	if err := notify.Execute(t.Context(), chart.SignalDetected, divergence, origin); err != nil || len(w.notes[tenantB]) != before {
+		t.Errorf("divergence: %v, %+v", err, w.notes)
 	}
 }
 
@@ -353,8 +361,8 @@ func TestTelegramNeedsABot(t *testing.T) {
 func TestDeliverSendsTheNotification(t *testing.T) {
 	w := newWorld()
 	ana := user(uuid.New())
-	note := alerts.Notification{ID: uuid.New(), UserID: ana.UserID, Kind: chart.SignalDetected, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
-		Direction: chart.Bullish, Date: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), Level: 38.5}
+	note := alerts.Notification{ID: uuid.New(), UserID: ana.UserID, Kind: alerts.Detected, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
+		Direction: chart.Bullish, Date: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), Level: new(38.5)}
 	w.notes[ana.TenantID] = []alerts.Notification{note}
 	deliver := app.NewDeliver(w.deps())
 	payload := events.NotificationPayload{NotificationID: note.ID, UserID: ana.UserID}

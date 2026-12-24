@@ -149,18 +149,43 @@ func (ScenarioRepository) Latest(ctx context.Context, f strategy.IdeaFilter) ([]
 	if err := tx.Raw("SELECT count(*) "+where, args...).Scan(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count ideas: %w", err)
 	}
-	var rows []struct {
-		Underlying, Structure, Regime, IvBracket, Season string
-		Date, Expiry                                     time.Time
-		Legs, Levels, Plan, Returns                      []byte
-		ProbChart, ProbTheoretical                       float64
-	}
-	err = tx.Raw(`SELECT underlying, date, structure, regime, iv_bracket, season, expiry, legs, levels, plan, returns,
-			prob_chart, prob_theoretical `+where+`
+	var rows []ideaRow
+	err = tx.Raw(`SELECT `+ideaColumns+` `+where+`
 		ORDER BY structure = 'rate_trade', prob_theoretical DESC, underlying, structure OFFSET ? LIMIT ?`, append(args, f.Offset, f.Limit)...).Scan(&rows).Error
 	if err != nil {
 		return nil, 0, fmt.Errorf("list ideas: %w", err)
 	}
+	out, err := ideasOf(rows)
+	return out, int(total), err
+}
+
+// Ideas returns the ideas of some shares made after a session, one for each
+// structure, by share and structure.
+func (ScenarioRepository) Ideas(ctx context.Context, date time.Time, underlyings []string) ([]strategy.Scenario, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []ideaRow
+	err = tx.Raw(`SELECT `+ideaColumns+` FROM strategy_scenarios
+		WHERE prob_theoretical IS NOT NULL AND date = ? AND underlying IN (SELECT json_array_elements_text(?::json))
+		ORDER BY underlying, structure`, date, *tickerList(append([]string{}, underlyings...))).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read ideas of a session: %w", err)
+	}
+	return ideasOf(rows)
+}
+
+const ideaColumns = "underlying, date, structure, regime, iv_bracket, season, expiry, legs, levels, plan, returns, prob_chart, prob_theoretical"
+
+type ideaRow struct {
+	Underlying, Structure, Regime, IvBracket, Season string
+	Date, Expiry                                     time.Time
+	Legs, Levels, Plan, Returns                      []byte
+	ProbChart, ProbTheoretical                       float64
+}
+
+func ideasOf(rows []ideaRow) ([]strategy.Scenario, error) {
 	out := make([]strategy.Scenario, len(rows))
 	for i, r := range rows {
 		// The columns of a suggestion read the same way.
@@ -168,9 +193,9 @@ func (ScenarioRepository) Latest(ctx context.Context, f strategy.IdeaFilter) ([]
 			Season: r.Season, Expiry: r.Expiry, Legs: r.Legs, Levels: r.Levels, Plan: r.Plan, Returns: r.Returns,
 			ProbChart: r.ProbChart, ProbTheoretical: r.ProbTheoretical}.toDomain()
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		out[i] = strategy.Scenario{Key: s.Key, Date: s.Date, Expiry: s.Expiry, Legs: s.Legs, Idea: &s.Idea}
 	}
-	return out, int(total), nil
+	return out, nil
 }

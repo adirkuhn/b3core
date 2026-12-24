@@ -15,6 +15,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	appalerts "github.com/adirkuhn/b3core/application/alerts"
+	appwatch "github.com/adirkuhn/b3core/application/watch"
 	domainsettings "github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
 	"github.com/adirkuhn/b3core/infrastructure/consumers"
@@ -71,7 +72,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	deps := appalerts.Deps{Transactor: transactor, Repository: postgres.AlertRepository{}, Chats: postgres.AlertRepository{},
 		Messenger: bot, Settings: settings, Recorder: eventrecord.Recorder{}, Clock: clock.System{}}
 	handlers := consumers.Handlers(consumers.Deps{Reader: postgres.EventStore{}, Publisher: messaging.NewPublisher(js, publishTimeout),
-		Notifier: appalerts.NewNotify(deps), Deliverer: appalerts.NewDeliver(deps)})
+		Notifier: appalerts.NewNotify(deps), Deliverer: appalerts.NewDeliver(deps), Checker: appwatch.NewCheck(watchDeps(transactor))})
 
 	var running sync.WaitGroup
 	for _, handler := range handlers {
@@ -82,6 +83,13 @@ func run(ctx context.Context, log *slog.Logger) error {
 	log.Info("worker started", "handlers", len(handlers))
 	running.Wait()
 	return nil
+}
+
+// watchDeps wires the watchlists to the database.
+func watchDeps(transactor *postgres.Transactor) appwatch.Deps {
+	return appwatch.Deps{Transactor: transactor, Items: postgres.WatchRepository{}, Notifications: postgres.AlertRepository{},
+		Bars: postgres.MarketRepository{}, Signals: postgres.SignalRepository{}, Ideas: postgres.ScenarioRepository{},
+		Recorder: eventrecord.Recorder{}, Clock: clock.System{}}
 }
 
 // botToken reads the token of the bot from the settings of the system tenant.

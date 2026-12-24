@@ -123,7 +123,7 @@ func TestScanSignalsStoresRecentBreakoutsAndTellsWhatIsNew(t *testing.T) {
 		t.Fatalf("events = %v", w.events)
 	}
 	if p := w.payloads[0]; p.Ticker != "PETR4" || p.Setup != "rsi_early_breakout" || p.Direction != "bullish" || p.Date != "2026-12-19" ||
-		p.Level != 12 || p.ConfirmedOn != "2026-12-23" {
+		p.Level == nil || *p.Level != 12 || p.ConfirmedOn != "2026-12-23" {
 		t.Errorf("payload = %+v", p)
 	}
 }

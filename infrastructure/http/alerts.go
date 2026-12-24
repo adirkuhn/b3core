@@ -21,7 +21,7 @@ type signalView struct {
 	ConfirmedOn string    `json:"confirmed_on,omitempty"`
 	Close       float64   `json:"close"`
 	Liquidity   float64   `json:"liquidity"`
-	Distance    float64   `json:"distance"`
+	Distance    *float64  `json:"distance,omitempty"`
 }
 
 func viewSignal(s chart.ListedSignal) signalView {
@@ -31,7 +31,7 @@ func viewSignal(s chart.ListedSignal) signalView {
 		v.ConfirmedOn = formatDate(*s.Setup.ConfirmedOn)
 	}
 	if s.Setup.Level != nil && *s.Setup.Level > 0 {
-		v.Distance = math.Round((s.Close / *s.Setup.Level - 1)*1e4) / 1e4
+		v.Distance = new(math.Round((s.Close / *s.Setup.Level - 1)*1e4) / 1e4)
 	}
 	return v
 }
@@ -43,7 +43,14 @@ type signalPage struct {
 }
 
 func (d API) listSignals(c *gin.Context) {
-	f := chart.SignalFilter{Setup: chart.RSIEarlyBreakout}
+	var f chart.SignalFilter
+	switch setup := chart.SetupName(c.Query("setup")); setup {
+	case "", chart.BollingerReentry, chart.RSIEarlyBreakout, chart.RSIDivergence:
+		f.Setup = setup
+	default:
+		invalidParameter(c, "setup")
+		return
+	}
 	switch direction := chart.Direction(c.Query("direction")); direction {
 	case "", chart.Bullish, chart.Bearish:
 		f.Direction = direction
@@ -84,20 +91,26 @@ func (d API) listSignals(c *gin.Context) {
 }
 
 type alertRuleRequest struct {
-	Bullish   *bool     `json:"bullish" validate:"required"`
-	Bearish   *bool     `json:"bearish" validate:"required"`
-	Tickers   *[]string `json:"tickers" validate:"required,max=50,dive,max=12"`
-	OnConfirm *bool     `json:"on_confirm" validate:"required"`
-	Telegram  *bool     `json:"telegram" validate:"required"`
+	Bullish     *bool     `json:"bullish" validate:"required"`
+	Bearish     *bool     `json:"bearish" validate:"required"`
+	Tickers     *[]string `json:"tickers" validate:"required,max=50,dive,max=12"`
+	OnConfirm   *bool     `json:"on_confirm" validate:"required"`
+	Telegram    *bool     `json:"telegram" validate:"required"`
+	WatchLevels *bool     `json:"watch_levels" validate:"required"`
+	WatchSetups *bool     `json:"watch_setups" validate:"required"`
+	WatchIdeas  *bool     `json:"watch_ideas" validate:"required"`
 }
 
 type alertRuleView struct {
-	Bullish   bool      `json:"bullish"`
-	Bearish   bool      `json:"bearish"`
-	Tickers   []string  `json:"tickers"`
-	OnConfirm bool      `json:"on_confirm"`
-	Telegram  bool      `json:"telegram"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Bullish     bool      `json:"bullish"`
+	Bearish     bool      `json:"bearish"`
+	Tickers     []string  `json:"tickers"`
+	OnConfirm   bool      `json:"on_confirm"`
+	Telegram    bool      `json:"telegram"`
+	WatchLevels bool      `json:"watch_levels"`
+	WatchSetups bool      `json:"watch_setups"`
+	WatchIdeas  bool      `json:"watch_ideas"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func viewAlertRule(r alerts.Rule) alertRuleView {
@@ -105,7 +118,7 @@ func viewAlertRule(r alerts.Rule) alertRuleView {
 	if tickers == nil {
 		tickers = []string{}
 	}
-	return alertRuleView{r.Bullish, r.Bearish, tickers, r.OnConfirm, r.Telegram, r.UpdatedAt.UTC()}
+	return alertRuleView{r.Bullish, r.Bearish, tickers, r.OnConfirm, r.Telegram, r.WatchLevels, r.WatchSetups, r.WatchIdeas, r.UpdatedAt.UTC()}
 }
 
 func (d API) getAlertRule(c *gin.Context) {
@@ -123,7 +136,8 @@ func (d API) saveAlertRule(c *gin.Context) {
 		return
 	}
 	rule, err := d.AlertRules.Save(c.Request.Context(), appalerts.SaveRuleInput{User: userOf(c), Origin: originOf(c),
-		Rule: alerts.RuleInput{Bullish: *req.Bullish, Bearish: *req.Bearish, Tickers: *req.Tickers, OnConfirm: *req.OnConfirm, Telegram: *req.Telegram}})
+		Rule: alerts.RuleInput{Bullish: *req.Bullish, Bearish: *req.Bearish, Tickers: *req.Tickers, OnConfirm: *req.OnConfirm, Telegram: *req.Telegram,
+			WatchLevels: *req.WatchLevels, WatchSetups: *req.WatchSetups, WatchIdeas: *req.WatchIdeas}})
 	if err != nil {
 		d.fail(c, err)
 		return
@@ -144,20 +158,29 @@ type notificationView struct {
 	URI         string     `json:"uri"`
 	Kind        string     `json:"kind"`
 	Ticker      string     `json:"ticker"`
-	Setup       string     `json:"setup"`
-	Direction   string     `json:"direction"`
 	Date        string     `json:"date"`
-	Level       float64    `json:"level"`
+	Setup       string     `json:"setup,omitempty"`
+	Direction   string     `json:"direction,omitempty"`
 	ConfirmedOn string     `json:"confirmed_on,omitempty"`
+	Level       *float64   `json:"level,omitempty"`
+	Mark        string     `json:"mark,omitempty"`
+	Price       *float64   `json:"price,omitempty"`
+	Structure   string     `json:"structure,omitempty"`
+	Cost        *float64   `json:"cost,omitempty"`
+	Expiry      string     `json:"expiry,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ReadAt      *time.Time `json:"read_at,omitempty"`
 }
 
 func viewNotification(n alerts.Notification) notificationView {
-	v := notificationView{ID: n.ID.String(), URI: n.URI(), Kind: string(n.Kind), Ticker: n.Ticker, Setup: string(n.Setup),
-		Direction: string(n.Direction), Date: formatDate(n.Date), Level: n.Level, CreatedAt: n.CreatedAt.UTC()}
+	v := notificationView{ID: n.ID.String(), URI: n.URI(), Kind: string(n.Kind), Ticker: n.Ticker, Date: formatDate(n.Date),
+		Setup: string(n.Setup), Direction: string(n.Direction), Level: n.Level, Mark: string(n.Mark), Price: n.Price,
+		Structure: n.Structure, Cost: n.Cost, CreatedAt: n.CreatedAt.UTC()}
 	if n.ConfirmedOn != nil {
 		v.ConfirmedOn = formatDate(*n.ConfirmedOn)
+	}
+	if n.Expiry != nil {
+		v.Expiry = formatDate(*n.Expiry)
 	}
 	if n.ReadAt != nil {
 		v.ReadAt = new(n.ReadAt.UTC())

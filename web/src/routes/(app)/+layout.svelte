@@ -21,6 +21,7 @@
 		{ href: '/suggestions', label: t('common.ideas') },
 		{ href: '/screener', label: t('common.screener') },
 		{ href: '/signals', label: t('common.signals') },
+		{ href: '/watch', label: t('common.watch') },
 		{ href: '/journal', label: t('common.journal') },
 		{ href: '/portfolio', label: t('common.portfolio') }
 	]);

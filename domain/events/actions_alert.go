@@ -10,12 +10,12 @@ import (
 
 // SignalPayload describes a signal of the scan.
 type SignalPayload struct {
-	Ticker      string  `json:"ticker" doc:"Ticker of the share"`
-	Setup       string  `json:"setup" doc:"The setup, such as rsi_early_breakout"`
-	Direction   string  `json:"direction" doc:"bullish or bearish"`
-	Date        string  `json:"date" doc:"The session of the setup, as YYYY-MM-DD"`
-	Level       float64 `json:"level" doc:"The price whose close beyond confirms the setup"`
-	ConfirmedOn string  `json:"confirmed_on,omitempty" doc:"The session whose close confirmed it, as YYYY-MM-DD"`
+	Ticker      string   `json:"ticker" doc:"Ticker of the share"`
+	Setup       string   `json:"setup" doc:"The setup, such as rsi_early_breakout"`
+	Direction   string   `json:"direction" doc:"bullish or bearish"`
+	Date        string   `json:"date" doc:"The session of the setup, as YYYY-MM-DD"`
+	Level       *float64 `json:"level,omitempty" doc:"The price whose close beyond confirms the setup, absent for a re-entry in the Bollinger bands"`
+	ConfirmedOn string   `json:"confirmed_on,omitempty" doc:"The session whose close confirmed it, as YYYY-MM-DD"`
 }
 
 // NotificationPayload identifies a notification.

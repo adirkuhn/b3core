@@ -6,6 +6,7 @@ type Deps struct {
 	Publisher Republisher
 	Notifier  Notifier
 	Deliverer Deliverer
+	Checker   Checker
 }
 
 // Handlers returns every event handler of the platform.
@@ -15,6 +16,7 @@ func Handlers(d Deps) []Handler {
 		NewSignalDetectedNotifier(d.Notifier),
 		NewSignalConfirmedNotifier(d.Notifier),
 		NewTelegramSender(d.Deliverer),
+		NewWatchChecker(d.Checker),
 	}
 }
 

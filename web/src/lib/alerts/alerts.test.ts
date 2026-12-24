@@ -3,8 +3,11 @@ import { isTelegramLink, parseTickers, signalQuery } from './alerts';
 
 describe('signalQuery', () => {
 	it('keeps only the filters the contract knows', () => {
-		const query = signalQuery(new URLSearchParams('direction=bullish&status=late&cursor=20&x=1'));
-		expect(query).toEqual({ direction: 'bullish', cursor: '20' });
+		const query = signalQuery(
+			new URLSearchParams('direction=bullish&status=late&cursor=20&x=1&setup=rsi_divergence')
+		);
+		expect(query).toEqual({ direction: 'bullish', cursor: '20', setup: 'rsi_divergence' });
+		expect(signalQuery(new URLSearchParams('setup=moon'))).toEqual({});
 	});
 	it('is empty without filters', () => {
 		expect(signalQuery(new URLSearchParams(''))).toEqual({});

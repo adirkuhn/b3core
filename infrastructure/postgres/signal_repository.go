@@ -43,8 +43,8 @@ type signalRow struct {
 	Setup       string   `json:"setup"`
 	Direction   string   `json:"direction"`
 	Date        isoDate  `json:"date" gorm:"-"`
-	Level       float64  `json:"level"`
-	Status      string   `json:"status"`
+	Level       *float64 `json:"level"`
+	Status      *string  `json:"status"`
 	ConfirmedOn *isoDate `json:"confirmed_on" gorm:"-"`
 	LineFrom    *isoDate `json:"line_from" gorm:"-"`
 	LineFromRSI *float64 `json:"line_from_rsi" gorm:"column:line_from_rsi"`
@@ -53,9 +53,9 @@ type signalRow struct {
 
 func newSignalRow(s chart.Signal) signalRow {
 	r := signalRow{Ticker: s.Ticker, Setup: string(s.Setup.Name), Direction: string(s.Setup.Direction), Date: isoDate(s.Setup.Date),
-		Status: string(s.Setup.Status)}
-	if s.Setup.Level != nil {
-		r.Level = *s.Setup.Level
+		Level: s.Setup.Level}
+	if s.Setup.Status != "" {
+		r.Status = new(string(s.Setup.Status))
 	}
 	if s.Setup.ConfirmedOn != nil {
 		r.ConfirmedOn = new(isoDate(*s.Setup.ConfirmedOn))
@@ -72,8 +72,8 @@ type readSignal struct {
 	Setup       string
 	Direction   string
 	Date        time.Time
-	Level       float64
-	Status      string
+	Level       *float64
+	Status      *string
 	ConfirmedOn *time.Time
 	LineFrom    *time.Time
 	LineFromRSI *float64 `gorm:"column:line_from_rsi"`
@@ -87,7 +87,10 @@ type readSignal struct {
 
 func (r readSignal) toDomain() chart.Signal {
 	s := chart.Signal{Ticker: r.Ticker, Setup: chart.Setup{Name: chart.SetupName(r.Setup), Direction: chart.Direction(r.Direction),
-		Date: r.Date, Level: new(r.Level), Status: chart.SetupStatus(r.Status), ConfirmedOn: r.ConfirmedOn}}
+		Date: r.Date, Level: r.Level, ConfirmedOn: r.ConfirmedOn}}
+	if r.Status != nil {
+		s.Setup.Status = chart.SetupStatus(*r.Status)
+	}
 	if r.LineFrom != nil && r.LineFromRSI != nil && r.LineToRSI != nil {
 		s.Setup.Line = &chart.Line{From: chart.Point{Date: *r.LineFrom, Price: *r.LineFromRSI}, To: chart.Point{Date: r.Date, Price: *r.LineToRSI}}
 	}
@@ -129,6 +132,43 @@ func (SignalRepository) Save(ctx context.Context, signals []chart.Signal) ([]cha
 	return out, nil
 }
 
+// tickerList is a JSON array of tickers, or NULL for no filter.
+func tickerList(tickers []string) *string {
+	if tickers == nil {
+		return nil
+	}
+	encoded, _ := json.Marshal(tickers) // strings always encode
+	return new(string(encoded))
+}
+
+// Session returns the signals of some shares that a session found or
+// confirmed, by ticker, setup and direction.
+func (SignalRepository) Session(ctx context.Context, date time.Time, tickers []string) ([]chart.Signal, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if tickers == nil {
+		tickers = []string{}
+	}
+	encoded, err := json.Marshal(tickers)
+	if err != nil {
+		return nil, err
+	}
+	var rows []readSignal
+	err = tx.Raw(`SELECT * FROM chart_signals
+		WHERE ticker IN (SELECT json_array_elements_text(?::json)) AND (date = ? OR confirmed_on = ?)
+		ORDER BY ticker, setup, direction, date`, string(encoded), date, date).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read signals of a session: %w", err)
+	}
+	out := make([]chart.Signal, len(rows))
+	for i, r := range rows {
+		out[i] = r.toDomain()
+	}
+	return out, nil
+}
+
 // List implements chart.Signals.
 func (SignalRepository) List(ctx context.Context, f chart.SignalFilter) ([]chart.ListedSignal, int, error) {
 	tx, err := txctx.FromContext(ctx)
@@ -143,9 +183,10 @@ func (SignalRepository) List(ctx context.Context, f chart.SignalFilter) ([]chart
 		CROSS JOIN LATERAL (SELECT avg(volume) AS value FROM (
 			SELECT volume FROM daily_bars b WHERE b.ticker = s.ticker ORDER BY date DESC LIMIT ?) v) liquidity
 		WHERE s.date >= ? AND (? = '' OR s.direction = ?) AND (? = '' OR s.status = ?) AND (? = '' OR s.setup = ?)
+			AND (?::json IS NULL OR s.ticker IN (SELECT json_array_elements_text(?::json)))
 		ORDER BY s.date DESC, s.ticker, s.setup, s.direction
 		LIMIT ? OFFSET ?`, listedSessions, f.Since, string(f.Direction), string(f.Direction), string(f.Status), string(f.Status),
-		string(f.Setup), string(f.Setup), f.Limit, f.Offset).Scan(&rows).Error
+		string(f.Setup), string(f.Setup), tickerList(f.Tickers), tickerList(f.Tickers), f.Limit, f.Offset).Scan(&rows).Error
 	if err != nil {
 		return nil, 0, fmt.Errorf("list signals: %w", err)
 	}
@@ -157,8 +198,9 @@ func (SignalRepository) List(ctx context.Context, f chart.SignalFilter) ([]chart
 	}
 	if len(rows) == 0 && f.Offset > 0 {
 		err = tx.Raw(`SELECT count(*) FROM chart_signals s WHERE s.date >= ? AND (? = '' OR s.direction = ?) AND (? = '' OR s.status = ?)
-			AND (? = '' OR s.setup = ?)`, f.Since, string(f.Direction), string(f.Direction), string(f.Status), string(f.Status),
-			string(f.Setup), string(f.Setup)).Scan(&total).Error
+			AND (? = '' OR s.setup = ?) AND (?::json IS NULL OR s.ticker IN (SELECT json_array_elements_text(?::json)))`,
+			f.Since, string(f.Direction), string(f.Direction), string(f.Status), string(f.Status),
+			string(f.Setup), string(f.Setup), tickerList(f.Tickers), tickerList(f.Tickers)).Scan(&total).Error
 	}
 	return out, total, err
 }

@@ -70,8 +70,10 @@ type SignalFilter struct {
 	Direction Direction
 	Status    SetupStatus
 	Setup     SetupName
-	Limit     int
-	Offset    int
+	// Tickers is nil for every share.
+	Tickers []string
+	Limit   int
+	Offset  int
 }
 
 // ListedSignal is a signal with what a list shows of its share.

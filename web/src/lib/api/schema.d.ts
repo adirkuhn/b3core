@@ -419,13 +419,80 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the early RSI breakouts of the last ten sessions in every liquid share
-         * @description The signals job scans every stock and fund whose average traded value reaches signals.min_liquidity after each session. A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it. Newest first. It is no investment advice.
+         * List the setups of the last ten sessions in every liquid share
+         * @description The signals job scans every stock and fund whose average traded value reaches signals.min_liquidity after each session, for every setup. A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it. Newest first. It is no investment advice.
          */
         get: operations["listSignals"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the shares you watch with what the last session brought
+         * @description Each share shows its last daily bar, delayed to the end of the session, its setups of the last ten sessions, the ideas of options made after the last session and the entries you follow. It is no investment advice.
+         */
+        get: operations["listWatchlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Watch a share, or change its prices to buy and to sell
+         * @description After each session, a low at or below buy_below or a high at or above sell_above becomes a notification once. A price left out is cleared. The entries of the share are kept. At most 50 shares.
+         */
+        put: operations["saveWatchItem"];
+        post?: never;
+        /** Stop watching a share and its entries */
+        delete: operations["removeWatchItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/{ticker}/entries/{structure}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+                structure: components["schemas"]["Structure"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Follow the entry price of a structure on a watched share
+         * @description After each session, the idea of the structure that costs no more than target becomes a notification once. target is the net price per unit, negative for a credit. At most 10 structures on a share.
+         */
+        put: operations["saveWatchEntry"];
+        post?: never;
+        /** Stop following a structure on a share */
+        delete: operations["removeWatchEntry"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2351,8 +2418,8 @@ export interface components {
             close: number;
             /** @description Average traded value of the last 21 sessions */
             liquidity: number;
-            /** @description How far the latest close is from the level */
-            distance: number;
+            /** @description How far the latest close is from the level, as a share of the level; positive above it. Absent without a level */
+            distance?: number;
         };
         SignalPage: {
             items: components["schemas"]["Signal"][];
@@ -2363,6 +2430,100 @@ export interface components {
         };
         /**
          * @example {
+         *       "buy_below": 36,
+         *       "sell_above": 41.5
+         *     }
+         */
+        WatchItemInput: {
+            /** @description Tell when the low reaches it */
+            buy_below?: number;
+            /** @description Tell when the high reaches it; above buy_below */
+            sell_above?: number;
+        };
+        /**
+         * @example {
+         *       "target": -0.3
+         *     }
+         */
+        WatchEntryInput: {
+            /** @description Net price per unit */
+            target: number;
+        };
+        /** @description The idea of a structure made after the session. Its two probabilities are separate estimates */
+        WatchIdea: {
+            structure: components["schemas"]["Structure"];
+            /**
+             * Format: date
+             * @description The session it was made after
+             */
+            date: string;
+            /** Format: date */
+            expiry: string;
+            /** @description Net price per unit */
+            cost: number;
+            prob_chart: number;
+            prob_theoretical: number;
+        };
+        WatchEntry: {
+            structure: components["schemas"]["Structure"];
+            /** @description Net price per unit */
+            target: number;
+            /** Format: date-time */
+            updated_at: string;
+            idea?: components["schemas"]["WatchIdea"];
+        };
+        /** @description The daily bar of a session, known after its end */
+        WatchBar: {
+            /** Format: date */
+            date: string;
+            open: number;
+            high: number;
+            low: number;
+            close: number;
+            /** @description Since the close before */
+            change?: number;
+        };
+        /**
+         * @example {
+         *       "ticker": "PETR4",
+         *       "buy_below": 36,
+         *       "updated_at": "2026-12-22T20:00:00Z",
+         *       "last": {
+         *         "date": "2026-12-22",
+         *         "open": 36.9,
+         *         "high": 37.1,
+         *         "low": 35.8,
+         *         "close": 36.2,
+         *         "change": -0.012
+         *       },
+         *       "entries": [
+         *         {
+         *           "structure": "fence",
+         *           "target": -0.3,
+         *           "updated_at": "2026-12-22T20:00:00Z"
+         *         }
+         *       ],
+         *       "signals": [],
+         *       "ideas": []
+         *     }
+         */
+        WatchItem: {
+            ticker: components["schemas"]["Ticker"];
+            buy_below?: number;
+            sell_above?: number;
+            /** Format: date-time */
+            updated_at: string;
+            last?: components["schemas"]["WatchBar"];
+            entries: components["schemas"]["WatchEntry"][];
+            signals: components["schemas"]["Setup"][];
+            ideas: components["schemas"]["WatchIdea"][];
+        };
+        Watchlist: {
+            items: components["schemas"]["WatchItem"][];
+        };
+        /**
+         * @description The rule must ask for something; the breakouts may be off when the watchlist is on
+         * @example {
          *       "bullish": true,
          *       "bearish": false,
          *       "tickers": [
@@ -2370,7 +2531,10 @@ export interface components {
          *         "VALE3"
          *       ],
          *       "on_confirm": true,
-         *       "telegram": true
+         *       "telegram": true,
+         *       "watch_levels": true,
+         *       "watch_setups": true,
+         *       "watch_ideas": false
          *     }
          */
         AlertRuleInput: {
@@ -2384,6 +2548,12 @@ export interface components {
             on_confirm: boolean;
             /** @description Send the notifications to the linked Telegram chat too */
             telegram: boolean;
+            /** @description Hear when a share of the watchlist reaches the price to buy or to sell */
+            watch_levels: boolean;
+            /** @description Hear about every setup of a share of the watchlist */
+            watch_setups: boolean;
+            /** @description Hear about a structure on a share of the watchlist that the session before did not suggest */
+            watch_ideas: boolean;
         };
         /**
          * @example {
@@ -2395,6 +2565,9 @@ export interface components {
          *       ],
          *       "on_confirm": true,
          *       "telegram": true,
+         *       "watch_levels": true,
+         *       "watch_setups": true,
+         *       "watch_ideas": true,
          *       "updated_at": "2026-12-23T22:00:00Z"
          *     }
          */
@@ -2404,10 +2577,14 @@ export interface components {
             tickers: string[];
             on_confirm: boolean;
             telegram: boolean;
+            watch_levels: boolean;
+            watch_setups: boolean;
+            watch_ideas: boolean;
             /** Format: date-time */
             updated_at: string;
         };
         /**
+         * @description A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has them and the entry the user set as level.
          * @example {
          *       "id": "0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
          *       "uri": "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
@@ -2425,24 +2602,33 @@ export interface components {
             id: string;
             uri: string;
             /**
-             * @description A new signal
+             * @description A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session before did not suggest, or an idea that reached the entry of the user
              * @enum {string}
              */
-            kind: "detected" | "confirmed";
+            kind: "detected" | "confirmed" | "level_reached" | "idea_new" | "entry_reached";
             ticker: string;
-            /** @enum {string} */
-            setup: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
-            /** @enum {string} */
-            direction: "bullish" | "bearish";
             /**
              * Format: date
              * @description The session of the setup
              */
             date: string;
-            /** @description The price whose close beyond confirms the setup */
-            level: number;
+            /** @enum {string} */
+            setup?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
+            /** @enum {string} */
+            direction?: "bullish" | "bearish";
             /** Format: date */
             confirmed_on?: string;
+            /** @description The price whose close beyond confirms the setup, the price of a mark, or the entry, negative for a credit */
+            level?: number;
+            /** @enum {string} */
+            mark?: "buy_below" | "sell_above";
+            /** @description The low or the high that reached the mark */
+            price?: number;
+            structure?: components["schemas"]["Structure"];
+            /** @description The net price of the idea per unit */
+            cost?: number;
+            /** Format: date */
+            expiry?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4192,6 +4378,7 @@ export interface operations {
     listSignals: {
         parameters: {
             query?: {
+                setup?: "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence";
                 direction?: "bullish" | "bearish";
                 status?: "pending" | "confirmed";
                 /** @description The next_cursor of the previous page */
@@ -4216,6 +4403,146 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listWatchlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your watchlist, by ticker */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Watchlist"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveWatchItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchItemInput"];
+            };
+        };
+        responses: {
+            /** @description The share as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchItem"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeWatchItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveWatchEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+                structure: components["schemas"]["Structure"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchEntryInput"];
+            };
+        };
+        responses: {
+            /** @description The entry as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchEntry"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeWatchEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+                structure: components["schemas"]["Structure"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

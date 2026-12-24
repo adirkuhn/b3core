@@ -98,9 +98,7 @@ func (uc *ScanSignals) tell(ctx context.Context, input ImportInput, s chart.Save
 	}
 	payload := events.SignalPayload{Ticker: s.Ticker, Setup: string(s.Setup.Name), Direction: string(s.Setup.Direction),
 		Date: s.Setup.Date.Format(time.DateOnly)}
-	if s.Setup.Level != nil {
-		payload.Level = *s.Setup.Level
-	}
+	payload.Level = s.Setup.Level
 	build := events.NewSignalDetected
 	if kind == chart.SignalConfirmed {
 		payload.ConfirmedOn = s.Setup.ConfirmedOn.Format(time.DateOnly)

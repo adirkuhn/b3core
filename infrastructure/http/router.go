@@ -21,6 +21,7 @@ import (
 	appportfolio "github.com/adirkuhn/b3core/application/portfolio"
 	"github.com/adirkuhn/b3core/application/settings"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	appwatch "github.com/adirkuhn/b3core/application/watch"
 	"github.com/adirkuhn/b3core/domain/alerts"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
@@ -31,6 +32,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/portfolio"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/tenancy"
+	"github.com/adirkuhn/b3core/domain/watch"
 )
 
 // Pinger checks that a dependency answers. *sql.DB implements it.
@@ -219,6 +221,14 @@ type (
 		Link(ctx context.Context, user identity.Identity, origin events.Origin) (appalerts.TelegramLink, error)
 		Unlink(ctx context.Context, user identity.Identity, origin events.Origin) error
 	}
+	// Watchlist reads and changes the shares a user watches.
+	Watchlist interface {
+		List(ctx context.Context, user identity.Identity) ([]appwatch.Summary, error)
+		Save(ctx context.Context, in appwatch.SaveItemInput) (watch.Item, error)
+		Remove(ctx context.Context, user identity.Identity, ticker string, origin events.Origin) error
+		SaveEntry(ctx context.Context, in appwatch.SaveEntryInput) (watch.Entry, error)
+		RemoveEntry(ctx context.Context, user identity.Identity, ticker string, s strategy.Structure, origin events.Origin) error
+	}
 	// Screener screens shares by the statements of their companies.
 	Screener interface {
 		Execute(ctx context.Context, input appfundamentals.ScreenInput) (appfundamentals.Screened, error)
@@ -294,6 +304,7 @@ type API struct {
 	AlertRules    AlertRules
 	Notifications Notifications
 	Telegram      Telegram
+	Watchlist     Watchlist
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -383,6 +394,11 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.DELETE("/portfolio/imports/:id", d.deletePortfolioImport)
 	private.GET("/portfolio/:ticker/movements", d.listPortfolioMovements)
 	private.GET("/calendar/:date", getCalendarDay)
+	private.GET("/watchlist", d.listWatchlist)
+	private.PUT("/watchlist/:ticker", d.saveWatchItem)
+	private.DELETE("/watchlist/:ticker", d.removeWatchItem)
+	private.PUT("/watchlist/:ticker/entries/:structure", d.saveWatchEntry)
+	private.DELETE("/watchlist/:ticker/entries/:structure", d.removeWatchEntry)
 	private.GET("/alerts/rules", d.getAlertRule)
 	private.PUT("/alerts/rules", d.saveAlertRule)
 	private.DELETE("/alerts/rules", d.removeAlertRule)

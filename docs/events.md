@@ -94,7 +94,7 @@ The close of a session went beyond the level of a pending setup.
 | `setup` | string | The setup, such as rsi_early_breakout |
 | `direction` | string | bullish or bearish |
 | `date` | string | The session of the setup, as YYYY-MM-DD |
-| `level` | number | The price whose close beyond confirms the setup |
+| `level` | number | The price whose close beyond confirms the setup, absent for a re-entry in the Bollinger bands |
 | `confirmed_on` | string | The session whose close confirmed it, as YYYY-MM-DD |
 
 ## `chart.signal.detected`
@@ -110,7 +110,7 @@ The scan after a session found a setup of a share in that session.
 | `setup` | string | The setup, such as rsi_early_breakout |
 | `direction` | string | bullish or bearish |
 | `date` | string | The session of the setup, as YYYY-MM-DD |
-| `level` | number | The price whose close beyond confirms the setup |
+| `level` | number | The price whose close beyond confirms the setup, absent for a re-entry in the Bollinger bands |
 | `confirmed_on` | string | The session whose close confirmed it, as YYYY-MM-DD |
 
 ## `identity.api_key.created`
@@ -364,6 +364,17 @@ Risk-free rates were stored.
 | `to` | string | Last day of the period, as YYYY-MM-DD |
 | `count` | integer | Number of days with a rate |
 
+## `market.session.analysed`
+
+The signals and the ideas of a session are ready, so the watchlists can be checked.
+
+- Subject: `b3lab.events.market.session.analysed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `date` | string | The session, as YYYY-MM-DD |
+
 ## `observability.dead_letter.archived`
 
 An operator closed a failed event without delivering it again.
@@ -489,3 +500,67 @@ A tenant was created.
 | Payload field | Type | Description |
 |---|---|---|
 | `tenant_id` | uuid | The new tenant |
+
+## `watch.entry.removed`
+
+A user stopped following a structure on a watched share.
+
+- Subject: `b3lab.events.watch.entry.removed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `user_id` | uuid | The user |
+| `ticker` | string | Ticker of the share |
+| `structure` | string | The structure of an entry |
+
+## `watch.entry.saved`
+
+A user set the entry of a structure on a watched share.
+
+- Subject: `b3lab.events.watch.entry.saved`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `user_id` | uuid | The user |
+| `ticker` | string | Ticker of the share |
+| `structure` | string | The structure of an entry |
+
+## `watch.item.removed`
+
+A user took a share and its entries off the watchlist.
+
+- Subject: `b3lab.events.watch.item.removed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `user_id` | uuid | The user |
+| `ticker` | string | Ticker of the share |
+| `structure` | string | The structure of an entry |
+
+## `watch.item.saved`
+
+A user added a share to the watchlist or changed its prices.
+
+- Subject: `b3lab.events.watch.item.saved`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `user_id` | uuid | The user |
+| `ticker` | string | Ticker of the share |
+| `structure` | string | The structure of an entry |
+
+## `watch.session.checked`
+
+The watchlists of a tenant were checked against a session.
+
+- Subject: `b3lab.events.watch.session.checked`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `date` | string | The session, as YYYY-MM-DD |
+| `notifications` | integer | Notifications added in the tenant |

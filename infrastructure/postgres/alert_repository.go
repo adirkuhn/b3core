@@ -24,23 +24,28 @@ var (
 )
 
 type ruleRow struct {
-	UserID    uuid.UUID
-	Bullish   bool
-	Bearish   bool
-	Tickers   string // a JSON array
-	OnConfirm bool
-	Telegram  bool
-	UpdatedAt time.Time
+	UserID      uuid.UUID
+	Bullish     bool
+	Bearish     bool
+	Tickers     string // a JSON array
+	OnConfirm   bool
+	Telegram    bool
+	WatchLevels bool
+	WatchSetups bool
+	WatchIdeas  bool
+	UpdatedAt   time.Time
 }
 
 func (r ruleRow) toDomain() alerts.Rule {
 	var tickers []string
 	_ = json.Unmarshal([]byte(r.Tickers), &tickers) // PostgreSQL wrote it
 	return alerts.Rule{UserID: r.UserID, RuleInput: alerts.RuleInput{Bullish: r.Bullish, Bearish: r.Bearish, Tickers: tickers,
-		OnConfirm: r.OnConfirm, Telegram: r.Telegram}, UpdatedAt: r.UpdatedAt}
+		OnConfirm: r.OnConfirm, Telegram: r.Telegram, WatchLevels: r.WatchLevels, WatchSetups: r.WatchSetups, WatchIdeas: r.WatchIdeas},
+		UpdatedAt: r.UpdatedAt}
 }
 
-const ruleColumns = "user_id, bullish, bearish, array_to_json(tickers)::text AS tickers, on_confirm, telegram, updated_at"
+const ruleColumns = "user_id, bullish, bearish, array_to_json(tickers)::text AS tickers, on_confirm, telegram, " +
+	"watch_levels, watch_setups, watch_ideas, updated_at"
 
 // Rule implements alerts.Repository.
 func (AlertRepository) Rule(ctx context.Context, user uuid.UUID) (alerts.Rule, error) {
@@ -72,11 +77,14 @@ func (AlertRepository) SaveRule(ctx context.Context, tenant uuid.UUID, r alerts.
 	if err != nil {
 		return err
 	}
-	err = tx.Exec(`INSERT INTO alert_rules (tenant_id, user_id, bullish, bearish, tickers, on_confirm, telegram, updated_at)
-		VALUES (?, ?, ?, ?, ARRAY(SELECT json_array_elements_text(?::json)), ?, ?, ?)
+	err = tx.Exec(`INSERT INTO alert_rules (tenant_id, user_id, bullish, bearish, tickers, on_confirm, telegram,
+			watch_levels, watch_setups, watch_ideas, updated_at)
+		VALUES (?, ?, ?, ?, ARRAY(SELECT json_array_elements_text(?::json)), ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (tenant_id, user_id) DO UPDATE SET bullish = excluded.bullish, bearish = excluded.bearish, tickers = excluded.tickers,
-			on_confirm = excluded.on_confirm, telegram = excluded.telegram, updated_at = excluded.updated_at`,
-		tenant, r.UserID, r.Bullish, r.Bearish, string(encoded), r.OnConfirm, r.Telegram, r.UpdatedAt).Error
+			on_confirm = excluded.on_confirm, telegram = excluded.telegram, watch_levels = excluded.watch_levels,
+			watch_setups = excluded.watch_setups, watch_ideas = excluded.watch_ideas, updated_at = excluded.updated_at`,
+		tenant, r.UserID, r.Bullish, r.Bearish, string(encoded), r.OnConfirm, r.Telegram, r.WatchLevels, r.WatchSetups, r.WatchIdeas,
+		r.UpdatedAt).Error
 	if err != nil {
 		return fmt.Errorf("save alert rule: %w", err)
 	}
@@ -126,22 +134,37 @@ type notificationRow struct {
 	UserID      uuid.UUID
 	Kind        string
 	Ticker      string
-	Setup       string
-	Direction   string
+	Setup       *string
+	Direction   *string
 	Date        time.Time
-	Level       float64
+	Level       *float64
 	ConfirmedOn *time.Time
+	Mark        *string
+	Price       *float64
+	Structure   *string
+	Cost        *float64
+	Expiry      *time.Time
 	CreatedAt   time.Time
 	ReadAt      *time.Time
 	Unread      int
 }
 
-func (r notificationRow) toDomain() alerts.Notification {
-	return alerts.Notification{ID: r.ID, UserID: r.UserID, Kind: chart.SignalKind(r.Kind), Ticker: r.Ticker, Setup: chart.SetupName(r.Setup),
-		Direction: chart.Direction(r.Direction), Date: r.Date, Level: r.Level, ConfirmedOn: r.ConfirmedOn, CreatedAt: r.CreatedAt, ReadAt: r.ReadAt}
+func text(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }
 
-const notificationColumns = "id, user_id, kind, ticker, setup, direction, date, level, confirmed_on, created_at, read_at"
+func (r notificationRow) toDomain() alerts.Notification {
+	return alerts.Notification{ID: r.ID, UserID: r.UserID, Kind: alerts.Kind(r.Kind), Ticker: r.Ticker, Date: r.Date,
+		Setup: chart.SetupName(text(r.Setup)), Direction: chart.Direction(text(r.Direction)), ConfirmedOn: r.ConfirmedOn, Level: r.Level,
+		Mark: alerts.Mark(text(r.Mark)), Price: r.Price, Structure: text(r.Structure), Cost: r.Cost, Expiry: r.Expiry,
+		CreatedAt: r.CreatedAt, ReadAt: r.ReadAt}
+}
+
+const notificationColumns = "id, user_id, kind, ticker, setup, direction, date, level, confirmed_on, mark, price, structure, cost, expiry, " +
+	"created_at, read_at"
 
 // AddNotification implements alerts.Repository.
 func (AlertRepository) AddNotification(ctx context.Context, tenant uuid.UUID, n alerts.Notification) (bool, error) {
@@ -149,17 +172,30 @@ func (AlertRepository) AddNotification(ctx context.Context, tenant uuid.UUID, n 
 	if err != nil {
 		return false, err
 	}
-	var on *string
-	if n.ConfirmedOn != nil {
-		on = new(n.ConfirmedOn.Format(time.DateOnly))
-	}
-	added := tx.Exec(`INSERT INTO notifications (id, tenant_id, user_id, kind, ticker, setup, direction, date, level, confirmed_on, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?::date, ?) ON CONFLICT DO NOTHING`,
-		n.ID, tenant, n.UserID, string(n.Kind), n.Ticker, string(n.Setup), string(n.Direction), n.Date.Format(time.DateOnly), n.Level, on, n.CreatedAt)
+	added := tx.Exec(`INSERT INTO notifications (id, tenant_id, user_id, kind, ticker, setup, direction, date, level, confirmed_on,
+			mark, price, structure, cost, expiry, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?::date, ?, ?, ?, ?, ?::date, ?) ON CONFLICT DO NOTHING`,
+		n.ID, tenant, n.UserID, string(n.Kind), n.Ticker, optional(string(n.Setup)), optional(string(n.Direction)), n.Date.Format(time.DateOnly),
+		n.Level, day(n.ConfirmedOn), optional(string(n.Mark)), n.Price, optional(n.Structure), n.Cost, day(n.Expiry), n.CreatedAt)
 	if added.Error != nil {
 		return false, fmt.Errorf("add notification: %w", added.Error)
 	}
 	return added.RowsAffected > 0, nil
+}
+
+// optional is NULL for an empty text.
+func optional(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func day(d *time.Time) *string {
+	if d == nil {
+		return nil
+	}
+	return new(d.Format(time.DateOnly))
 }
 
 // Notifications implements alerts.Repository.

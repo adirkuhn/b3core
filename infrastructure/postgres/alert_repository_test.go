@@ -85,8 +85,8 @@ func TestAlertRepositoryKeepsRulesAndNotifications(t *testing.T) {
 	})
 
 	day := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
-	note := alerts.Notification{ID: uuid.New(), UserID: ana, Kind: chart.SignalDetected, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
-		Direction: chart.Bullish, Date: day, Level: 38.5, CreatedAt: time.Now()}
+	note := alerts.Notification{ID: uuid.New(), UserID: ana, Kind: alerts.Detected, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
+		Direction: chart.Bullish, Date: day, Level: new(38.5), CreatedAt: time.Now()}
 	inA(func(ctx context.Context) error {
 		added, err := r.AddNotification(ctx, tenantA, note)
 		if err != nil || !added {
@@ -98,13 +98,13 @@ func TestAlertRepositoryKeepsRulesAndNotifications(t *testing.T) {
 			t.Errorf("again = %v, %v", added, err)
 		}
 		confirmed := note
-		confirmed.ID, confirmed.Kind, confirmed.ConfirmedOn, confirmed.CreatedAt = uuid.New(), chart.SignalConfirmed, new(day.AddDate(0, 0, 1)), time.Now().Add(time.Second)
+		confirmed.ID, confirmed.Kind, confirmed.ConfirmedOn, confirmed.CreatedAt = uuid.New(), alerts.Confirmed, new(day.AddDate(0, 0, 1)), time.Now().Add(time.Second)
 		if _, err := r.AddNotification(ctx, tenantA, confirmed); err != nil {
 			return err
 		}
 		got, unread, err := r.Notifications(ctx, ana, 10)
-		if err != nil || unread != 2 || len(got) != 2 || got[0].Kind != chart.SignalConfirmed || got[0].ConfirmedOn == nil ||
-			got[1].Level != 38.5 || got[1].Setup != chart.RSIEarlyBreakout || !got[1].Date.Equal(day) {
+		if err != nil || unread != 2 || len(got) != 2 || got[0].Kind != alerts.Confirmed || got[0].ConfirmedOn == nil ||
+			*got[1].Level != 38.5 || got[1].Setup != chart.RSIEarlyBreakout || !got[1].Date.Equal(day) {
 			t.Errorf("Notifications() = %+v, %d, %v", got, unread, err)
 		}
 		found, err := r.Notification(ctx, note.ID)

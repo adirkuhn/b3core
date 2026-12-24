@@ -17,6 +17,7 @@ import (
 	"github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/application/portfolio"
 	"github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/application/watch"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
 	"github.com/adirkuhn/b3core/infrastructure/crypto"
@@ -128,6 +129,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		AlertRules:    alerts.NewRules(alertDeps),
 		Notifications: alerts.NewInbox(alertDeps),
 		Telegram:      alerts.NewTelegram(alertDeps),
+		Watchlist: watch.NewWatchlist(watch.Deps{Transactor: transactor, Items: postgres.WatchRepository{},
+			Notifications: postgres.AlertRepository{}, Bars: postgres.MarketRepository{}, Signals: postgres.SignalRepository{},
+			Ideas: postgres.ScenarioRepository{}, Recorder: recorder, Clock: now}),
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
 		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),

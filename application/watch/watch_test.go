@@ -1,0 +1,291 @@
+package watch_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	appmarket "github.com/adirkuhn/b3core/application/market"
+	appwatch "github.com/adirkuhn/b3core/application/watch"
+	"github.com/adirkuhn/b3core/domain/alerts"
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/jobs"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
+	"github.com/adirkuhn/b3core/domain/watch"
+)
+
+var (
+	monday  = time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	tuesday = time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	origin  = events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
+)
+
+type clock struct{ at time.Time }
+
+func (c clock) Now() time.Time { return c.at }
+
+// world keeps every port in memory and checks that each runs in a tenant.
+type world struct {
+	tenant  *uuid.UUID
+	items   map[uuid.UUID]map[uuid.UUID][]watch.Item // tenant, user
+	rules   map[uuid.UUID][]alerts.Rule
+	notes   map[uuid.UUID][]alerts.Notification
+	bars    map[string][]market.AssetBar
+	signals []chart.Signal
+	ideas   map[time.Time][]strategy.Scenario
+	done    map[jobs.Name][]time.Time
+	events  []events.Event
+}
+
+func newWorld() *world {
+	return &world{items: map[uuid.UUID]map[uuid.UUID][]watch.Item{}, rules: map[uuid.UUID][]alerts.Rule{},
+		notes: map[uuid.UUID][]alerts.Notification{}, bars: map[string][]market.AssetBar{}, ideas: map[time.Time][]strategy.Scenario{},
+		done: map[jobs.Name][]time.Time{}}
+}
+
+func (w *world) WithTenant(ctx context.Context, tenant uuid.UUID, fn func(context.Context) error) error {
+	if w.tenant != nil {
+		return errors.New("nested transaction")
+	}
+	w.tenant = &tenant
+	defer func() { w.tenant = nil }()
+	return fn(ctx)
+}
+
+func (w *world) in() uuid.UUID {
+	if w.tenant == nil {
+		panic("outside a transaction")
+	}
+	return *w.tenant
+}
+
+func (w *world) List(_ context.Context, user uuid.UUID) ([]watch.Item, error) {
+	return w.items[w.in()][user], nil
+}
+func (w *world) All(context.Context) (map[uuid.UUID][]watch.Item, error) { return w.items[w.in()], nil }
+func (w *world) Save(_ context.Context, owner watch.Owner, item watch.Item) (watch.Item, error) {
+	if w.in() != owner.TenantID {
+		return watch.Item{}, errors.New("another tenant")
+	}
+	if w.items[owner.TenantID] == nil {
+		w.items[owner.TenantID] = map[uuid.UUID][]watch.Item{}
+	}
+	item.UpdatedAt = time.Now()
+	w.items[owner.TenantID][owner.UserID] = append(w.items[owner.TenantID][owner.UserID], item)
+	return item, nil
+}
+func (w *world) Remove(_ context.Context, user uuid.UUID, ticker string) (bool, error) {
+	items := w.items[w.in()][user]
+	for i, item := range items {
+		if item.Ticker == ticker {
+			w.items[w.in()][user] = append(items[:i], items[i+1:]...)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (w *world) SaveEntry(_ context.Context, owner watch.Owner, ticker string, e watch.Entry) (watch.Entry, error) {
+	for i, item := range w.items[w.in()][owner.UserID] {
+		if item.Ticker == ticker {
+			w.items[w.in()][owner.UserID][i].Entries = append(item.Entries, e)
+			return e, nil
+		}
+	}
+	return watch.Entry{}, watch.ErrNotFound
+}
+func (w *world) RemoveEntry(context.Context, uuid.UUID, string, strategy.Structure) (bool, error) {
+	w.in()
+	return false, nil
+}
+func (w *world) Tenants(context.Context) ([]uuid.UUID, error) {
+	if w.in() != settings.SystemTenant {
+		return nil, errors.New("tenants are found from the system tenant")
+	}
+	var out []uuid.UUID
+	for t := range w.items {
+		out = append(out, t)
+	}
+	return out, nil
+}
+func (w *world) Rules(context.Context) ([]alerts.Rule, error) { return w.rules[w.in()], nil }
+func (w *world) AddNotification(_ context.Context, tenant uuid.UUID, n alerts.Notification) (bool, error) {
+	if w.in() != tenant {
+		return false, errors.New("another tenant")
+	}
+	for _, o := range w.notes[tenant] {
+		if o.UserID == n.UserID && o.Kind == n.Kind && o.Ticker == n.Ticker && o.Date.Equal(n.Date) && o.Structure == n.Structure &&
+			o.Mark == n.Mark && o.Setup == n.Setup {
+			return false, nil
+		}
+	}
+	w.notes[tenant] = append(w.notes[tenant], n)
+	return true, nil
+}
+func (w *world) Bars(_ context.Context, ticker string, to time.Time, limit int) ([]market.AssetBar, error) {
+	w.in()
+	var out []market.AssetBar
+	for _, b := range w.bars[ticker] {
+		if !b.Date.After(to) {
+			out = append(out, b)
+		}
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
+}
+func (w *world) Session(_ context.Context, date time.Time, tickers []string) ([]chart.Signal, error) {
+	w.in()
+	return w.signals, nil
+}
+func (w *world) Ideas(_ context.Context, date time.Time, _ []string) ([]strategy.Scenario, error) {
+	w.in()
+	return w.ideas[date], nil
+}
+func (w *world) Done(_ context.Context, job jobs.Name, _ time.Time) ([]time.Time, error) {
+	w.in()
+	return w.done[job], nil
+}
+func (w *world) Record(_ context.Context, e events.Event) error {
+	w.in()
+	w.events = append(w.events, e)
+	return nil
+}
+
+// signals lists the recent signals of the scan.
+type signals struct{ *world }
+
+func (s signals) List(context.Context, chart.SignalFilter) ([]chart.ListedSignal, int, error) {
+	s.in()
+	var out []chart.ListedSignal
+	for _, sig := range s.world.signals {
+		out = append(out, chart.ListedSignal{Signal: sig})
+	}
+	return out, len(out), nil
+}
+
+func deps(w *world, at time.Time) appwatch.Deps {
+	return appwatch.Deps{Transactor: w, Items: w, Notifications: w, Bars: w, Signals: signals{w}, Ideas: w, Recorder: w, Clock: clock{at}}
+}
+
+func bar(ticker string, day time.Time, low, high float64) market.AssetBar {
+	return market.AssetBar{Asset: market.Asset{Ticker: ticker}, Bar: chart.Bar{Date: day, Low: low, High: high, Close: (low + high) / 2}}
+}
+
+func scenario(underlying string, s strategy.Structure, day time.Time, cost float64) strategy.Scenario {
+	return strategy.Scenario{Key: strategy.Key{Underlying: underlying, Structure: s}, Date: day, Expiry: day.AddDate(0, 1, 0),
+		Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Strike: 10, Price: cost, Quantity: 1}},
+		Idea: &strategy.Idea{Structure: s, ProbTheoretical: 0.5}}
+}
+
+func TestAShareIsWatched(t *testing.T) {
+	w := newWorld()
+	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
+	w.bars["PETR4"] = []market.AssetBar{bar("PETR4", monday, 35, 37)}
+	uc := appwatch.NewWatchlist(deps(w, tuesday.Add(20*time.Hour)))
+	got, err := uc.Save(t.Context(), appwatch.SaveItemInput{User: user, Ticker: "PETR4", BuyBelow: new(36.0), Origin: origin})
+	if err != nil || got.Ticker != "PETR4" || len(w.events) != 1 || w.events[0].Type != "watch.item.saved" {
+		t.Fatalf("Save() = %+v, %v, events %+v", got, err, w.events)
+	}
+	if _, err := uc.Save(t.Context(), appwatch.SaveItemInput{User: user, Ticker: "NONE3", Origin: origin}); !errors.Is(err, watch.ErrUnknownAsset) {
+		t.Errorf("an unknown share: %v", err)
+	}
+	if _, err := uc.Save(t.Context(), appwatch.SaveItemInput{User: user, Ticker: "PETR4", BuyBelow: new(-1.0), Origin: origin}); !errors.Is(err, watch.ErrInvalid) {
+		t.Errorf("a bad level: %v", err)
+	}
+	if _, err := uc.SaveEntry(t.Context(), appwatch.SaveEntryInput{User: user, Ticker: "PETR4", Structure: "fence", Target: -0.3, Origin: origin}); err != nil ||
+		len(w.events) != 2 || w.events[1].Type != "watch.entry.saved" {
+		t.Errorf("SaveEntry() = %v, %+v", err, w.events)
+	}
+	if err := uc.Remove(t.Context(), user, "VALE3", origin); !errors.Is(err, watch.ErrNotFound) {
+		t.Errorf("Remove() of a share not watched = %v", err)
+	}
+	if err := uc.RemoveEntry(t.Context(), user, "PETR4", "thl", origin); !errors.Is(err, watch.ErrNotFound) {
+		t.Errorf("RemoveEntry() of a structure not followed = %v", err)
+	}
+	if err := uc.Remove(t.Context(), user, "PETR4", origin); err != nil || w.events[len(w.events)-1].Type != "watch.item.removed" {
+		t.Errorf("Remove() = %v", err)
+	}
+}
+
+func TestTheWatchlistShowsTheLastSession(t *testing.T) {
+	w := newWorld()
+	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
+	w.items[user.TenantID] = map[uuid.UUID][]watch.Item{user.UserID: {{Ticker: "BOVA11"}}}
+	w.bars["BOVA11"] = []market.AssetBar{bar("BOVA11", monday, 120, 122), bar("BOVA11", tuesday, 121, 124)}
+	w.ideas[tuesday] = []strategy.Scenario{scenario("BOVA11", "fence", tuesday, 0.2), scenario("BOVA11", "thl", tuesday, 0.4)}
+	w.ideas[tuesday][1].Idea.ProbTheoretical = 0.7
+	w.signals = []chart.Signal{{Ticker: "BOVA11", Setup: chart.Setup{Name: chart.RSIDivergence, Date: monday}}, {Ticker: "VALE3"}}
+	got, err := appwatch.NewWatchlist(deps(w, tuesday.Add(22*time.Hour))).List(t.Context(), user)
+	if err != nil || len(got) != 1 || got[0].Last == nil || !got[0].Last.Date.Equal(tuesday) || got[0].Before == nil ||
+		len(got[0].Ideas) != 2 || got[0].Ideas[0].Structure != "thl" || len(got[0].Signals) != 1 {
+		t.Errorf("List() = %+v, %v", got, err)
+	}
+}
+
+func TestTheSessionIsReadyAfterTheSignalsAndTheIdeas(t *testing.T) {
+	w := newWorld()
+	uc := appwatch.NewReady(w, w, w, clock{tuesday.Add(22 * time.Hour)})
+	w.done[jobs.Signals] = []time.Time{tuesday}
+	if _, err := uc.Execute(t.Context(), appmarket.ImportInput{Date: tuesday, Origin: origin}); !errors.Is(err, market.ErrNotPublished) || len(w.events) != 0 {
+		t.Errorf("without ideas: %v, %+v", err, w.events)
+	}
+	w.done[jobs.Scenarios] = []time.Time{monday, tuesday}
+	if _, err := uc.Execute(t.Context(), appmarket.ImportInput{Date: tuesday, Origin: origin}); err != nil || len(w.events) != 1 ||
+		w.events[0].Type != events.TypeSessionAnalysed || w.events[0].TenantID != settings.SystemTenant {
+		t.Errorf("ready: %v, %+v", err, w.events)
+	}
+}
+
+func TestACheckTellsEachUserOnce(t *testing.T) {
+	w := newWorld()
+	tenant, ana, rui := uuid.New(), uuid.New(), uuid.New()
+	long := tuesday.AddDate(0, 0, -10)
+	w.items[tenant] = map[uuid.UUID][]watch.Item{
+		ana: {{Ticker: "PETR4", BuyBelow: new(36.0), UpdatedAt: long}},
+		rui: {{Ticker: "BOVA11", Entries: []watch.Entry{{Structure: "fence", Target: 0.25, UpdatedAt: long}}, UpdatedAt: long}},
+	}
+	// Ana asks for Telegram; Rui has no rule and hears about all, in the site.
+	w.rules[tenant] = []alerts.Rule{{UserID: ana, RuleInput: alerts.RuleInput{WatchLevels: true, Telegram: true}}}
+	w.bars["PETR4"] = []market.AssetBar{bar("PETR4", monday, 36.5, 37), bar("PETR4", tuesday, 35.8, 36.9)}
+	w.bars["BOVA11"] = []market.AssetBar{bar("BOVA11", monday, 120, 122), bar("BOVA11", tuesday, 121, 124)}
+	w.ideas[monday] = []strategy.Scenario{scenario("BOVA11", "fence", monday, 0.3)}
+	w.ideas[tuesday] = []strategy.Scenario{scenario("BOVA11", "fence", tuesday, 0.2), scenario("BOVA11", "thl", tuesday, 0.4)}
+	uc := appwatch.NewCheck(deps(w, tuesday.Add(23*time.Hour)))
+	if err := uc.Execute(t.Context(), tuesday, origin); err != nil {
+		t.Fatal(err)
+	}
+	notes := w.notes[tenant]
+	kinds := map[alerts.Kind]uuid.UUID{}
+	for _, n := range notes {
+		kinds[n.Kind] = n.UserID
+		if n.ID == uuid.Nil || n.CreatedAt.IsZero() {
+			t.Errorf("note %+v", n)
+		}
+	}
+	if len(notes) != 3 || kinds[alerts.LevelReached] != ana || kinds[alerts.EntryReached] != rui || kinds[alerts.IdeaNew] != rui {
+		t.Errorf("notes = %+v", notes)
+	}
+	var telegram, checked int
+	for _, e := range w.events {
+		switch e.Type {
+		case events.TypeNotificationCreated:
+			telegram++
+		case "watch.session.checked":
+			checked++
+		}
+	}
+	if telegram != 1 || checked != 1 {
+		t.Errorf("events = %+v", w.events)
+	}
+	if err := uc.Execute(t.Context(), tuesday, origin); err != nil || len(w.notes[tenant]) != 3 || len(w.events) != 3 {
+		t.Errorf("again: %v, %d notes, %d events", err, len(w.notes[tenant]), len(w.events))
+	}
+}

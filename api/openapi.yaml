@@ -29,6 +29,8 @@ tags:
     description: Your shares, consolidated from the files of the investor area of B3
   - name: alerts
     description: The signals you want to hear about, in the site and on Telegram
+  - name: watch
+    description: The shares you watch, with your prices to buy and sell and the entries of structures you follow
   - name: account
     description: API keys, members and passwords
   - name: admin
@@ -630,13 +632,16 @@ paths:
     get:
       tags: [market]
       operationId: listSignals
-      summary: List the early RSI breakouts of the last ten sessions in every liquid share
+      summary: List the setups of the last ten sessions in every liquid share
       description: >-
         The signals job scans every stock and fund whose average traded value reaches signals.min_liquidity after each
-        session. A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it.
-        Newest first. It is no investment advice.
+        session, for every setup. A signal stays in the list for the ten sessions in which a close beyond its level can
+        still confirm it. Newest first. It is no investment advice.
       security: [{ session: [] }, { apiKey: [] }]
       parameters:
+        - name: setup
+          in: query
+          schema: { type: string, enum: [bollinger_reentry, rsi_early_breakout, rsi_divergence] }
         - name: direction
           in: query
           schema: { type: string, enum: [bullish, bearish] }
@@ -654,6 +659,111 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/watchlist:
+    get:
+      tags: [watch]
+      operationId: listWatchlist
+      summary: List the shares you watch with what the last session brought
+      description: >-
+        Each share shows its last daily bar, delayed to the end of the session, its setups of the last ten sessions,
+        the ideas of options made after the last session and the entries you follow. It is no investment advice.
+      security: [{ session: [] }, { apiKey: [] }]
+      responses:
+        "200":
+          description: Your watchlist, by ticker
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Watchlist" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/watchlist/{ticker}:
+    parameters:
+      - $ref: "#/components/parameters/Ticker"
+    put:
+      tags: [watch]
+      operationId: saveWatchItem
+      summary: Watch a share, or change its prices to buy and to sell
+      description: >-
+        After each session, a low at or below buy_below or a high at or above sell_above becomes a notification once.
+        A price left out is cleared. The entries of the share are kept. At most 50 shares.
+      security: [{ session: [] }, { apiKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WatchItemInput" }
+      responses:
+        "200":
+          description: The share as saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WatchItem" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [watch]
+      operationId: removeWatchItem
+      summary: Stop watching a share and its entries
+      security: [{ session: [] }, { apiKey: [] }]
+      responses:
+        "204":
+          description: Done
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/watchlist/{ticker}/entries/{structure}:
+    parameters:
+      - $ref: "#/components/parameters/Ticker"
+      - name: structure
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Structure" }
+    put:
+      tags: [watch]
+      operationId: saveWatchEntry
+      summary: Follow the entry price of a structure on a watched share
+      description: >-
+        After each session, the idea of the structure that costs no more than target becomes a notification once.
+        target is the net price per unit, negative for a credit. At most 10 structures on a share.
+      security: [{ session: [] }, { apiKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WatchEntryInput" }
+      responses:
+        "200":
+          description: The entry as saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WatchEntry" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [watch]
+      operationId: removeWatchEntry
+      summary: Stop following a structure on a share
+      security: [{ session: [] }, { apiKey: [] }]
+      responses:
+        "204":
+          description: Done
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/alerts/rules:
     get:
@@ -2678,7 +2788,7 @@ components:
       type: object
       description: A setup that the scan after a session found in a liquid share. It is no investment advice
       additionalProperties: false
-      required: [uri, ticker, name, setup, close, liquidity, distance]
+      required: [uri, ticker, name, setup, close, liquidity]
       properties:
         uri: { type: string, maxLength: 120 }
         ticker: { $ref: "#/components/schemas/Ticker" }
@@ -2687,7 +2797,9 @@ components:
         confirmed_on: { type: string, format: date, description: The session whose close went beyond the level }
         close: { type: number, description: The latest close of the share }
         liquidity: { type: number, minimum: 0, description: Average traded value of the last 21 sessions, in reais }
-        distance: { type: number, description: How far the latest close is from the level, as a share of the level; positive above it }
+        distance:
+          type: number
+          description: How far the latest close is from the level, as a share of the level; positive above it. Absent without a level
       example: { uri: "urn:b3lab:signal:PETR4:rsi_early_breakout:bullish:2026-12-18", ticker: PETR4, name: PETROBRAS PN,
         setup: { name: rsi_early_breakout, direction: bullish, date: "2026-12-18", level: 38.5, status: pending,
           rsi_line: { from: { date: "2026-10-01", value: 68.2 }, to: { date: "2026-12-18", value: 51.4 } } },
@@ -2700,10 +2812,80 @@ components:
         items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Signal" } }
         total: { type: integer, minimum: 0, description: Signals that match the filter }
         next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    WatchItemInput:
+      type: object
+      additionalProperties: false
+      properties:
+        buy_below: { type: number, exclusiveMinimum: 0, maximum: 1000000, description: Tell when the low reaches it }
+        sell_above: { type: number, exclusiveMinimum: 0, maximum: 1000000, description: Tell when the high reaches it; above buy_below }
+      example: { buy_below: 36, sell_above: 41.5 }
+    WatchEntryInput:
+      type: object
+      additionalProperties: false
+      required: [target]
+      properties:
+        target: { type: number, minimum: -1000000, maximum: 1000000, description: Net price per unit, negative for a credit }
+      example: { target: -0.3 }
+    WatchIdea:
+      type: object
+      additionalProperties: false
+      description: The idea of a structure made after the session. Its two probabilities are separate estimates
+      required: [structure, date, expiry, cost, prob_chart, prob_theoretical]
+      properties:
+        structure: { $ref: "#/components/schemas/Structure" }
+        date: { type: string, format: date, description: The session it was made after }
+        expiry: { type: string, format: date }
+        cost: { type: number, description: Net price per unit, negative for a credit }
+        prob_chart: { type: number, minimum: 0, maximum: 1 }
+        prob_theoretical: { type: number, minimum: 0, maximum: 1 }
+    WatchEntry:
+      type: object
+      additionalProperties: false
+      required: [structure, target, updated_at]
+      properties:
+        structure: { $ref: "#/components/schemas/Structure" }
+        target: { type: number, description: Net price per unit, negative for a credit }
+        updated_at: { type: string, format: date-time }
+        idea: { $ref: "#/components/schemas/WatchIdea" }
+    WatchBar:
+      type: object
+      additionalProperties: false
+      description: The daily bar of a session, known after its end
+      required: [date, open, high, low, close]
+      properties:
+        date: { type: string, format: date }
+        open: { type: number }
+        high: { type: number }
+        low: { type: number }
+        close: { type: number }
+        change: { type: number, description: Since the close before, as a share of it }
+    WatchItem:
+      type: object
+      additionalProperties: false
+      required: [ticker, updated_at, entries, signals, ideas]
+      properties:
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        buy_below: { type: number }
+        sell_above: { type: number }
+        updated_at: { type: string, format: date-time }
+        last: { $ref: "#/components/schemas/WatchBar" }
+        entries: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/WatchEntry" } }
+        signals: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/Setup" } }
+        ideas: { type: array, maxItems: 60, items: { $ref: "#/components/schemas/WatchIdea" } }
+      example: { ticker: PETR4, buy_below: 36, updated_at: "2026-12-22T20:00:00Z",
+        last: { date: "2026-12-22", open: 36.9, high: 37.1, low: 35.8, close: 36.2, change: -0.012 },
+        entries: [{ structure: fence, target: -0.3, updated_at: "2026-12-22T20:00:00Z" }], signals: [], ideas: [] }
+    Watchlist:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/WatchItem" } }
     AlertRuleInput:
       type: object
       additionalProperties: false
-      required: [bullish, bearish, tickers, on_confirm, telegram]
+      required: [bullish, bearish, tickers, on_confirm, telegram, watch_levels, watch_setups, watch_ideas]
+      description: The rule must ask for something; the breakouts may be off when the watchlist is on
       properties:
         bullish: { type: boolean, description: Hear about breakouts up }
         bearish: { type: boolean, description: Hear about breakouts down }
@@ -2715,33 +2897,57 @@ components:
           items: { type: string, pattern: "^[A-Z][A-Z0-9]{3}[0-9]{1,2}$" }
         on_confirm: { type: boolean, description: Hear also when a close beyond the level confirms a signal }
         telegram: { type: boolean, description: Send the notifications to the linked Telegram chat too }
-      example: { bullish: true, bearish: false, tickers: [PETR4, VALE3], on_confirm: true, telegram: true }
+        watch_levels: { type: boolean, description: Hear when a share of the watchlist reaches the price to buy or to sell }
+        watch_setups: { type: boolean, description: Hear about every setup of a share of the watchlist }
+        watch_ideas: { type: boolean, description: Hear about a structure on a share of the watchlist that the session before did not suggest }
+      example: { bullish: true, bearish: false, tickers: [PETR4, VALE3], on_confirm: true, telegram: true, watch_levels: true,
+        watch_setups: true, watch_ideas: false }
     AlertRule:
       type: object
       additionalProperties: false
-      required: [bullish, bearish, tickers, on_confirm, telegram, updated_at]
+      required: [bullish, bearish, tickers, on_confirm, telegram, watch_levels, watch_setups, watch_ideas, updated_at]
       properties:
         bullish: { type: boolean }
         bearish: { type: boolean }
         tickers: { type: array, maxItems: 50, items: { type: string, maxLength: 12 } }
         on_confirm: { type: boolean }
         telegram: { type: boolean }
+        watch_levels: { type: boolean }
+        watch_setups: { type: boolean }
+        watch_ideas: { type: boolean }
         updated_at: { type: string, format: date-time }
-      example: { bullish: true, bearish: false, tickers: [PETR4, VALE3], on_confirm: true, telegram: true, updated_at: "2026-12-23T22:00:00Z" }
+      example: { bullish: true, bearish: false, tickers: [PETR4, VALE3], on_confirm: true, telegram: true, watch_levels: true,
+        watch_setups: true, watch_ideas: true, updated_at: "2026-12-23T22:00:00Z" }
     Notification:
       type: object
       additionalProperties: false
-      required: [id, uri, kind, ticker, setup, direction, date, level, created_at]
+      required: [id, uri, kind, ticker, date, created_at]
+      description: >-
+        A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger
+        bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has
+        them and the entry the user set as level.
       properties:
         id: { type: string, format: uuid }
         uri: { type: string, maxLength: 100 }
-        kind: { type: string, enum: [detected, confirmed], description: A new signal, or the close that confirmed one }
+        kind:
+          type: string
+          enum: [detected, confirmed, level_reached, idea_new, entry_reached]
+          description: >-
+            A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session
+            before did not suggest, or an idea that reached the entry of the user
         ticker: { type: string, maxLength: 12 }
+        date: { type: string, format: date, description: The session of the setup, or the session that brought the rest }
         setup: { type: string, enum: [bollinger_reentry, rsi_early_breakout, rsi_divergence] }
         direction: { type: string, enum: [bullish, bearish] }
-        date: { type: string, format: date, description: The session of the setup }
-        level: { type: number, description: The price whose close beyond confirms the setup }
         confirmed_on: { type: string, format: date }
+        level:
+          type: number
+          description: The price whose close beyond confirms the setup, the price of a mark, or the entry, negative for a credit
+        mark: { type: string, enum: [buy_below, sell_above] }
+        price: { type: number, exclusiveMinimum: 0, description: The low or the high that reached the mark }
+        structure: { $ref: "#/components/schemas/Structure" }
+        cost: { type: number, description: The net price of the idea per unit, negative for a credit }
+        expiry: { type: string, format: date }
         created_at: { type: string, format: date-time }
         read_at: { type: string, format: date-time }
       example: { id: 0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e, uri: "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",

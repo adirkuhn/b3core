@@ -1,0 +1,48 @@
+package consumers_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/infrastructure/consumers"
+	"github.com/adirkuhn/b3core/internal/txctx"
+)
+
+type checkCalls struct {
+	date     time.Time
+	origin   events.Origin
+	detached bool
+}
+
+func (c *checkCalls) Execute(ctx context.Context, date time.Time, origin events.Origin) error {
+	_, err := txctx.FromContext(ctx)
+	c.date, c.origin, c.detached = date, origin, err != nil
+	return nil
+}
+
+func TestTheWatchlistsAreCheckedOutsideTheTransactionOfTheEvent(t *testing.T) {
+	calls := &checkCalls{}
+	var handler consumers.Handler
+	for _, h := range consumers.Handlers(consumers.Deps{Checker: calls}) {
+		if h.EventType() == events.TypeSessionAnalysed {
+			handler = h
+		}
+	}
+	if handler == nil || handler.Name() != "watch_checker" {
+		t.Fatalf("handler = %v", handler)
+	}
+	event := envelope(t, events.TypeSessionAnalysed, events.SessionPayload{Date: "2026-12-22"})
+	if err := handler.Handle(txctx.With(t.Context(), &gorm.DB{}), event); err != nil {
+		t.Fatal(err)
+	}
+	if !calls.date.Equal(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)) || !calls.detached || calls.origin.CausationID.UUID != event.EventID {
+		t.Errorf("calls = %+v", calls)
+	}
+	if err := handler.Handle(t.Context(), envelope(t, events.TypeSessionAnalysed, events.SessionPayload{Date: "x"})); err == nil {
+		t.Error("a bad date passes")
+	}
+}

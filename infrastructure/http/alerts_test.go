@@ -47,8 +47,8 @@ func (f *fakeAlerts) Remove(context.Context, identity.Identity, events.Origin) e
 type fakeInbox struct{ *fakeAlerts }
 
 func (f fakeInbox) List(context.Context, identity.Identity, int) (appalerts.Listed, error) {
-	return appalerts.Listed{Items: []alerts.Notification{{ID: uuid.New(), Kind: chart.SignalConfirmed, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
-		Direction: chart.Bearish, Date: time.Now(), Level: 38.5, ConfirmedOn: new(time.Now()), CreatedAt: time.Now(), ReadAt: new(time.Now())}}, Unread: 0}, f.err
+	return appalerts.Listed{Items: []alerts.Notification{{ID: uuid.New(), Kind: alerts.Confirmed, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
+		Direction: chart.Bearish, Date: time.Now(), Level: new(38.5), ConfirmedOn: new(time.Now()), CreatedAt: time.Now(), ReadAt: new(time.Now())}}, Unread: 0}, f.err
 }
 func (f fakeInbox) MarkRead(context.Context, identity.Identity, events.Origin) (int, error) {
 	return 2, f.err
@@ -69,7 +69,7 @@ func TestAlertResponsesMatchTheContract(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	const rule = `{"bullish":true,"bearish":false,"tickers":["PETR4"],"on_confirm":true,"telegram":true}`
+	const rule = `{"bullish":true,"bearish":false,"tickers":["PETR4"],"on_confirm":true,"telegram":true,"watch_levels":true,"watch_setups":false,"watch_ideas":true}`
 	for _, tt := range []struct {
 		method, path, body string
 		err                error
@@ -85,7 +85,7 @@ func TestAlertResponsesMatchTheContract(t *testing.T) {
 		{"PUT", "/alerts/rules", rule, nil, 200, ""},
 		{"PUT", "/alerts/rules", rule, alerts.ErrInvalidRule, 400, "VALIDATION_FAILED"},
 		{"PUT", "/alerts/rules", `{"bullish":true}`, nil, 400, "VALIDATION_FAILED"},
-		{"PUT", "/alerts/rules", `{"bullish":true,"bearish":false,"tickers":[],"on_confirm":true,"telegram":true,"user_id":"x"}`, nil, 400, "MALFORMED_BODY"},
+		{"PUT", "/alerts/rules", `{"bullish":true,"bearish":false,"tickers":[],"on_confirm":true,"telegram":true,"watch_levels":true,"watch_setups":true,"watch_ideas":true,"user_id":"x"}`, nil, 400, "MALFORMED_BODY"},
 		{"DELETE", "/alerts/rules", "", nil, 204, ""},
 		{"DELETE", "/alerts/rules", "", alerts.ErrNoRule, 404, "NOT_FOUND"},
 		{"GET", "/notifications?limit=10", "", nil, 200, ""},
@@ -122,18 +122,18 @@ func TestSignalsShowTheDistanceToTheLevel(t *testing.T) {
 			t.Errorf("body %s lacks %s", w.Body, want)
 		}
 	}
-	if f.alerts.filter.Direction != chart.Bearish || f.alerts.filter.Offset != 1 || f.alerts.filter.Setup != chart.RSIEarlyBreakout {
+	if f.alerts.filter.Direction != chart.Bearish || f.alerts.filter.Offset != 1 || f.alerts.filter.Setup != "" {
 		t.Errorf("filter = %+v", f.alerts.filter)
 	}
 }
 
 func TestTheRuleComesFromTheBodyAndTheUserFromTheSession(t *testing.T) {
 	f := newFakes()
-	body := `{"bullish":false,"bearish":true,"tickers":["VALE3"],"on_confirm":false,"telegram":true}`
+	body := `{"bullish":false,"bearish":true,"tickers":["VALE3"],"on_confirm":false,"telegram":true,"watch_levels":false,"watch_setups":true,"watch_ideas":false}`
 	w := httptest.NewRecorder()
 	f.api(t).ServeHTTP(w, withSession(jsonRequest("PUT", "/api/v1/alerts/rules", body)))
 	in := f.alerts.saved
-	if w.Code != 200 || in.User.UserID != f.user.UserID || in.Rule.Bullish || !in.Rule.Bearish || in.Rule.Tickers[0] != "VALE3" || !in.Rule.Telegram ||
+	if w.Code != 200 || in.User.UserID != f.user.UserID || in.Rule.Bullish || !in.Rule.Bearish || in.Rule.Tickers[0] != "VALE3" || !in.Rule.Telegram || in.Rule.WatchLevels || !in.Rule.WatchSetups || in.Rule.WatchIdeas ||
 		in.Origin.ActorURI == "" {
 		t.Errorf("got %d, input %+v", w.Code, in)
 	}
@@ -151,7 +151,7 @@ func TestTelegramLinksNeedASession(t *testing.T) {
 
 func TestOtherOriginsCannotChangeAlerts(t *testing.T) {
 	for _, r := range []*http.Request{
-		jsonRequest("PUT", "/api/v1/alerts/rules", `{"bullish":true,"bearish":true,"tickers":[],"on_confirm":true,"telegram":true}`),
+		jsonRequest("PUT", "/api/v1/alerts/rules", `{"bullish":true,"bearish":true,"tickers":[],"on_confirm":true,"telegram":true,"watch_levels":true,"watch_setups":true,"watch_ideas":true}`),
 		jsonRequest("DELETE", "/api/v1/alerts/rules", ""),
 		jsonRequest("POST", "/api/v1/notifications/read", ""),
 		jsonRequest("POST", "/api/v1/notifications/telegram/link", ""),

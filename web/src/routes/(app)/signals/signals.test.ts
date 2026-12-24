@@ -48,6 +48,19 @@ it('lists each signal with its link, level and state', () => {
 	expect(screen.getByText('It is no investment advice.')).toBeTruthy();
 });
 
+it('shows a re-entry without a level', () => {
+	show([
+		{
+			...signal,
+			distance: undefined,
+			confirmed_on: undefined,
+			setup: { name: 'bollinger_reentry', direction: 'bullish', date: '2026-12-18' }
+		}
+	]);
+	expect(screen.getByText('Closed outside, closed back inside', { selector: 'td' })).toBeTruthy();
+	expect(screen.getAllByText('–').length).toBeGreaterThanOrEqual(3);
+});
+
 it('says when nothing matches', () => {
 	show([]);
 	expect(screen.getByText(/No signal in the last 10 sessions/)).toBeTruthy();

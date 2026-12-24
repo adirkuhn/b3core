@@ -17,6 +17,9 @@ const rule: Schemas['AlertRule'] = {
 	tickers: ['PETR4'],
 	on_confirm: true,
 	telegram: true,
+	watch_levels: true,
+	watch_setups: false,
+	watch_ideas: true,
 	updated_at: '2026-12-22T21:00:00Z'
 };
 const inbox: Schemas['NotificationInbox'] = {
@@ -54,20 +57,36 @@ it('starts from the stored rule and sends the tickers in capitals', async () => 
 	expect(sent[0]).toMatchObject({
 		method: 'PUT',
 		path: '/api/v1/alerts/rules',
-		body: { bullish: true, bearish: false, tickers: ['PETR4', 'VALE3'], on_confirm: true, telegram: true }
+		body: {
+			bullish: true,
+			bearish: false,
+			tickers: ['PETR4', 'VALE3'],
+			on_confirm: true,
+			telegram: true,
+			watch_levels: true,
+			watch_setups: false,
+			watch_ideas: true
+		}
 	});
 	await screen.findByText('Alerts saved.');
 });
 
-it('refuses what is not a share and a rule with no direction', async () => {
+it('refuses what is not a share and a rule that asks for nothing', async () => {
 	show();
 	await fireEvent.input(screen.getByLabelText('Only these shares'), { target: { value: 'PETR4 nope' } });
 	expect(screen.getByText('These are not shares: NOPE')).toBeTruthy();
 	expect((screen.getByRole('button', { name: 'Save the alerts' }) as HTMLButtonElement).disabled).toBe(true);
 	await fireEvent.input(screen.getByLabelText('Only these shares'), { target: { value: '' } });
-	await fireEvent.click(screen.getByLabelText('Breakouts up'));
-	await fireEvent.click(screen.getByLabelText('Breakouts down'));
-	expect(screen.getByText('Choose at least one direction.')).toBeTruthy();
+	for (const label of [
+		'Breakouts up',
+		'Breakouts down',
+		'When a share reaches my price to buy or to sell',
+		'Every setup of a share I watch',
+		'A new idea of options on a share I watch'
+	]) {
+		await fireEvent.click(screen.getByLabelText(label));
+	}
+	expect(screen.getByText('Choose at least one thing to hear about.')).toBeTruthy();
 	expect((screen.getByRole('button', { name: 'Save the alerts' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
@@ -100,7 +119,9 @@ it('tells the notification in words and marks all read', async () => {
 	const sent = answerWith(200, { count: 1 });
 	show(rule, { available: true, linked: true });
 	expect(
-		screen.getByRole('link', { name: /PETR4 confirmed the breakout up of Dec 18, 2026 on Dec 21, 2026/ })
+		screen.getByRole('link', {
+			name: /PETR4 confirmed the Early RSI breakout, breakout up of Dec 18, 2026 on Dec 21, 2026/
+		})
 	).toBeTruthy();
 	await fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
 	await waitFor(() => expect(navigation.invalidate).toHaveBeenCalledWith('app:notifications'));

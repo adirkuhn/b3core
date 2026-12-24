@@ -18,6 +18,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/tenancy"
+	"github.com/adirkuhn/b3core/domain/watch"
 )
 
 // problem is the body of every error response, based on RFC 9457. It never
@@ -114,6 +115,10 @@ var expected = []struct {
 	{alerts.ErrNoRule, http.StatusNotFound, "NOT_FOUND", nil},
 	{alerts.ErrNotLinked, http.StatusNotFound, "NOT_FOUND", nil},
 	{alerts.ErrTelegramUnavailable, http.StatusConflict, "TELEGRAM_NOT_CONFIGURED", nil},
+	{watch.ErrInvalid, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"buy_below", "INVALID_WATCH"}}},
+	{watch.ErrUnknownAsset, http.StatusNotFound, "NOT_FOUND", nil},
+	{watch.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{watch.ErrFull, http.StatusConflict, "WATCHLIST_FULL", nil},
 	{tenancy.ErrInvalidName, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tenant_name", "INVALID_NAME"}}},
 }
 

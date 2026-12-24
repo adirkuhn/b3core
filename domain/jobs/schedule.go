@@ -63,6 +63,7 @@ func (s Schedule) Due(now time.Time) []Slot {
 	add(Scenarios, s.PricesAt+afterPrices)
 	add(Signals, s.PricesAt+afterPrices)
 	add(Intraday, s.PricesAt+afterPrices) // the candles are checked against the daily prices
+	add(Watch, s.PricesAt+2*afterPrices)  // it waits for the signals and the ideas
 	if s.HistoryYears > 0 {
 		// The sessions it plans wait until all other runs are done.
 		if slot := midnight.Add(s.PricesAt + afterPrices); !slot.After(now) {

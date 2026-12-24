@@ -55,7 +55,16 @@ type RuleInput struct {
 	Tickers   []string
 	OnConfirm bool
 	Telegram  bool
+	// The watchlist: the prices a user set, every setup and the new ideas of
+	// the shares it holds.
+	WatchLevels bool
+	WatchSetups bool
+	WatchIdeas  bool
 }
+
+// DefaultRule is what a user without a rule hears about: the watchlist, in
+// the site only.
+var DefaultRule = Rule{RuleInput: RuleInput{WatchLevels: true, WatchSetups: true, WatchIdeas: true}}
 
 // Rule says which signals a user hears about. No tickers means every share
 // that the scan reads.
@@ -67,8 +76,8 @@ type Rule struct {
 
 // NewRule checks a choice and sorts its tickers.
 func NewRule(user uuid.UUID, in RuleInput) (Rule, error) {
-	if !in.Bullish && !in.Bearish {
-		return Rule{}, fmt.Errorf("%w: choose a direction", ErrInvalidRule)
+	if !in.Bullish && !in.Bearish && !in.WatchLevels && !in.WatchSetups && !in.WatchIdeas {
+		return Rule{}, fmt.Errorf("%w: choose something to hear about", ErrInvalidRule)
 	}
 	tickers := slices.Clone(in.Tickers)
 	slices.Sort(tickers)
@@ -85,8 +94,12 @@ func NewRule(user uuid.UUID, in RuleInput) (Rule, error) {
 	return Rule{UserID: user, RuleInput: in}, nil
 }
 
-// Matches tells whether the rule asks for a signal.
-func (r Rule) Matches(ticker string, direction chart.Direction, kind chart.SignalKind) bool {
+// Matches tells whether the rule asks for a signal of the scan. The rule is
+// about the early breakouts of the RSI.
+func (r Rule) Matches(ticker string, setup chart.SetupName, direction chart.Direction, kind chart.SignalKind) bool {
+	if setup != chart.RSIEarlyBreakout {
+		return false
+	}
 	if direction == chart.Bullish && !r.Bullish || direction == chart.Bearish && !r.Bearish ||
 		direction != chart.Bullish && direction != chart.Bearish {
 		return false
@@ -97,19 +110,59 @@ func (r Rule) Matches(ticker string, direction chart.Direction, kind chart.Signa
 	return len(r.Tickers) == 0 || slices.Contains(r.Tickers, ticker)
 }
 
-// Notification tells a user about a signal.
+// Kind is what a notification tells.
+type Kind string
+
+// The kinds.
+const (
+	// Detected and Confirmed tell a signal of the scan.
+	Detected  Kind = "detected"
+	Confirmed Kind = "confirmed"
+	// LevelReached tells that the price reached a level of the watchlist.
+	LevelReached Kind = "level_reached"
+	// IdeaNew tells an idea of a structure the session before did not have.
+	IdeaNew Kind = "idea_new"
+	// EntryReached tells that an idea costs no more than the entry a user set.
+	EntryReached Kind = "entry_reached"
+)
+
+// KindOf is the kind of a signal.
+func KindOf(k chart.SignalKind) Kind { return Kind(k) }
+
+// Mark is a level of the watchlist.
+type Mark string
+
+// The marks.
+const (
+	// BuyBelow is reached when the low of a session is at or below it.
+	BuyBelow Mark = "buy_below"
+	// SellAbove is reached when the high of a session is at or above it.
+	SellAbove Mark = "sell_above"
+)
+
+// Notification tells a user about a signal, a level or an idea. Date is the
+// session it is about.
 type Notification struct {
-	ID          uuid.UUID
-	UserID      uuid.UUID
-	Kind        chart.SignalKind
-	Ticker      string
+	ID     uuid.UUID
+	UserID uuid.UUID
+	Kind   Kind
+	Ticker string
+	Date   time.Time
+	// Setup and Direction are set for signals.
 	Setup       chart.SetupName
 	Direction   chart.Direction
-	Date        time.Time
-	Level       float64
 	ConfirmedOn *time.Time
-	CreatedAt   time.Time
-	ReadAt      *time.Time
+	// Level is the level of a signal, the level of a mark or the entry a user set.
+	Level *float64
+	// Mark and Price, the low or the high that reached it, are set for levels.
+	Mark  Mark
+	Price *float64
+	// Structure, Cost and Expiry are set for ideas. Cost is negative for a credit.
+	Structure string
+	Cost      *float64
+	Expiry    *time.Time
+	CreatedAt time.Time
+	ReadAt    *time.Time
 }
 
 // URI returns the canonical URI of the notification.
@@ -125,9 +178,60 @@ func brazilian(d time.Time) string { return d.Format("02/01/2006") }
 
 func price(v float64) string { return strings.Replace(strconv.FormatFloat(v, 'f', 2, 64), ".", ",", 1) }
 
+// cost reads a net price: a credit when money is received.
+func cost(v float64) string {
+	switch {
+	case v < 0:
+		return "crédito de " + price(-v)
+	case v > 0:
+		return "débito de " + price(v)
+	}
+	return "custo zero"
+}
+
+func valueOf(v *float64) float64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
 // Message is the text sent to Telegram, in Portuguese like the users. site is
 // the public origin of the platform, or empty.
 func (n Notification) Message(site string) string {
+	var b strings.Builder
+	switch n.Kind {
+	case LevelReached:
+		low, side := "mínima", "compra"
+		if n.Mark == SellAbove {
+			low, side = "máxima", "venda"
+		}
+		fmt.Fprintf(&b, "%s fez %s de %s em %s e chegou ao seu preço de %s, %s.", n.Ticker, low, price(valueOf(n.Price)),
+			brazilian(n.Date), side, price(valueOf(n.Level)))
+	case IdeaNew, EntryReached:
+		structure := strings.ReplaceAll(n.Structure, "_", " ")
+		expiry := ""
+		if n.Expiry != nil {
+			expiry = " de vencimento " + brazilian(*n.Expiry)
+		}
+		if n.Kind == IdeaNew {
+			fmt.Fprintf(&b, "%s: nova ideia de %s%s depois do pregão de %s, com %s.", n.Ticker, structure, expiry, brazilian(n.Date),
+				cost(valueOf(n.Cost)))
+		} else {
+			fmt.Fprintf(&b, "%s: a %s%s chegou à sua entrada depois do pregão de %s: %s, para uma entrada de %s.", n.Ticker, structure,
+				expiry, brazilian(n.Date), cost(valueOf(n.Cost)), cost(valueOf(n.Level)))
+		}
+	default:
+		n.signalMessage(&b)
+	}
+	if site != "" {
+		fmt.Fprintf(&b, "\n%s/assets/%s", strings.TrimRight(site, "/"), url.PathEscape(n.Ticker))
+	}
+	b.WriteString("\nNão é recomendação de investimento.")
+	return b.String()
+}
+
+func (n Notification) signalMessage(b *strings.Builder) {
 	side, beyond := "alta", "acima de"
 	if n.Direction == chart.Bearish {
 		side, beyond = "baixa", "abaixo de"
@@ -136,19 +240,16 @@ func (n Notification) Message(site string) string {
 	if name == "" {
 		name = string(n.Setup)
 	}
-	var b strings.Builder
-	if n.Kind == chart.SignalConfirmed && n.ConfirmedOn != nil {
-		fmt.Fprintf(&b, "%s confirmou o %s de %s de %s: fechou %s %s em %s.", n.Ticker, name, side, brazilian(n.Date), beyond,
-			price(n.Level), brazilian(*n.ConfirmedOn))
-	} else {
-		fmt.Fprintf(&b, "%s: %s de %s em %s. Confirma com um fechamento %s %s nos próximos 10 pregões.", n.Ticker, name, side,
-			brazilian(n.Date), beyond, price(n.Level))
+	switch {
+	case n.Kind == Confirmed && n.ConfirmedOn != nil:
+		fmt.Fprintf(b, "%s confirmou o %s de %s de %s: fechou %s %s em %s.", n.Ticker, name, side, brazilian(n.Date), beyond,
+			price(valueOf(n.Level)), brazilian(*n.ConfirmedOn))
+	case n.Level == nil:
+		fmt.Fprintf(b, "%s: %s de %s em %s.", n.Ticker, name, side, brazilian(n.Date))
+	default:
+		fmt.Fprintf(b, "%s: %s de %s em %s. Confirma com um fechamento %s %s nos próximos 10 pregões.", n.Ticker, name, side,
+			brazilian(n.Date), beyond, price(*n.Level))
 	}
-	if site != "" {
-		fmt.Fprintf(&b, "\n%s/assets/%s", strings.TrimRight(site, "/"), url.PathEscape(n.Ticker))
-	}
-	b.WriteString("\nNão é recomendação de investimento.")
-	return b.String()
 }
 
 // NewCode returns a random code to link a chat and its hash, which is all

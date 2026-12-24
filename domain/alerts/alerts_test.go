@@ -24,7 +24,7 @@ func TestARuleIsCheckedAndTidied(t *testing.T) {
 		many[i] = "ABC" + string(rune('A'+i%26)) + string(rune('3'+i/26))
 	}
 	for name, in := range map[string]alerts.RuleInput{
-		"no direction":  {Tickers: []string{"PETR4"}},
+		"nothing":       {Tickers: []string{"PETR4"}},
 		"bad ticker":    {Bullish: true, Tickers: []string{"petr4"}},
 		"option ticker": {Bullish: true, Tickers: []string{"PETRA330"}},
 		"too many":      {Bearish: true, Tickers: many},
@@ -33,6 +33,17 @@ func TestARuleIsCheckedAndTidied(t *testing.T) {
 		if _, err := alerts.NewRule(user, in); !errors.Is(err, alerts.ErrInvalidRule) {
 			t.Errorf("%s: error = %v", name, err)
 		}
+	}
+}
+
+func TestARuleMayAskOnlyForTheWatchlist(t *testing.T) {
+	got, err := alerts.NewRule(uuid.New(), alerts.RuleInput{WatchIdeas: true})
+	if err != nil || !got.WatchIdeas || got.Bullish {
+		t.Errorf("NewRule() = %+v, %v", got, err)
+	}
+	if !alerts.DefaultRule.WatchLevels || !alerts.DefaultRule.WatchSetups || !alerts.DefaultRule.WatchIdeas ||
+		alerts.DefaultRule.Telegram || alerts.DefaultRule.Bullish || alerts.DefaultRule.Bearish {
+		t.Errorf("DefaultRule = %+v", alerts.DefaultRule)
 	}
 }
 
@@ -52,15 +63,19 @@ func TestARuleMatchesTheSignalsItAsksFor(t *testing.T) {
 		"another direction":     {bullish, "PETR4", chart.Bearish, chart.SignalDetected, false},
 		"no confirmation asked": {bullish, "PETR4", chart.Bullish, chart.SignalConfirmed, false},
 	} {
-		if got := tc.rule.Matches(tc.ticker, tc.direction, tc.kind); got != tc.want {
+		if got := tc.rule.Matches(tc.ticker, chart.RSIEarlyBreakout, tc.direction, tc.kind); got != tc.want {
 			t.Errorf("%s: Matches() = %v", name, got)
 		}
+	}
+	// The rule is about the breakouts of the RSI: other setups reach only those who watch the share.
+	if all.Matches("VALE3", chart.RSIDivergence, chart.Bullish, chart.SignalDetected) {
+		t.Error("a rule matches a divergence")
 	}
 }
 
 func TestANotificationReadsAsAMessage(t *testing.T) {
-	n := alerts.Notification{Kind: chart.SignalDetected, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout, Direction: chart.Bullish,
-		Date: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), Level: 38.5}
+	n := alerts.Notification{Kind: alerts.Detected, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout, Direction: chart.Bullish,
+		Date: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), Level: new(38.5)}
 	got := n.Message("https://b3.example.com")
 	for _, want := range []string{"PETR4", "rompimento antecipado do IFR", "alta", "23/12/2026", "acima de 38,50",
 		"https://b3.example.com/assets/PETR4", "Não é recomendação"} {
@@ -68,7 +83,7 @@ func TestANotificationReadsAsAMessage(t *testing.T) {
 			t.Errorf("message %q lacks %q", got, want)
 		}
 	}
-	n.Kind, n.Direction, n.ConfirmedOn = chart.SignalConfirmed, chart.Bearish, new(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC))
+	n.Kind, n.Direction, n.ConfirmedOn = alerts.Confirmed, chart.Bearish, new(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC))
 	got = n.Message("")
 	for _, want := range []string{"confirmou", "baixa", "abaixo de 38,50", "24/12/2026"} {
 		if !strings.Contains(got, want) {
@@ -106,6 +121,33 @@ func TestStartCommand(t *testing.T) {
 	for text, want := range map[string]string{"/start abc-_9": "abc-_9", "/start": "", "/start a b": "", "hello": "", "/start ab$": ""} {
 		if got := alerts.StartCode(text); got != want {
 			t.Errorf("StartCode(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestTheNotificationsOfTheWatchlistReadAsMessages(t *testing.T) {
+	day := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	expiry := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		n    alerts.Notification
+		want []string
+	}{
+		"bollinger": {alerts.Notification{Kind: alerts.Detected, Ticker: "VALE3", Setup: chart.BollingerReentry, Direction: chart.Bearish, Date: day},
+			[]string{"VALE3", "retorno às bandas de Bollinger", "baixa", "23/12/2026"}},
+		"buy": {alerts.Notification{Kind: alerts.LevelReached, Ticker: "PETR4", Mark: alerts.BuyBelow, Level: new(36.0), Price: new(35.8), Date: day},
+			[]string{"PETR4", "mínima de 35,80", "23/12/2026", "compra", "36,00"}},
+		"sell": {alerts.Notification{Kind: alerts.LevelReached, Ticker: "PETR4", Mark: alerts.SellAbove, Level: new(40.0), Price: new(40.2), Date: day},
+			[]string{"máxima de 40,20", "venda", "40,00"}},
+		"idea": {alerts.Notification{Kind: alerts.IdeaNew, Ticker: "BOVA11", Structure: "leveraged_fence", Cost: new(-0.4), Expiry: &expiry, Date: day},
+			[]string{"BOVA11", "nova ideia", "leveraged fence", "15/01/2027", "crédito de 0,40", "/assets/BOVA11"}},
+		"entry": {alerts.Notification{Kind: alerts.EntryReached, Ticker: "BOVA11", Structure: "fence", Cost: new(0.15), Level: new(0.2), Expiry: &expiry, Date: day},
+			[]string{"BOVA11", "fence", "débito de 0,15", "débito de 0,20", "23/12/2026"}},
+	} {
+		got := tc.n.Message("https://b3.example.com")
+		for _, want := range append(tc.want, "Não é recomendação") {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: message %q lacks %q", name, got, want)
+			}
 		}
 	}
 }

@@ -55,12 +55,12 @@ func TestAlertHandlersLeaveTheTransactionOfTheEvent(t *testing.T) {
 		byType[h.EventType()] = h
 	}
 	inTx := txctx.With(t.Context(), &gorm.DB{}) // the runner's transaction of the event
-	signal := events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish", Date: "2026-12-23", Level: 38.5}
+	signal := events.SignalPayload{Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish", Date: "2026-12-23", Level: new(38.5)}
 	event := envelope(t, events.TypeSignalConfirmed, signal)
 	if err := byType[events.TypeSignalConfirmed].Handle(inTx, event); err != nil {
 		t.Fatal(err)
 	}
-	if calls.kind != chart.SignalConfirmed || calls.signal != signal || !calls.detached || calls.origin.CausationID.UUID != event.EventID {
+	if calls.kind != chart.SignalConfirmed || calls.signal.Ticker != "PETR4" || *calls.signal.Level != 38.5 || !calls.detached || calls.origin.CausationID.UUID != event.EventID {
 		t.Errorf("confirmed: %+v", calls)
 	}
 	if err := byType[events.TypeSignalDetected].Handle(inTx, envelope(t, events.TypeSignalDetected, signal)); err != nil || calls.kind != chart.SignalDetected {

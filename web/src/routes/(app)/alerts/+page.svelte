@@ -4,7 +4,8 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import { isTelegramLink, parseTickers } from '#lib/alerts/alerts.ts';
 	import Notice from '#lib/components/Notice.svelte';
-	import { formatDay, formatMoment, formatPrice } from '#lib/i18n/format.ts';
+	import { describeNotification } from '#lib/alerts/describe.ts';
+	import { formatMoment } from '#lib/i18n/format.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -17,6 +18,9 @@
 	let bearish = $state(true);
 	let onConfirm = $state(true);
 	let telegram = $state(false);
+	let watchLevels = $state(true);
+	let watchSetups = $state(true);
+	let watchIdeas = $state(true);
 	let tickers = $state('');
 	$effect.pre(() => {
 		const r = data.rule;
@@ -24,10 +28,14 @@
 		bearish = r?.bearish ?? true;
 		onConfirm = r?.on_confirm ?? true;
 		telegram = r?.telegram ?? false;
+		watchLevels = r?.watch_levels ?? true;
+		watchSetups = r?.watch_setups ?? true;
+		watchIdeas = r?.watch_ideas ?? true;
 		tickers = r?.tickers.join(', ') ?? '';
 	});
 	const parsed = $derived(parseTickers(tickers));
-	const valid = $derived((bullish || bearish) && parsed.invalid.length === 0 && parsed.tickers.length <= 50);
+	const asks = $derived(bullish || bearish || watchLevels || watchSetups || watchIdeas);
+	const valid = $derived(asks && parsed.invalid.length === 0 && parsed.tickers.length <= 50);
 	let link = $state<Schemas['TelegramLink'] | undefined>();
 
 	const save = (e: SubmitEvent) => {
@@ -35,7 +43,16 @@
 		return action.run(async () => {
 			await call(
 				api.PUT('/api/v1/alerts/rules', {
-					body: { bullish, bearish, tickers: parsed.tickers, on_confirm: onConfirm, telegram }
+					body: {
+						bullish,
+						bearish,
+						tickers: parsed.tickers,
+						on_confirm: onConfirm,
+						telegram,
+						watch_levels: watchLevels,
+						watch_setups: watchSetups,
+						watch_ideas: watchIdeas
+					}
 				})
 			);
 			await invalidateAll();
@@ -61,18 +78,6 @@
 			await call(api.POST('/api/v1/notifications/read'));
 			await invalidate('app:notifications');
 		}, t('alerts.read_done'));
-
-	function describe(n: Schemas['Notification']): string {
-		const values = {
-			ticker: n.ticker,
-			direction: t(`signals.${n.direction}`).toLowerCase(),
-			day: formatDay(n.date),
-			level: formatPrice(n.level)
-		};
-		return n.kind === 'confirmed' && n.confirmed_on
-			? t('alerts.kind_confirmed', { ...values, confirmed: formatDay(n.confirmed_on) })
-			: t('alerts.kind_detected', values);
-	}
 </script>
 
 <svelte:head><title>{t('alerts.title')} | b3core</title></svelte:head>
@@ -85,20 +90,27 @@
 	{#if !data.rule}<p class="small">{t('alerts.no_rule')}</p>{/if}
 	<form class="stack" onsubmit={save}>
 		<fieldset>
+			<legend>{t('alerts.watch')}</legend>
+			<label><input type="checkbox" bind:checked={watchLevels} /> {t('alerts.watch_levels')}</label>
+			<label><input type="checkbox" bind:checked={watchSetups} /> {t('alerts.watch_setups')}</label>
+			<label><input type="checkbox" bind:checked={watchIdeas} /> {t('alerts.watch_ideas')}</label>
+		</fieldset>
+		<fieldset>
+			<legend>{t('alerts.breakouts')}</legend>
 			<label><input type="checkbox" bind:checked={bullish} /> {t('alerts.bullish')}</label>
 			<label><input type="checkbox" bind:checked={bearish} /> {t('alerts.bearish')}</label>
 			<label><input type="checkbox" bind:checked={onConfirm} /> {t('alerts.on_confirm')}</label>
 			<label>
-				<input type="checkbox" bind:checked={telegram} disabled={!data.telegram.available} />
-				{t('alerts.telegram')}
+				{t('alerts.tickers')}
+				<input bind:value={tickers} autocomplete="off" spellcheck="false" aria-describedby="tickers-help" />
 			</label>
 		</fieldset>
-		{#if !bullish && !bearish}<p class="warn small" role="alert">{t('alerts.no_direction')}</p>{/if}
-		<label>
-			{t('alerts.tickers')}
-			<input bind:value={tickers} autocomplete="off" spellcheck="false" aria-describedby="tickers-help" />
-		</label>
 		<p id="tickers-help" class="small">{t('alerts.tickers_help')}</p>
+		<label>
+			<input type="checkbox" bind:checked={telegram} disabled={!data.telegram.available} />
+			{t('alerts.telegram')}
+		</label>
+		{#if !asks}<p class="warn small" role="alert">{t('alerts.nothing')}</p>{/if}
 		{#if parsed.invalid.length}
 			<p class="warn small" role="alert">
 				{t('alerts.tickers_invalid', { list: parsed.invalid.join(', ') })}
@@ -153,10 +165,14 @@
 		<ul class="inbox">
 			{#each data.inbox.items as n (n.id)}
 				<li class={{ unread: !n.read_at }}>
-					<span class={n.direction === 'bullish' ? 'gain' : 'loss'} aria-hidden="true">
-						{n.direction === 'bullish' ? '▲' : '▼'}
-					</span>
-					<a href="/assets/{encodeURIComponent(n.ticker)}">{describe(n)}</a>
+					{#if n.direction}
+						<span class={n.direction === 'bullish' ? 'gain' : 'loss'} aria-hidden="true">
+							{n.direction === 'bullish' ? '▲' : '▼'}
+						</span>
+					{:else}
+						<span aria-hidden="true">●</span>
+					{/if}
+					<a href="/assets/{encodeURIComponent(n.ticker)}">{describeNotification(n)}</a>
 					{#if !n.read_at}<span class="badge">{t('alerts.new')}</span>{/if}
 					<span class="small">{formatMoment(n.created_at)}</span>
 				</li>
@@ -178,12 +194,16 @@
 		padding: 0;
 		margin: 0;
 	}
-	fieldset label {
+	legend {
+		font-weight: 600;
+		margin-bottom: 0.25rem;
+	}
+	label:has(> input[type='checkbox']) {
 		display: flex;
 		gap: 0.5rem;
 		align-items: center;
 	}
-	fieldset input {
+	input[type='checkbox'] {
 		width: auto;
 	}
 	.actions {

@@ -5,6 +5,7 @@ const en = {
 	'error.NOT_AUTHENTICATED': 'Your session has ended. Log in again.',
 	'error.FORBIDDEN': 'You do not have the right to do this.',
 	'error.NOT_FOUND': 'This does not exist, or no longer does.',
+	'error.WATCHLIST_FULL': 'The watchlist holds at most 50 shares, and 10 entries on each. Remove one first.',
 	'error.ALREADY_RESOLVED':
 		'Somebody has already retried or archived this. Reload the page to see its state.',
 	'error.ALREADY_QUEUED': 'This job is already queued or running for that day.',
@@ -49,6 +50,7 @@ const pt: Record<keyof typeof en, string> = {
 	'error.NOT_AUTHENTICATED': 'Sua sessão terminou. Entre de novo.',
 	'error.FORBIDDEN': 'Você não tem permissão para fazer isto.',
 	'error.NOT_FOUND': 'Isto não existe, ou não existe mais.',
+	'error.WATCHLIST_FULL': 'O Acompanhar tem no máximo 50 ações, e 10 entradas em cada. Remova uma antes.',
 	'error.ALREADY_RESOLVED':
 		'Alguém já tentou de novo ou arquivou isto. Recarregue a página para ver o estado.',
 	'error.ALREADY_QUEUED': 'Esta tarefa já está na fila ou rodando para esse dia.',

@@ -4,6 +4,7 @@ type SignalQuery = NonNullable<operations['listSignals']['parameters']['query']>
 
 const directions = ['bullish', 'bearish'] as const;
 const statuses = ['pending', 'confirmed'] as const;
+export const setups = ['rsi_early_breakout', 'rsi_divergence', 'bollinger_reentry'] as const;
 const share = /^[A-Z][A-Z0-9]{3}[0-9]{1,2}$/;
 
 /** The filters of the list of signals, from the address of the page. */
@@ -12,6 +13,8 @@ export function signalQuery(params: URLSearchParams): SignalQuery {
 	const direction = params.get('direction');
 	const status = params.get('status');
 	const cursor = params.get('cursor');
+	const setup = params.get('setup');
+	if (setups.some((s) => s === setup)) query.setup = setup as SignalQuery['setup'];
 	if (directions.some((d) => d === direction)) query.direction = direction as SignalQuery['direction'];
 	if (statuses.some((s) => s === status)) query.status = status as SignalQuery['status'];
 	if (cursor) query.cursor = cursor;

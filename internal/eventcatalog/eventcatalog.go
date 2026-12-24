@@ -43,6 +43,8 @@ func typeName(t reflect.Type) (string, error) {
 		return "uuid", nil
 	}
 	switch t.Kind() {
+	case reflect.Pointer:
+		return typeName(t.Elem())
 	case reflect.String:
 		return "string", nil
 	case reflect.Int:

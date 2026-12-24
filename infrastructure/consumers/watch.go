@@ -1,0 +1,47 @@
+package consumers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/internal/eventwire"
+	"github.com/adirkuhn/b3core/internal/tenant"
+)
+
+// Checker checks the watchlists against a session.
+type Checker interface {
+	Execute(ctx context.Context, date time.Time, origin events.Origin) error
+}
+
+// WatchChecker checks the watchlists when a session is analysed. The
+// watchlists belong to other tenants than the event, so the work leaves the
+// transaction of the event and opens one per tenant; it adds nothing twice
+// when it runs again.
+type WatchChecker struct{ checker Checker }
+
+var _ Handler = (*WatchChecker)(nil)
+
+// NewWatchChecker returns the handler.
+func NewWatchChecker(c Checker) *WatchChecker { return &WatchChecker{c} }
+
+// Name implements Handler.
+func (h *WatchChecker) Name() string { return "watch_checker" }
+
+// EventType implements Handler.
+func (h *WatchChecker) EventType() string { return events.TypeSessionAnalysed }
+
+// Handle implements Handler.
+func (h *WatchChecker) Handle(ctx context.Context, event eventwire.Envelope) error {
+	var payload events.SessionPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("decode payload: %w", err)
+	}
+	date, err := time.Parse(time.DateOnly, payload.Date)
+	if err != nil {
+		return fmt.Errorf("session date: %w", err)
+	}
+	return h.checker.Execute(tenant.Detached(ctx), date, originOf(event))
+}

@@ -140,6 +140,23 @@ func TestFromScenariosToJournal(t *testing.T) {
 	if none, total, err := browseIdeas.Execute(t.Context(), strategy.IdeaFilter{Underlying: "NONE3", Limit: 1}); err != nil || len(none) != 0 || total != 0 {
 		t.Errorf("unknown asset = %+v, %d, %v", none, total, err)
 	}
+	// The watchlists read the best idea of each structure of a session.
+	if err := app.WithTenant(t.Context(), settings.SystemTenant, func(ctx context.Context) error {
+		got, err := scenarios.Ideas(ctx, today, []string{"ABCD4", "NONE3"})
+		seen := map[strategy.Structure]bool{}
+		for _, s := range got {
+			if s.Underlying != "ABCD4" || !s.Date.Equal(today) || s.Idea == nil || seen[s.Structure] {
+				t.Errorf("Ideas() has %+v", s)
+			}
+			seen[s.Structure] = true
+		}
+		if len(got) == 0 {
+			t.Error("Ideas() is empty")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	ana, rui := seedUser(t), seedUser(t)
 	analyse := appmarket.NewAnalyseAsset(app, prices, plain)

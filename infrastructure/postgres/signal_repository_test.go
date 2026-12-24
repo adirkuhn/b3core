@@ -121,3 +121,59 @@ func TestSignalRepositoryTellsWhatChanged(t *testing.T) {
 		t.Error("the app role may change signals")
 	}
 }
+
+// A re-entry in a Bollinger band has no level to confirm.
+func TestSignalsWithoutALevel(t *testing.T) {
+	resetSignals(t)
+	tradedDays(t, thursday, friday)
+	var r postgres.SignalRepository
+	reentry := chart.Signal{Ticker: "ABCD3", Setup: chart.Setup{Name: chart.BollingerReentry, Direction: chart.Bearish, Date: friday}}
+	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
+		saved, err := r.Save(ctx, []chart.Signal{reentry})
+		if len(saved) != 1 || !saved[0].New || saved[0].Setup.Level != nil || saved[0].Setup.Status != "" {
+			t.Errorf("Save() = %+v", saved)
+		}
+		return err
+	})
+	asSystem(t, pgtest.AppRole)(func(ctx context.Context) error {
+		got, _, err := r.List(ctx, chart.SignalFilter{Since: thursday, Setup: chart.BollingerReentry, Limit: 10})
+		if len(got) != 1 || got[0].Setup.Level != nil || got[0].Setup.Status != "" {
+			t.Errorf("List() = %+v", got)
+		}
+		return err
+	})
+	for _, bad := range []string{
+		"INSERT INTO chart_signals (ticker, setup, direction, date, status) VALUES ('ABCD3', 'rsi_divergence', 'bullish', '2026-12-18', 'pending')",
+		"INSERT INTO chart_signals (ticker, setup, direction, date, level, status) VALUES ('ABCD3', 'bollinger_reentry', 'bullish', '2026-12-17', 3, 'pending')",
+	} {
+		if _, err := connectAs(t, pgtest.IngestRole).Exec(t.Context(), bad); err == nil {
+			t.Errorf("accepted: %s", bad)
+		}
+	}
+}
+
+// The watchlists read what a session found or confirmed for some shares.
+func TestSignalsOfASession(t *testing.T) {
+	resetSignals(t)
+	tradedDays(t, thursday, friday)
+	var r postgres.SignalRepository
+	level := 12.5
+	found := chart.Signal{Ticker: "ABCD3", Setup: chart.Setup{Name: chart.RSIDivergence, Direction: chart.Bearish, Date: friday,
+		Level: &level, Status: chart.SetupPending}}
+	confirmed := chart.Signal{Ticker: "ABCD3", Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bullish, Date: thursday,
+		Level: &level, Status: chart.SetupConfirmed, ConfirmedOn: &friday}}
+	older := chart.Signal{Ticker: "ABCD3", Setup: chart.Setup{Name: chart.BollingerReentry, Direction: chart.Bullish, Date: thursday}}
+	other := chart.Signal{Ticker: "XFUN11", Setup: chart.Setup{Name: chart.BollingerReentry, Direction: chart.Bullish, Date: friday}}
+	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
+		_, err := r.Save(ctx, []chart.Signal{found, confirmed, older, other})
+		return err
+	})
+	asSystem(t, pgtest.AppRole)(func(ctx context.Context) error {
+		got, err := r.Session(ctx, friday, []string{"ABCD3"})
+		if err != nil || len(got) != 2 || got[0].Setup.Name != chart.RSIDivergence || got[1].Setup.Name != chart.RSIEarlyBreakout ||
+			got[1].Setup.ConfirmedOn == nil {
+			t.Errorf("Session() = %+v, %v", got, err)
+		}
+		return err
+	})
+}
