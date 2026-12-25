@@ -84,6 +84,15 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 	}
 	analyse := market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values)
 	screener := fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, values)
+	// The first screen should not pay for reading the whole market.
+	go func() {
+		started := time.Now()
+		if err := screener.Warm(ctx); err != nil {
+			log.Warn("screener not warmed", "error", err)
+			return
+		}
+		log.Info("screener warmed", "took", time.Since(started).String())
+	}()
 	trades := journal.Store{Transactor: transactor, Suggestions: postgres.SuggestionRepository{}, Trades: postgres.TradeRepository{},
 		Recorder: recorder, Clock: now}
 	folio := portfolio.Deps{Transactor: transactor, Store: postgres.PortfolioRepository{}, Recorder: recorder, Clock: now}

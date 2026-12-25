@@ -26,6 +26,15 @@ type reader struct {
 	sessions  int
 	closes    map[string][]float64
 	asked     []string
+	version   string
+	loads     int
+}
+
+func (r *reader) Version(ctx context.Context) (string, error) {
+	if ctx.Value(inTx{}) == nil {
+		return "", errors.New("outside a transaction")
+	}
+	return r.version, nil
 }
 
 func (r *reader) Closes(_ context.Context, tickers []string, sessions int) (map[string][]float64, error) {
@@ -37,6 +46,7 @@ func (r *reader) Closes(_ context.Context, tickers []string, sessions int) (map[
 }
 
 func (r *reader) Companies(ctx context.Context) ([]appfundamentals.CompanyData, error) {
+	r.loads++
 	if ctx.Value(inTx{}) == nil {
 		return nil, errors.New("outside a transaction")
 	}
@@ -347,5 +357,39 @@ func TestScreenShowsTheTrendAndSortsByMarketMeasures(t *testing.T) {
 		if !s.Valid() {
 			t.Errorf("%s is not valid", s)
 		}
+	}
+}
+
+func TestScreenReadsTheMarketOncePerVersionOfTheData(t *testing.T) {
+	end := calendar.Date(2025, 12, 31)
+	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3"), Flows: perShare(years(1, 1, 1, 1, 1, 2), 5),
+		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 5}}}
+	r := &reader{version: "2026-12-22", companies: []appfundamentals.CompanyData{c},
+		quotes: map[string]appfundamentals.Quote{"GOOD3": {Close: 2, Day: calendar.Date(2026, 12, 22), Liquidity: 3e6}},
+		closes: map[string][]float64{"GOOD3": {1.9, 2}}}
+	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
+	user := identity.Identity{TenantID: uuid.New()}
+	for range 3 {
+		got, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user})
+		if err != nil || len(got.Rows) != 1 || len(got.Rows[0].Closes) != 2 {
+			t.Fatalf("rows = %+v, %v", got.Rows, err)
+		}
+	}
+	if _, err := uc.Company(context.Background(), user, "GOOD3"); err != nil {
+		t.Fatal(err)
+	}
+	if r.loads != 1 || len(r.asked) != 1 {
+		t.Errorf("loads = %d, closes asked %v", r.loads, r.asked)
+	}
+	// A new session or a new import reads the market again.
+	r.version, r.quotes["GOOD3"] = "2026-12-23", appfundamentals.Quote{Close: 3, Day: calendar.Date(2026, 12, 23), Liquidity: 3e6}
+	got, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user})
+	if err != nil || r.loads != 2 || got.Rows[0].Quote.Close != 3 {
+		t.Errorf("after a new version: loads %d, %+v, %v", r.loads, got.Rows, err)
+	}
+	// Warm reads it ahead of the first screen.
+	r.version = "2026-12-24"
+	if err := uc.Warm(context.Background()); err != nil || r.loads != 3 {
+		t.Errorf("warm: %v, loads %d", err, r.loads)
 	}
 }

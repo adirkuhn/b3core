@@ -152,3 +152,36 @@ func TestClosesAreTheLastSessionsOldestFirst(t *testing.T) {
 		return nil
 	})
 }
+
+func TestTheVersionOfTheDataFollowsSessionsAndImports(t *testing.T) {
+	fillMarket(t, 3)
+	var repo postgres.FundamentalsRepository
+	read := asSystem(t, pgtest.AppRole)
+	version := func() (v string) {
+		read(func(ctx context.Context) (err error) {
+			v, err = repo.Version(ctx)
+			return err
+		})
+		return v
+	}
+	first := version()
+	if first == "" || version() != first {
+		t.Fatalf("version = %q, then %q", first, version())
+	}
+	admin := pgtest.ConnectAsAdmin(t)
+	exec(t, admin, "INSERT INTO cvm_archives (name, stamp, imported_at) VALUES ('dfp_cia_aberta_2025', 'x', now() + interval '1 day') ON CONFLICT (name) DO UPDATE SET imported_at = excluded.imported_at")
+	afterImport := version()
+	if afterImport == first {
+		t.Errorf("an import kept the version %q", first)
+	}
+	exec(t, admin, `INSERT INTO daily_bars (ticker, date, open, high, low, close, average, trades, quantity, volume)
+		SELECT ticker, date + 1, open, high, low, close, average, trades, quantity, volume FROM daily_bars ORDER BY date DESC LIMIT 1`)
+	if version() == afterImport {
+		t.Errorf("a new session kept the version %q", afterImport)
+	}
+	// The app reads the time of an import, not what was imported.
+	var stamps bool
+	if err := admin.QueryRow(t.Context(), "SELECT has_column_privilege('b3core_app', 'cvm_archives', 'stamp', 'SELECT')").Scan(&stamps); err != nil || stamps {
+		t.Errorf("the app reads the stamps of the archives: %v", err)
+	}
+}

@@ -439,7 +439,22 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 	return out, nil
 }
 
-// Quotes implements appfundamentals.Reader.
+// Version implements appfundamentals.Reader: the last session, the last
+// import of a B3 file and the last import of the CVM.
+func (FundamentalsRepository) Version(ctx context.Context) (string, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	var version string
+	err = tx.Raw(`SELECT concat_ws('|', (SELECT max(date) FROM daily_bars), (SELECT max(imported_at) FROM b3_file_sessions),
+		(SELECT max(imported_at) FROM cvm_archives))`).Scan(&version).Error
+	if err != nil {
+		return "", fmt.Errorf("version of the data: %w", err)
+	}
+	return version, nil
+}
+
 // Closes returns the last closes of each ticker, oldest first.
 func (FundamentalsRepository) Closes(ctx context.Context, tickers []string, sessions int) (map[string][]float64, error) {
 	tx, err := txctx.FromContext(ctx)

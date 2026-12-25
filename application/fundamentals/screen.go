@@ -3,8 +3,12 @@ package fundamentals
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
+	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/adirkuhn/b3core/application"
 	"github.com/adirkuhn/b3core/domain/fundamentals"
@@ -34,6 +38,9 @@ type Quote struct {
 
 // Reader reads the stored data of the screener.
 type Reader interface {
+	// Version changes whenever the data below may have: a new session or a
+	// new import of the CVM.
+	Version(ctx context.Context) (string, error)
 	Companies(ctx context.Context) ([]CompanyData, error)
 	// Company returns the company that lists a ticker, or
 	// fundamentals.ErrUnknownCompany.
@@ -162,11 +169,82 @@ type Screen struct {
 	tx       application.Transactor
 	reader   Reader
 	settings Settings
+
+	// The market changes once a session, so it is read once per version of
+	// the data and shared by every screen. It holds only public data.
+	mu     sync.Mutex
+	market *listed
+}
+
+// listed is what every screen reads: the companies, their quotes and the
+// closes of the shares that trade.
+type listed struct {
+	version   string
+	sessions  int
+	companies []CompanyData
+	quotes    map[string]Quote
+	closes    map[string][]float64
 }
 
 // NewScreen wires the use case.
 func NewScreen(tx application.Transactor, reader Reader, settings Settings) *Screen {
-	return &Screen{tx, reader, settings}
+	return &Screen{tx: tx, reader: reader, settings: settings}
+}
+
+// Warm reads the market ahead of the first screen.
+func (uc *Screen) Warm(ctx context.Context) error {
+	var values map[string]string
+	err := uc.tx.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
+		values, err = uc.settings.All(ctx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	_, _, sessions := settings.Values(values).Screen()
+	_, err = uc.marketOf(ctx, settings.SystemTenant, sessions)
+	return err
+}
+
+// marketOf returns the market of the current version of the data, reading it
+// when the version or the sessions of liquidity changed. The data has no
+// tenant; the tenant only opens the transaction.
+func (uc *Screen) marketOf(ctx context.Context, tenant uuid.UUID, sessions int) (*listed, error) {
+	uc.mu.Lock()
+	defer uc.mu.Unlock()
+	var m *listed
+	err := uc.tx.WithTenant(ctx, tenant, func(ctx context.Context) error {
+		version, err := uc.reader.Version(ctx)
+		if err != nil {
+			return err
+		}
+		if c := uc.market; c != nil && c.version == version && c.sessions == sessions {
+			m = c
+			return nil
+		}
+		fresh := &listed{version: version, sessions: sessions}
+		if fresh.companies, err = uc.reader.Companies(ctx); err != nil {
+			return err
+		}
+		if fresh.quotes, err = uc.reader.Quotes(ctx, sessions); err != nil {
+			return err
+		}
+		var tickers []string
+		for t := range freshQuotes(fresh.quotes) {
+			tickers = append(tickers, t)
+		}
+		slices.Sort(tickers)
+		if fresh.closes, err = uc.reader.Closes(ctx, tickers, trendSessions); err != nil {
+			return err
+		}
+		m = fresh
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the market: %w", err)
+	}
+	uc.market = m
+	return m, nil
 }
 
 // Execute returns the shares that trade at least the least traded value, in
@@ -187,19 +265,11 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 		minLiquidity = *input.MinLiquidity
 	}
 	out.Thresholds, out.MinLiquidity = th, minLiquidity
-	var companies []CompanyData
-	var quotes map[string]Quote
-	err = uc.tx.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {
-		if companies, err = uc.reader.Companies(ctx); err != nil {
-			return err
-		}
-		quotes, err = uc.reader.Quotes(ctx, sessions)
-		return err
-	})
+	m, err := uc.marketOf(ctx, input.User.TenantID, sessions)
 	if err != nil {
 		return Screened{}, err
 	}
-	fresh := freshQuotes(quotes)
+	companies, fresh := m.companies, freshQuotes(m.quotes)
 	sectors := map[string]bool{}
 	for _, c := range companies {
 		if c.Balance == nil || len(c.Capitals) == 0 || len(c.Flows) == 0 {
@@ -234,9 +304,7 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 			out.Rows = append(out.Rows, Row{Ticker: l.Ticker, Class: l.Class, Company: company, Quote: fresh[l.Ticker], Evaluation: evaluation})
 		}
 	}
-	if err := uc.trends(ctx, input.User, out.Rows); err != nil {
-		return Screened{}, err
-	}
+	trends(m.closes, out.Rows)
 	evaluations := make([]fundamentals.Evaluation, len(out.Rows))
 	for i, r := range out.Rows {
 		evaluations[i] = r.Evaluation
@@ -259,22 +327,7 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 }
 
 // trends gives each row its last closes and the change of its last session.
-func (uc *Screen) trends(ctx context.Context, user identity.Identity, rows []Row) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	tickers := make([]string, len(rows))
-	for i, r := range rows {
-		tickers[i] = r.Ticker
-	}
-	var closes map[string][]float64
-	err := uc.tx.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
-		closes, err = uc.reader.Closes(ctx, tickers, trendSessions)
-		return err
-	})
-	if err != nil {
-		return err
-	}
+func trends(closes map[string][]float64, rows []Row) {
 	for i := range rows {
 		c := closes[rows[i].Ticker]
 		rows[i].Closes = c
@@ -282,7 +335,6 @@ func (uc *Screen) trends(ctx context.Context, user identity.Identity, rows []Row
 			rows[i].Change = new(c[n-1]/c[n-2] - 1)
 		}
 	}
-	return nil
 }
 
 // compareBy orders two rows by the chosen sort, the unknown values last. The
@@ -405,26 +457,24 @@ func (uc *Screen) Company(ctx context.Context, user identity.Identity, ticker st
 		return Detail{}, err
 	}
 	th, _, sessions := settings.Values(values).Screen()
+	m, err := uc.marketOf(ctx, user.TenantID, sessions)
+	if err != nil {
+		return Detail{}, err
+	}
 	var d Detail
 	err = uc.tx.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
-		if d.CompanyData, err = uc.reader.Company(ctx, ticker); err != nil {
-			return err
-		}
-		all, err := uc.reader.Quotes(ctx, sessions)
-		if err != nil {
-			return err
-		}
-		fresh := freshQuotes(all)
-		d.Quotes = map[string]Quote{}
-		for _, l := range d.Company.Listings {
-			if q, ok := fresh[l.Ticker]; ok {
-				d.Quotes[l.Ticker] = q
-			}
-		}
-		return nil
+		d.CompanyData, err = uc.reader.Company(ctx, ticker)
+		return err
 	})
 	if err != nil {
 		return Detail{}, err
+	}
+	fresh := freshQuotes(m.quotes)
+	d.Quotes = map[string]Quote{}
+	for _, l := range d.Company.Listings {
+		if q, ok := fresh[l.Ticker]; ok {
+			d.Quotes[l.Ticker] = q
+		}
 	}
 	d.Evaluation, d.Thresholds = Evaluate(d.CompanyData, d.Quotes, th), th
 	d.Shares = Shares(d.CompanyData, d.Quotes)
