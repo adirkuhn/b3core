@@ -7,6 +7,7 @@
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatChange, formatDay, formatMarketMoment, formatPrice, formatTime } from '#lib/i18n/format.ts';
 	import { decisionText } from '#lib/market/explain.ts';
+	import WatchPlan from '#lib/market/WatchPlan.svelte';
 	import Distances from '#lib/market/Distances.svelte';
 	import MarketChart from '#lib/market/MarketChart.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
@@ -157,7 +158,13 @@
 			>
 				<h2>{decision.title}</h2>
 				<p>{decision.reason}</p>
-				{#if decision.against}<p class="against">{decision.against}</p>{/if}
+				{#if data.analysis.watch && chart.decision.direction}
+					<WatchPlan
+						watch={data.analysis.watch}
+						direction={chart.decision.direction}
+						close={data.analysis.close}
+					/>
+				{:else if decision.against}<p class="against">{decision.against}</p>{/if}
 				{#if fresh}
 					<Distances
 						quote={fresh}

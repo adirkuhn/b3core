@@ -40,6 +40,9 @@ type Analysis struct {
 	// without enough history is left out, and Agreement is nil without any.
 	Horizons  []chart.HorizonAnalysis
 	Agreement *chart.Agreement
+	// Watch is what to observe after a decision with a direction, set by
+	// AnalyseAsset.
+	Watch *chart.Watch
 	// Outdated is set by AnalyseAsset when the market misses sessions before
 	// the day asked for, as while the history import runs: the analysis does
 	// not describe today. An asset that did not trade is not outdated.
@@ -80,9 +83,13 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 	if len(bars) == 0 {
 		return Analysis{}, market.ErrAssetNotFound
 	}
-	a := Analyse(bars[max(0, len(bars)-AnalysedBars):], settings.Values(values).Thresholds())
+	thresholds := settings.Values(values).Thresholds()
+	a := Analyse(bars[max(0, len(bars)-AnalysedBars):], thresholds)
 	a.Bracket = strategy.BracketOf(a.VolatilityRank, settings.Values(values).Rules())
 	a.Horizons, a.Agreement = ReadHorizons(bars)
+	if a.Chart != nil {
+		a.Watch = chart.WatchOf(adjusted(bars), *a.Chart, a.Horizons, thresholds)
+	}
 	a.Outdated = market.Outdated(newest, date)
 	return a, nil
 }
@@ -90,17 +97,22 @@ func (uc *AnalyseAsset) Execute(ctx context.Context, ticker string, date time.Ti
 // ReadHorizons reads the horizons of the bars, adjusted for splits, and how
 // they agree.
 func ReadHorizons(bars []market.AssetBar) ([]chart.HorizonAnalysis, *chart.Agreement) {
-	prices := make([]chart.Bar, len(bars))
-	for i, b := range bars {
-		prices[i] = b.Bar
-	}
-	prices = chart.Adjusted(prices)
+	prices := adjusted(bars)
 	horizons := chart.Horizons(prices)
 	if len(horizons) == 0 {
 		return nil, nil
 	}
 	agreement := chart.Agree(horizons, prices[len(prices)-1].Close)
 	return horizons, &agreement
+}
+
+// adjusted are the prices of the bars, adjusted for splits.
+func adjusted(bars []market.AssetBar) []chart.Bar {
+	prices := make([]chart.Bar, len(bars))
+	for i, b := range bars {
+		prices[i] = b.Bar
+	}
+	return chart.Adjusted(prices)
 }
 
 // Analyse describes the last of the given bars, of which there must be one.

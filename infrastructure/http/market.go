@@ -246,7 +246,47 @@ type analysisView struct {
 	Calendar       calendarView   `json:"calendar"`
 	Horizons       []horizonView  `json:"horizons"`
 	Agreement      *agreementView `json:"agreement,omitempty"`
+	Watch          *watchView     `json:"watch,omitempty"`
 	Outdated       bool           `json:"outdated"`
+}
+
+type turnView struct {
+	Horizon string  `json:"horizon"`
+	Price   float64 `json:"price"`
+}
+
+type watchHistoryView struct {
+	Episodes int  `json:"episodes"`
+	Target   int  `json:"target"`
+	Stop     int  `json:"stop"`
+	ToTarget *int `json:"to_target,omitempty"`
+	ToStop   *int `json:"to_stop,omitempty"`
+}
+
+type watchView struct {
+	Confirm     float64           `json:"confirm"`
+	Target      float64           `json:"target"`
+	Projected   bool              `json:"projected"`
+	Stop        *float64          `json:"stop,omitempty"`
+	RewardRisk  *float64          `json:"reward_risk,omitempty"`
+	Pace        int               `json:"pace"`
+	Turns       []turnView        `json:"turns"`
+	History     *watchHistoryView `json:"history,omitempty"`
+	VolumeRatio *float64          `json:"volume_ratio,omitempty"`
+	RSI         float64           `json:"rsi"`
+}
+
+func viewWatch(w *chart.Watch) *watchView {
+	if w == nil {
+		return nil
+	}
+	v := &watchView{Confirm: w.Confirm, Target: w.Target, Projected: w.Projected, Stop: w.Stop, RewardRisk: w.RewardRisk, Pace: w.Pace,
+		Turns:       mapped(w.Turns, func(t chart.Turn) turnView { return turnView{Horizon: string(t.Horizon), Price: t.Price} }),
+		VolumeRatio: w.VolumeRatio, RSI: w.RSI}
+	if h := w.History; h != nil {
+		v.History = &watchHistoryView{Episodes: h.Episodes, Target: h.Target, Stop: h.Stop, ToTarget: h.ToTarget, ToStop: h.ToStop}
+	}
+	return v
 }
 
 type averageView struct {
@@ -432,7 +472,7 @@ func viewCalendar(c calendar.Context) calendarView {
 
 func viewAnalysis(a appmarket.Analysis) analysisView {
 	view := analysisView{Ticker: a.Ticker, Date: formatDate(a.Date), Close: a.Close, Sessions: a.Sessions,
-		Volatility: a.Volatility, Calendar: viewCalendar(a.Calendar), Outdated: a.Outdated}
+		Volatility: a.Volatility, Calendar: viewCalendar(a.Calendar), Outdated: a.Outdated, Watch: viewWatch(a.Watch)}
 	if c := a.Chart; c != nil {
 		view.Chart = &chartView{
 			Regime: string(c.Regime), Score: c.Score, Candle: string(c.Candle), Support: c.Support, Resistance: c.Resistance,

@@ -1853,6 +1853,69 @@ export interface components {
             /** @description The short (60 daily sessions, EMA 21), medium (250 sessions, SMA 50) and long (104 weeks, SMA of 40 weeks) horizons, in that order. A horizon without enough history since the last corporate action is left out. */
             horizons: components["schemas"]["HorizonAnalysis"][];
             agreement?: components["schemas"]["Agreement"];
+            watch?: components["schemas"]["Watch"];
+        };
+        /**
+         * @description What to observe after a decision with a direction. Absent without one. It tells no date: the history says how long the same decision took on this share before, which is no forecast
+         * @example {
+         *       "confirm": 41.9,
+         *       "target": 44,
+         *       "projected": false,
+         *       "stop": 38.73,
+         *       "reward_risk": 0.9,
+         *       "pace": 3,
+         *       "turns": [
+         *         {
+         *           "horizon": "short",
+         *           "price": 42.1
+         *         },
+         *         {
+         *           "horizon": "medium",
+         *           "price": 44.6
+         *         }
+         *       ],
+         *       "history": {
+         *         "episodes": 7,
+         *         "target": 4,
+         *         "stop": 2,
+         *         "to_target": 6,
+         *         "to_stop": 3
+         *       },
+         *       "volume_ratio": 1.3,
+         *       "rsi": 56
+         *     }
+         */
+        Watch: {
+            /** @description The close that confirms the decision */
+            confirm: number;
+            /** @description The nearest level at least half a usual day (ATR) beyond the close */
+            target: number;
+            /** @description No level is beyond the close */
+            projected: boolean;
+            /** @description Where the idea fails */
+            stop?: number;
+            /** @description The distance to the target over the distance to the stop */
+            reward_risk?: number;
+            /** @description How many usual days (ATR) the target is from the close */
+            pace: number;
+            /** @description For each horizon whose trend goes against the decision, the close (weekly for the long one) that brings the price back to the side of its average, which ends the trend against */
+            turns: {
+                horizon: components["schemas"]["Horizon"];
+                price: number;
+            }[];
+            /** @description The same decision in the last 500 sessions, each run of sessions counted once from its first, and what it reached first within 40 sessions */
+            history?: {
+                episodes: number;
+                target: number;
+                stop: number;
+                /** @description Median sessions to the target */
+                to_target?: number;
+                /** @description Median sessions to the stop */
+                to_stop?: number;
+            };
+            /** @description The volume of the last session over its 20-session average */
+            volume_ratio?: number;
+            rsi: number;
         };
         HorizonAnalysis: {
             horizon: components["schemas"]["Horizon"];

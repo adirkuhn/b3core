@@ -2431,6 +2431,63 @@ components:
             horizons, in that order. A horizon without enough history since the last corporate action is left out.
           items: { $ref: "#/components/schemas/HorizonAnalysis" }
         agreement: { $ref: "#/components/schemas/Agreement" }
+        watch: { $ref: "#/components/schemas/Watch" }
+    Watch:
+      type: object
+      additionalProperties: false
+      description: >-
+        What to observe after a decision with a direction. Absent without one. It tells no date: the history says how
+        long the same decision took on this share before, which is no forecast
+      required: [confirm, target, projected, pace, turns, rsi]
+      properties:
+        confirm: { type: number, minimum: 0, description: The close that confirms the decision }
+        target:
+          type: number
+          minimum: 0
+          description: The nearest level at least half a usual day (ATR) beyond the close
+        projected: { type: boolean, description: No level is beyond the close, so the target is two usual days away }
+        stop: { type: number, minimum: 0, description: Where the idea fails }
+        reward_risk: { type: number, minimum: 0, description: The distance to the target over the distance to the stop }
+        pace: { type: integer, minimum: 0, description: How many usual days (ATR) the target is from the close }
+        turns:
+          type: array
+          maxItems: 3
+          description: >-
+            For each horizon whose trend goes against the decision, the close (weekly for the long one) that brings the
+            price back to the side of its average, which ends the trend against
+          items:
+            type: object
+            additionalProperties: false
+            required: [horizon, price]
+            properties:
+              horizon: { $ref: "#/components/schemas/Horizon" }
+              price: { type: number, minimum: 0 }
+        history:
+          type: object
+          additionalProperties: false
+          description: >-
+            The same decision in the last 500 sessions, each run of sessions counted once from its first, and what it
+            reached first within 40 sessions
+          required: [episodes, target, stop]
+          properties:
+            episodes: { type: integer, minimum: 0 }
+            target: { type: integer, minimum: 0 }
+            stop: { type: integer, minimum: 0 }
+            to_target: { type: integer, minimum: 1, description: Median sessions to the target }
+            to_stop: { type: integer, minimum: 1, description: Median sessions to the stop }
+        volume_ratio: { type: number, minimum: 0, description: The volume of the last session over its 20-session average }
+        rsi: { type: number, minimum: 0, maximum: 100 }
+      example:
+        confirm: 41.9
+        target: 44
+        projected: false
+        stop: 38.73
+        reward_risk: 0.9
+        pace: 3
+        turns: [{ horizon: short, price: 42.1 }, { horizon: medium, price: 44.6 }]
+        history: { episodes: 7, target: 4, stop: 2, to_target: 6, to_stop: 3 }
+        volume_ratio: 1.3
+        rsi: 56
     HorizonAnalysis:
       type: object
       additionalProperties: false

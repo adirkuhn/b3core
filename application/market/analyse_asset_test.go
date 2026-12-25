@@ -119,3 +119,18 @@ func TestAnalysisReadsThroughASplit(t *testing.T) {
 		t.Errorf("sessions = %d, chart = %v, %v", got.Sessions, got.Chart != nil, err)
 	}
 }
+
+func TestAnAnalysisWithADirectionSaysWhatToWatch(t *testing.T) {
+	monday := calendar.Date(2026, 12, 21)
+	got, err := app.NewAnalyseAsset(&world{}, barsUntil{last: monday, market: monday}, stored{}).
+		Execute(t.Context(), "ABCD4", calendar.Date(2026, 12, 22))
+	if err != nil || got.Chart == nil {
+		t.Fatalf("chart = %v, %v", got.Chart != nil, err)
+	}
+	if (got.Chart.Decision.Direction != "") != (got.Watch != nil) {
+		t.Errorf("decision %+v, watch %+v", got.Chart.Decision, got.Watch)
+	}
+	if got.Watch != nil && got.Watch.History == nil {
+		t.Error("a watch without its history")
+	}
+}

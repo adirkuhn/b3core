@@ -108,7 +108,10 @@ func (f fakeAnalyse) Execute(_ context.Context, _ string, to time.Time) (appmark
 				Line:      chart.Line{From: chart.Point{Date: friday, Price: 12}, To: chart.Point{Date: friday, Price: 12}},
 				Other:     &chart.Line{From: chart.Point{Date: friday, Price: 9}, To: chart.Point{Date: friday, Price: 9}},
 				Direction: chart.Bullish, Broken: true, Target: new(15.0)}}},
-		Agreement: &chart.Agreement{Kind: chart.Pullback, Direction: chart.TrendUp, Shared: []chart.SharedLevel{{Price: 9.05, Horizons: []chart.Horizon{chart.Short, chart.Long}}}}}, f.err
+		Agreement: &chart.Agreement{Kind: chart.Pullback, Direction: chart.TrendUp, Shared: []chart.SharedLevel{{Price: 9.05, Horizons: []chart.Horizon{chart.Short, chart.Long}}}},
+		Watch: &chart.Watch{Confirm: 9.3, Target: 9.8, Stop: new(8.9), RewardRisk: new(1.5), Pace: 2, RSI: 56, VolumeRatio: new(1.2),
+			Turns:   []chart.Turn{{Horizon: chart.Medium, Price: 9.4}},
+			History: &chart.History{Episodes: 4, Target: 2, Stop: 1, ToTarget: new(6), ToStop: new(3)}}}, f.err
 }
 
 type fakeJobs struct {
