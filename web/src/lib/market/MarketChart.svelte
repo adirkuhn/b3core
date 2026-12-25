@@ -55,6 +55,7 @@
 	} from './indicators.ts';
 	import { barTime, movingAverage, type Point } from './series.ts';
 	import { faded } from './today.ts';
+	import { mergeLevels, recentSignals, zoomRange, type LogicalRange } from './declutter.ts';
 	import { mergeRows, type PlacedStrike, type StrikeInterest } from './workspace.ts';
 
 	let {
@@ -81,7 +82,7 @@
 
 	type Overlay = 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200' | 'bollinger';
 	type Pane = 'volume' | 'rsi' | 'macd' | 'stochastic' | 'adx' | 'obv';
-	type Mark = 'patterns' | 'swings' | 'ladder';
+	type Mark = 'patterns' | 'all_signals' | 'swings' | 'gamma' | 'ladder';
 	const overlays: { key: Overlay; label: string; color: string; style?: LineStyle }[] = $derived([
 		{ key: 'ema9', label: t('chart.ema9'), color: '--average-3' },
 		{ key: 'ema21', label: t('chart.ema21'), color: '--average-4' },
@@ -102,7 +103,9 @@
 	const usable = (m: Mark) => (m === 'ladder' ? !narrow : !isIntraday(interval));
 	const marks: { key: Mark; label: string }[] = $derived([
 		{ key: 'patterns', label: t('chart.patterns') },
+		{ key: 'all_signals', label: t('signal.all') },
 		{ key: 'swings', label: t('chart.swings') },
+		{ key: 'gamma', label: t('chart.gamma') },
 		{ key: 'ladder', label: t('chart.ladder') }
 	]);
 
@@ -121,9 +124,13 @@
 		adx: false,
 		obv: false,
 		patterns: true,
+		all_signals: false,
 		swings: false,
+		gamma: false,
 		ladder: false
 	};
+	// Only the last signals are marked, without text: their names are in the list below and on hover.
+	const signalCount = 5;
 	let shown = $state({ ...usual });
 	let menuOpen = $state(false);
 	const count = $derived(
@@ -172,6 +179,38 @@
 	);
 
 	let box = $state<HTMLDivElement>();
+	// The chart drawn, and the range of bars of the period chosen, for the zoom.
+	let drawnChart = $state.raw<IChartApi>();
+	let fitted = $state.raw<LogicalRange>();
+	function zoom(factor: number, anchor?: number) {
+		const range = drawnChart?.timeScale().getVisibleLogicalRange();
+		if (!drawnChart || !range) return;
+		drawnChart
+			.timeScale()
+			.setVisibleLogicalRange(zoomRange(range, anchor ?? (range.from + range.to) / 2, factor));
+	}
+	function fit() {
+		if (fitted) drawnChart?.timeScale().setVisibleLogicalRange(fitted);
+	}
+	function show(date: string) {
+		const index = bars?.findIndex((b) => b.date === date) ?? -1;
+		const range = drawnChart?.timeScale().getVisibleLogicalRange();
+		if (index < 0 || !range) return;
+		const half = (range.to - range.from) / 2;
+		drawnChart?.timeScale().setVisibleLogicalRange({ from: index - half, to: index + half });
+		hovered = date;
+	}
+	const signals = $derived(
+		interval === 'day' && shown.patterns
+			? recentSignals(
+					analysis.chart?.patterns ?? [],
+					analysis.chart?.setups ?? [],
+					new Set(daily.map((b) => b.date)),
+					shown.all_signals ? Infinity : signalCount
+				)
+			: []
+	);
+	const hoveredSignals = $derived(signals.filter((s) => s.date === legendBar?.date));
 	const dark = $derived(theme.dark);
 	// Small screens have no room for names beside the chart, only for prices on the axis.
 	let narrow = $state(matchMedia('(max-width: 62rem)').matches);
@@ -253,8 +292,9 @@
 				priceFormatter: (p: number) => (Math.abs(p) >= 1e6 ? formatCompact(p) : formatPrice(p))
 			},
 			crosshair: { mode: 0 },
-			handleScroll: { mouseWheel: false },
-			handleScale: { mouseWheel: false }
+			// The wheel scrolls the page; Ctrl + wheel and the pinch zoom, below.
+			handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+			handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true }
 		});
 		// Rising candles are hollow, so that the direction does not depend on colour.
 		const candles = chart.addSeries(CandlestickSeries, {
@@ -443,7 +483,7 @@
 			});
 			drawn.push({ y: 0, text: t('chart.trigger'), value: decision.trigger, color: c });
 		}
-		if (gamma && !idea && !isIntraday(interval)) {
+		if (gamma && shown.gamma && !idea && !isIntraday(interval)) {
 			const wall = (price: number | undefined, text: string, name: string, style: LineStyle) => {
 				if (price === undefined) return;
 				const c = color(name);
@@ -562,24 +602,31 @@
 					: [];
 		const pivots = interval === 'day' ? (analysis.chart?.pivots ?? []) : [];
 		const setups = analysis.chart?.setups ?? [];
+		const marked = new Set(signals.map((s) => s.date));
 		const markers: SeriesMarker<Time>[] = [
-			...(shown.patterns ? patternMarks(patterns.filter((p) => dates.has(p.date))) : []).map((m) => ({
+			...(shown.patterns
+				? patternMarks(
+						patterns.filter((p) => dates.has(p.date) && (interval !== 'day' || marked.has(p.date)))
+					)
+				: []
+			).map((m) => ({
 				time: m.date as Time,
 				position: m.bias === 'bearish' ? ('aboveBar' as const) : ('belowBar' as const),
 				shape:
 					m.bias === 'bearish' ? ('arrowDown' as const) : m.bias ? ('arrowUp' as const) : ('circle' as const),
 				color: color(m.bias === 'bearish' ? '--fall' : m.bias ? '--rise' : '--muted'),
-				text: m.text
+				// Weeks have no list below, so they keep their initials.
+				text: interval === 'day' ? '' : m.text
 			})),
 			...(shown.patterns && interval === 'day'
-				? setupMarks(setups.filter((m) => dates.has(m.date)))
+				? setupMarks(setups.filter((m) => dates.has(m.date) && marked.has(m.date)))
 				: []
 			).map((m) => ({
 				time: m.date as Time,
 				position: m.position,
 				shape: 'square' as const,
 				color: color(m.bias === 'bearish' ? '--fall' : '--rise'),
-				text: m.text
+				text: ''
 			})),
 			...(shown.swings ? pivots.filter((p) => dates.has(p.date)) : []).map((p) => ({
 				time: p.date as Time,
@@ -587,12 +634,23 @@
 				shape: 'circle' as const,
 				size: 0.6,
 				color: color('--muted'),
-				text: formatPrice(p.price)
+				text: ''
 			}))
 		].toSorted((a, b) => String(a.time).localeCompare(String(b.time)));
 		createSeriesMarkers(candles, markers);
 
-		chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - n) - 2, to: data.length + 3 });
+		const range = { from: Math.max(0, data.length - n) - 2, to: data.length + 3 };
+		chart.timeScale().setVisibleLogicalRange(range);
+		drawnChart = chart;
+		fitted = range;
+		// Ctrl + wheel, and the pinch of a trackpad, zoom around the mouse; the wheel alone scrolls the page.
+		const wheel = (event: WheelEvent) => {
+			if (!event.ctrlKey) return;
+			event.preventDefault();
+			const anchor = chart.timeScale().coordinateToLogical(event.offsetX) ?? undefined;
+			zoom(event.deltaY > 0 ? 1.15 : 1 / 1.15, anchor);
+		};
+		box.addEventListener('wheel', wheel, { passive: false });
 		chart.subscribeCrosshairMove(({ time }) => (hovered = time?.toString()));
 
 		// The names, the zones and the open contracts follow the price scale.
@@ -610,8 +668,9 @@
 						? []
 						: [{ top, height: Math.max(2, bottom - top), color: d.color }];
 				});
+				const atr = analysis.chart?.indicators.atr ?? 0;
 				labels = placeLabels(
-					drawn.flatMap((d) => {
+					mergeLevels(drawn, atr / 2, 6, close).flatMap((d) => {
 						const at = y(d.value);
 						return at === null || at < 0 || at > height ? [] : [{ ...d, y: at }];
 					}),
@@ -631,9 +690,12 @@
 		const resized = new ResizeObserver(place);
 		resized.observe(box);
 		place();
+		const node = box;
 		return () => {
 			cancelAnimationFrame(frame);
 			resized.disconnect();
+			node.removeEventListener('wheel', wheel);
+			drawnChart = undefined;
 			chart.remove();
 		};
 	});
@@ -704,6 +766,11 @@
 				{@render choice(t('chart.levels'), 'horizon', choices, horizon, levelChoice, (v) => (horizon = v))}
 			</div>
 		{/if}
+		<div class="seg zoom" role="group" aria-label={t('chart.zoom_help')} title={t('chart.zoom_help')}>
+			<button type="button" aria-label={t('chart.zoom_out')} onclick={() => zoom(1.4)}>−</button>
+			<button type="button" aria-label={t('chart.zoom_in')} onclick={() => zoom(1 / 1.4)}>+</button>
+			<button type="button" onclick={fit}>{t('chart.fit')}</button>
+		</div>
 		<button
 			type="button"
 			class="open"
@@ -767,6 +834,11 @@
 						<span class={legendChange < 0 ? 'fall' : 'rise'}>{formatChange(legendChange)}</span>
 					{/if}
 				</span>
+				{#each hoveredSignals as signal (signal.name)}
+					<span class={signal.bias === 'bearish' ? 'fall' : signal.bias ? 'rise' : ''}>
+						<b>{signal.name}</b>
+					</span>
+				{/each}
 				{#if legendBar.provisional}
 					<span>{t('today.provisional')}</span>
 				{:else}
@@ -832,7 +904,7 @@
 			<span style:--c="var(--accent)">{t('chart.key.figure', { name: figureName(figure.kind) })}</span>
 		{/if}
 		{#if idea}<span style:--c="var(--accent)">{t('chart.key.idea')}</span>{/if}
-		{#if gamma && !idea && !isIntraday(interval)}
+		{#if gamma && shown.gamma && !idea && !isIntraday(interval)}
 			<span style:--c="var(--fall)" style:--s="dashed">{t('chart.key.gamma')}</span>
 		{/if}
 		{#if isIntraday(interval)}
@@ -851,8 +923,77 @@
 		{/if}
 	</figcaption>
 </figure>
+{#if signals.length}
+	<section class="signals" aria-labelledby="signals-title">
+		<h3 id="signals-title">{t('signal.title')}</h3>
+		<ol>
+			{#each signals as signal (signal.date + signal.name)}
+				<li>
+					<button type="button" onclick={() => show(signal.date)} title={t('signal.go')}>
+						<span class="day">{formatDay(signal.date)}</span>
+						<b class={signal.bias === 'bearish' ? 'fall' : signal.bias ? 'rise' : ''}>
+							{signal.bias === 'bearish' ? '▼' : signal.bias ? '▲' : '●'}
+							{signal.name}
+						</b>
+					</button>
+					<span class="meaning">{signal.meaning}</span>
+				</li>
+			{/each}
+		</ol>
+	</section>
+{/if}
 
 <style>
+	.signals {
+		display: grid;
+		gap: 0.4rem;
+		padding: 0.75rem 1rem 1rem;
+		border-top: 1px solid var(--line);
+	}
+	.signals h3 {
+		font-size: 1rem;
+	}
+	.signals ol {
+		display: grid;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.signals li {
+		display: grid;
+		grid-template-columns: minmax(14rem, max-content) 1fr;
+		gap: 0.2rem 1rem;
+	}
+	.signals li button {
+		display: flex;
+		gap: 0.6rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.signals .day {
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+	}
+	.signals .meaning {
+		color: var(--muted);
+		max-width: 75ch;
+	}
+	.signals .rise {
+		color: var(--rise-text, var(--rise));
+	}
+	.signals .fall {
+		color: var(--fall-text, var(--fall));
+	}
+	@media (max-width: 40rem) {
+		.signals li {
+			grid-template-columns: 1fr;
+		}
+	}
 	.toolbar {
 		display: flex;
 		flex-wrap: wrap;
