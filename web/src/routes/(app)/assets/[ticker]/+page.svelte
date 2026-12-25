@@ -14,6 +14,7 @@
 	import { freshQuote } from '#lib/market/today.ts';
 	import { headline, strikeInterest, summary } from '#lib/market/workspace.ts';
 	import Backtest from '#lib/backtest/Backtest.svelte';
+	import RateTrades from '#lib/rates/RateTrades.svelte';
 	import Fundamentals from '#lib/fundamentals/Fundamentals.svelte';
 	import Overview from '#lib/market/Overview.svelte';
 	import Builder from './Builder.svelte';
@@ -48,12 +49,13 @@
 	let chosen = $state<string>();
 	const idea = $derived(suggestions?.find((s) => s.id === chosen)?.levels);
 
-	type Tab = 'ideas' | 'build' | 'options' | 'backtest' | 'details';
+	type Tab = 'ideas' | 'build' | 'options' | 'rates' | 'backtest' | 'details';
 	let tab = $state<Tab>('ideas');
 	const tabs: { value: Tab; label: () => string }[] = [
 		{ value: 'ideas', label: () => t('page.tab.ideas') },
 		{ value: 'build', label: () => t('page.tab.build') },
 		{ value: 'options', label: () => t('page.tab.options') },
+		{ value: 'rates', label: () => t('page.tab.rates') },
 		{ value: 'backtest', label: () => t('page.tab.backtest') },
 		{ value: 'details', label: () => t('page.tab.details') }
 	];
@@ -221,7 +223,7 @@
 	</div>
 
 	<div id="panel" class="panel" role="tabpanel" aria-labelledby="tab-{tab}" tabindex="0">
-		{#if outdated && (tab === 'ideas' || tab === 'build' || tab === 'details')}
+		{#if outdated && (tab === 'ideas' || tab === 'build' || tab === 'rates' || tab === 'details')}
 			<p class="hint">{t('page.outdated_tab')}</p>
 		{:else if tab === 'ideas'}
 			{#if suggestions?.length}
@@ -264,6 +266,8 @@
 			{:else}
 				<p>{t('page.no_options')}</p>
 			{/if}
+		{:else if tab === 'rates'}
+			<RateTrades ticker={asset.ticker} />
 		{:else if tab === 'backtest'}
 			<Backtest ticker={asset.ticker} />
 		{:else}

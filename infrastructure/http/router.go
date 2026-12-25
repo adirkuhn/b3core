@@ -98,6 +98,10 @@ type (
 	EvaluateStrategy interface {
 		Execute(ctx context.Context, input appstrategy.EvaluateInput) (appstrategy.Evaluation, error)
 	}
+	// RateTrades lists every rate trade of a share.
+	RateTrades interface {
+		Execute(ctx context.Context, input appstrategy.RateTradesInput) (appstrategy.RateTradeList, error)
+	}
 	// StrategyHistory draws the past price of a strategy built by hand.
 	StrategyHistory interface {
 		Execute(ctx context.Context, input appstrategy.EvaluateInput) (appstrategy.Symbol, error)
@@ -304,6 +308,7 @@ type API struct {
 	SuggestStrategies SuggestStrategies
 	MarketIdeas       MarketIdeas
 	EvaluateStrategy  EvaluateStrategy
+	RateTrades        RateTrades
 	StrategyHistory   StrategyHistory
 	SaveStrategy      SaveStrategy
 	IgnoreSuggestion  IgnoreSuggestion
@@ -393,6 +398,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.POST("/assets/:ticker/strategies/evaluate", d.evaluateStrategy)
 	prices.POST("/assets/:ticker/strategies/history", d.strategyHistory)
 	prices.GET("/assets/:ticker/backtest", d.backtest)
+	prices.GET("/assets/:ticker/rate-trades", d.listRateTrades)
 	prices.GET("/assets/:ticker/backtest/history", d.backtestHistory)
 	prices.GET("/assets/:ticker/fundamentals", d.getFundamentals)
 	prices.GET("/screener", d.screenShares)

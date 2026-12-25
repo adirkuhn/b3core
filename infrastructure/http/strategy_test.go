@@ -42,6 +42,7 @@ type fakeDesk struct {
 	reopen     appjournal.ReopenLegInput
 	backtest   appstrategy.BacktestInput
 	history    appstrategy.HistoryInput
+	rates      appstrategy.RateTradesInput
 	filter     strategy.Filter
 	ideas      strategy.IdeaFilter
 	tradeState *bool

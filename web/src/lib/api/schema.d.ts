@@ -306,6 +306,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/rate-trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List every rate trade of a share at its last session
+         * @description A rate trade buys the share and sells a call in the money; the call pays the strike at the expiry, or before it when exercised early. Every call below the spot whose premium pays more than its intrinsic value is listed, of every expiry, with nothing left out for its yield: min_return filters. The premium is the close of the session, with the bid and ask when offered; a trade at another price earns another return. It is no investment advice.
+         */
+        get: operations["listRateTrades"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assets/{ticker}/backtest": {
         parameters: {
             query?: never;
@@ -1854,6 +1876,75 @@ export interface components {
             horizons: components["schemas"]["HorizonAnalysis"][];
             agreement?: components["schemas"]["Agreement"];
             watch?: components["schemas"]["Watch"];
+        };
+        RateTrade: {
+            /** @description The call sold */
+            ticker: string;
+            /** Format: date */
+            expiry: string;
+            sessions: number;
+            strike: number;
+            /** @description The close of the call */
+            premium: number;
+            bid?: number;
+            ask?: number;
+            /** @description The spot less the premium */
+            cost: number;
+            /** @description The strike less the cost */
+            profit: number;
+            /** @description The profit over the cost */
+            return: number;
+            /** @description The return compounded over a year of sessions. Absent when too big */
+            per_year?: number;
+            /** @description The return as a multiple of what the CDI earns over the same sessions */
+            cdi_share: number;
+            below_cdi: boolean;
+            /** @description How far the share may fall before a loss */
+            protection: number;
+            /** @description The premium beyond the value of the call if exercised now */
+            extrinsic: number;
+            trades: number;
+            /** @description The traded value of the call in the session */
+            volume: number;
+        };
+        /**
+         * @example {
+         *       "ticker": "PETR4",
+         *       "date": "2026-12-23",
+         *       "spot": 41.04,
+         *       "selic": 0.15,
+         *       "items": [
+         *         {
+         *           "ticker": "PETRA370",
+         *           "expiry": "2027-01-15",
+         *           "sessions": 16,
+         *           "strike": 29.44,
+         *           "premium": 12.31,
+         *           "cost": 28.73,
+         *           "profit": 0.71,
+         *           "return": 0.0247,
+         *           "per_year": 0.47,
+         *           "cdi_share": 2.8,
+         *           "below_cdi": false,
+         *           "protection": 0.3,
+         *           "extrinsic": 0.71,
+         *           "trades": 120,
+         *           "volume": 950000
+         *         }
+         *       ],
+         *       "total": 1
+         *     }
+         */
+        RateTrades: {
+            ticker: string;
+            /** Format: date */
+            date: string;
+            spot: number;
+            /** @description The yearly rate that stands in for the CDI */
+            selic: number;
+            items: components["schemas"]["RateTrade"][];
+            total: number;
+            next_cursor?: string;
         };
         /**
          * @description What to observe after a decision with a direction. Absent without one. It tells no date: the history says how long the same decision took on this share before, which is no forecast
@@ -4491,6 +4582,43 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRateTrades: {
+        parameters: {
+            query?: {
+                /** @description per_year (the default), return to the expiry, protection (how far the share may fall before a loss), liquidity (traded value of the call) or expiry */
+                sort?: "per_year" | "return" | "protection" | "liquidity" | "expiry";
+                expiry?: string;
+                /** @description The least return to the expiry, as a share of the capital, such as 0.02 for 2% */
+                min_return?: number;
+                limit?: components["parameters"]["Limit"];
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rate trades, in the order asked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateTrades"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

@@ -431,6 +431,48 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/assets/{ticker}/rate-trades:
+    parameters:
+      - $ref: "#/components/parameters/Ticker"
+    get:
+      tags: [strategy]
+      operationId: listRateTrades
+      summary: List every rate trade of a share at its last session
+      description: >-
+        A rate trade buys the share and sells a call in the money; the call pays the strike at the expiry, or before it
+        when exercised early. Every call below the spot whose premium pays more than its intrinsic value is listed, of
+        every expiry, with nothing left out for its yield: min_return filters. The premium is the close of the
+        session, with the bid and ask when offered; a trade at another price earns another return. It is no
+        investment advice.
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - name: sort
+          in: query
+          description: >-
+            per_year (the default), return to the expiry, protection (how far the share may fall before a loss),
+            liquidity (traded value of the call) or expiry
+          schema: { type: string, enum: [per_year, return, protection, liquidity, expiry] }
+        - name: expiry
+          in: query
+          schema: { type: string, format: date }
+        - name: min_return
+          in: query
+          description: The least return to the expiry, as a share of the capital, such as 0.02 for 2%
+          schema: { type: number, minimum: 0, maximum: 1 }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: The rate trades, in the order asked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateTrades" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/assets/{ticker}/backtest:
     get:
       tags: [strategy]
@@ -2432,6 +2474,51 @@ components:
           items: { $ref: "#/components/schemas/HorizonAnalysis" }
         agreement: { $ref: "#/components/schemas/Agreement" }
         watch: { $ref: "#/components/schemas/Watch" }
+    RateTrade:
+      type: object
+      additionalProperties: false
+      required: [ticker, expiry, sessions, strike, premium, cost, profit, return, cdi_share, below_cdi, protection, extrinsic,
+        trades, volume]
+      properties:
+        ticker: { type: string, maxLength: 12, description: The call sold }
+        expiry: { type: string, format: date }
+        sessions: { type: integer, minimum: 1 }
+        strike: { type: number, minimum: 0 }
+        premium: { type: number, minimum: 0, description: The close of the call }
+        bid: { type: number, minimum: 0 }
+        ask: { type: number, minimum: 0 }
+        cost: { type: number, minimum: 0, description: The spot less the premium, per share }
+        profit: { type: number, description: The strike less the cost, per share }
+        return: { type: number, description: The profit over the cost }
+        per_year: { type: number, description: The return compounded over a year of sessions. Absent when too big }
+        cdi_share: { type: number, description: The return as a multiple of what the CDI earns over the same sessions }
+        below_cdi: { type: boolean }
+        protection: { type: number, minimum: 0, maximum: 1, description: How far the share may fall before a loss }
+        extrinsic: { type: number, minimum: 0, description: The premium beyond the value of the call if exercised now }
+        trades: { type: integer, minimum: 0 }
+        volume: { type: number, minimum: 0, description: The traded value of the call in the session, in reais }
+    RateTrades:
+      type: object
+      additionalProperties: false
+      required: [ticker, date, spot, selic, items, total]
+      properties:
+        ticker: { type: string, maxLength: 12 }
+        date: { type: string, format: date }
+        spot: { type: number, minimum: 0 }
+        selic: { type: number, description: The yearly rate that stands in for the CDI }
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/RateTrade" } }
+        total: { type: integer, minimum: 0 }
+        next_cursor: { type: string, maxLength: 100 }
+      example:
+        ticker: PETR4
+        date: "2026-12-23"
+        spot: 41.04
+        selic: 0.15
+        items:
+          - { ticker: PETRA370, expiry: "2027-01-15", sessions: 16, strike: 29.44, premium: 12.31, cost: 28.73, profit: 0.71,
+              return: 0.0247, per_year: 0.47, cdi_share: 2.8, below_cdi: false, protection: 0.3, extrinsic: 0.71,
+              trades: 120, volume: 950000 }
+        total: 1
     Watch:
       type: object
       additionalProperties: false
