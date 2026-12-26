@@ -43,6 +43,7 @@ type fakeDesk struct {
 	backtest   appstrategy.BacktestInput
 	history    appstrategy.HistoryInput
 	rates      appstrategy.RateTradesInput
+	far        appstrategy.FarPutsInput
 	filter     strategy.Filter
 	ideas      strategy.IdeaFilter
 	tradeState *bool

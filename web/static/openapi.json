@@ -671,6 +671,93 @@
 				}
 			}
 		},
+		"/api/v1/assets/{ticker}/far-puts": {
+			"get": {
+				"tags": [
+					"strategy"
+				],
+				"operationId": "listFarPuts",
+				"summary": "List every put of a small delta of a share at its last session",
+				"description": "Selling a put far out of the money keeps its premium unless the share ends below the strike, and if assigned buys the share at the strike. Every put below the spot whose delta, implied by its close, lies between 0.03 and 0.12 is listed, of every expiry. The return is on the strike less the premium, the money that buying the share ties up. A fall of the share can cost many times the premium: each put tells its result at the expiry after a fall of 10%, 20% and 30%. The premium is the close of the session, with the bid and ask when offered. It is no investment advice.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "sort",
+						"in": "query",
+						"description": "chance (the least likely to be exercised first, the default), per_year, return to the expiry, distance of the strike below the spot, liquidity (traded value of the put) or expiry",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"chance",
+								"per_year",
+								"return",
+								"distance",
+								"liquidity",
+								"expiry"
+							]
+						}
+					},
+					{
+						"name": "expiry",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"format": "date"
+						}
+					},
+					{
+						"name": "min_return",
+						"in": "query",
+						"description": "The least return to the expiry, as a share of the capital, such as 0.005 for 0.5%",
+						"schema": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/Limit"
+					},
+					{
+						"$ref": "#/components/parameters/Cursor"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The far puts, in the order asked",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FarPuts"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"409": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/assets/{ticker}/backtest": {
 			"get": {
 				"tags": [
@@ -5750,6 +5837,219 @@
 						"minimum": 0,
 						"description": "The traded value of the call in the session",
 						"in reais": null
+					}
+				}
+			},
+			"FarPuts": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "For information only, not investment advice",
+				"required": [
+					"ticker",
+					"date",
+					"spot",
+					"selic",
+					"items",
+					"total"
+				],
+				"properties": {
+					"ticker": {
+						"type": "string",
+						"maxLength": 12
+					},
+					"date": {
+						"type": "string",
+						"format": "date"
+					},
+					"spot": {
+						"type": "number",
+						"minimum": 0
+					},
+					"selic": {
+						"type": "number",
+						"description": "The yearly rate that stands in for the CDI"
+					},
+					"items": {
+						"type": "array",
+						"maxItems": 100,
+						"items": {
+							"$ref": "#/components/schemas/FarPut"
+						}
+					},
+					"total": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"next_cursor": {
+						"type": "string",
+						"maxLength": 100
+					}
+				},
+				"example": {
+					"ticker": "PETR4",
+					"date": "2026-12-23",
+					"spot": 41.04,
+					"selic": 0.15,
+					"items": [
+						{
+							"ticker": "PETRM360",
+							"expiry": "2027-01-15",
+							"sessions": 16,
+							"strike": 36,
+							"premium": 0.12,
+							"delta": 0.08,
+							"volatility": 0.34,
+							"exercise": 0.07,
+							"distance": 0.123,
+							"breakeven": 35.88,
+							"return": 0.0033,
+							"per_year": 0.054,
+							"cdi_share": 0.38,
+							"below_cdi": true,
+							"stress": [
+								{
+									"fall": 0.1,
+									"profit": 0.12
+								},
+								{
+									"fall": 0.2,
+									"profit": -3.05
+								},
+								{
+									"fall": 0.3,
+									"profit": -7.15
+								}
+							],
+							"trades": 40,
+							"volume": 12000
+						}
+					],
+					"total": 1
+				}
+			},
+			"FarPut": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"expiry",
+					"sessions",
+					"strike",
+					"premium",
+					"delta",
+					"volatility",
+					"exercise",
+					"distance",
+					"breakeven",
+					"return",
+					"cdi_share",
+					"below_cdi",
+					"stress",
+					"trades",
+					"volume"
+				],
+				"properties": {
+					"ticker": {
+						"type": "string",
+						"maxLength": 12
+					},
+					"expiry": {
+						"type": "string",
+						"format": "date"
+					},
+					"sessions": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"strike": {
+						"type": "number",
+						"minimum": 0
+					},
+					"premium": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The close of the put"
+					},
+					"bid": {
+						"type": "number",
+						"minimum": 0
+					},
+					"ask": {
+						"type": "number",
+						"minimum": 0
+					},
+					"delta": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "Size of the delta of the put"
+					},
+					"volatility": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Implied by the premium"
+					},
+					"exercise": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "Chance that the share ends below the strike",
+						"in the log-normal model": null
+					},
+					"distance": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "How far the strike is below the spot",
+						"as a share of it": null
+					},
+					"breakeven": {
+						"type": "number",
+						"description": "The strike less the premium"
+					},
+					"return": {
+						"type": "number",
+						"description": "The premium over the strike less the premium"
+					},
+					"per_year": {
+						"type": "number"
+					},
+					"cdi_share": {
+						"type": "number"
+					},
+					"below_cdi": {
+						"type": "boolean"
+					},
+					"stress": {
+						"type": "array",
+						"maxItems": 3,
+						"description": "The result per unit at the expiry after each fall of the share",
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"fall",
+								"profit"
+							],
+							"properties": {
+								"fall": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 1
+								},
+								"profit": {
+									"type": "number"
+								}
+							}
+						}
+					},
+					"trades": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"volume": {
+						"type": "number",
+						"minimum": 0
 					}
 				}
 			},

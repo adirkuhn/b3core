@@ -371,6 +371,19 @@ const en = {
 	'page.tab.options': 'Options',
 	'page.tab.details': 'Chart details',
 	'page.tab.rates': 'Rate trade',
+	'page.tab.far_puts': 'Far put',
+	'far_puts.title': 'Sell a far put: delta 0.03 to 0.12',
+	'far_puts.explain':
+		'Sell a put far below the price: you keep the premium unless the share ends below the strike, and if assigned you buy the share at the strike. Every put of a delta between 0.03 and 0.12 is listed, of every expiry. The return is on the strike less the premium, the money that buying the share ties up. Not a recommendation.',
+	'far_puts.risk':
+		'The premium is small and a strong fall can cost many times the premium: the last columns tell the result per unit at the expiry after a fall of the share. Collateral in shares falls together with them.',
+	'far_puts.source': 'Closes of {day}, with the share at {spot}: {total} puts.',
+	'far_puts.none': 'No put of a delta between 0.03 and 0.12 with these filters.',
+	'far_puts.put': 'Put',
+	'far_puts.distance': 'Distance',
+	'far_puts.delta': 'Delta',
+	'far_puts.exercise': 'Chance of exercise',
+	'far_puts.fall': 'Fall of {fall}',
 	'rates.title': 'Rate trades: every strike',
 	'rates.explain':
 		'Buy the share and sell a call in the money: the call pays its strike at the expiry, or sooner if exercised early. Every call below the spot whose premium pays more than its intrinsic value is listed, of every expiry. No investment advice.',
@@ -1325,6 +1338,19 @@ const pt: Record<keyof typeof en, string> = {
 	'page.tab.options': 'Opções',
 	'page.tab.details': 'Detalhes do gráfico',
 	'page.tab.rates': 'Operação de taxa',
+	'page.tab.far_puts': 'Venda de put',
+	'far_puts.title': 'Venda de put longe: delta de 0,03 a 0,12',
+	'far_puts.explain':
+		'Venda uma put bem abaixo do preço: você fica com o prêmio, a não ser que a ação termine abaixo do strike; se for exercido, compra a ação no strike. Todas as puts com delta entre 0,03 e 0,12 aparecem, de todos os vencimentos. O retorno é sobre o strike menos o prêmio, o dinheiro que comprar a ação prende. Não é recomendação.',
+	'far_puts.risk':
+		'O prêmio é pequeno e uma queda forte pode custar muitas vezes o prêmio: as últimas colunas mostram o resultado por unidade no vencimento depois de uma queda da ação. Garantia em ações cai junto com elas.',
+	'far_puts.source': 'Fechamentos de {day}, com a ação a {spot}: {total} puts.',
+	'far_puts.none': 'Nenhuma put com delta entre 0,03 e 0,12 com esses filtros.',
+	'far_puts.put': 'Put',
+	'far_puts.distance': 'Distância',
+	'far_puts.delta': 'Delta',
+	'far_puts.exercise': 'Chance de exercício',
+	'far_puts.fall': 'Queda de {fall}',
 	'rates.title': 'Operação de taxa: todos os strikes',
 	'rates.explain':
 		'Compre a ação e venda uma call dentro do dinheiro: a call paga o strike no vencimento, ou antes se for exercida. Todas as calls abaixo do preço cujo prêmio paga mais que o valor intrínseco aparecem, de todos os vencimentos. Não é recomendação.',

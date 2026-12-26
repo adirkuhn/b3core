@@ -98,6 +98,10 @@ type (
 	EvaluateStrategy interface {
 		Execute(ctx context.Context, input appstrategy.EvaluateInput) (appstrategy.Evaluation, error)
 	}
+	// FarPuts lists every put of a small delta of a share.
+	FarPuts interface {
+		Execute(ctx context.Context, input appstrategy.FarPutsInput) (appstrategy.FarPutList, error)
+	}
 	// RateTrades lists every rate trade of a share.
 	RateTrades interface {
 		Execute(ctx context.Context, input appstrategy.RateTradesInput) (appstrategy.RateTradeList, error)
@@ -309,6 +313,7 @@ type API struct {
 	MarketIdeas       MarketIdeas
 	EvaluateStrategy  EvaluateStrategy
 	RateTrades        RateTrades
+	FarPuts           FarPuts
 	StrategyHistory   StrategyHistory
 	SaveStrategy      SaveStrategy
 	IgnoreSuggestion  IgnoreSuggestion
@@ -399,6 +404,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.POST("/assets/:ticker/strategies/history", d.strategyHistory)
 	prices.GET("/assets/:ticker/backtest", d.backtest)
 	prices.GET("/assets/:ticker/rate-trades", d.listRateTrades)
+	prices.GET("/assets/:ticker/far-puts", d.listFarPuts)
 	prices.GET("/assets/:ticker/backtest/history", d.backtestHistory)
 	prices.GET("/assets/:ticker/fundamentals", d.getFundamentals)
 	prices.GET("/screener", d.screenShares)

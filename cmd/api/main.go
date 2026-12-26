@@ -123,6 +123,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, values, recorder, now, screener),
 		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, now),
 		RateTrades:        strategy.NewRateTrades(transactor, analyse, postgres.MarketRepository{}, now),
+		FarPuts:           strategy.NewFarPuts(transactor, analyse, postgres.MarketRepository{}, now),
 		StrategyHistory:   strategy.NewSymbolHistory(transactor, analyse, postgres.MarketRepository{}, now),
 		Backtest:          strategy.NewBacktest(transactor, analyse, postgres.MarketRepository{}, values, now, screener),
 		BacktestHistory:   strategy.NewBacktestHistory(transactor, analyse, postgres.MarketRepository{}, values, now, screener),

@@ -328,6 +328,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{ticker}/far-puts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List every put of a small delta of a share at its last session
+         * @description Selling a put far out of the money keeps its premium unless the share ends below the strike, and if assigned buys the share at the strike. Every put below the spot whose delta, implied by its close, lies between 0.03 and 0.12 is listed, of every expiry. The return is on the strike less the premium, the money that buying the share ties up. A fall of the share can cost many times the premium: each put tells its result at the expiry after a fall of 10%, 20% and 30%. The premium is the close of the session, with the bid and ask when offered. It is no investment advice.
+         */
+        get: operations["listFarPuts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assets/{ticker}/backtest": {
         parameters: {
             query?: never;
@@ -1878,6 +1900,94 @@ export interface components {
             horizons: components["schemas"]["HorizonAnalysis"][];
             agreement?: components["schemas"]["Agreement"];
             watch?: components["schemas"]["Watch"];
+        };
+        FarPut: {
+            ticker: string;
+            /** Format: date */
+            expiry: string;
+            sessions: number;
+            strike: number;
+            /** @description The close of the put */
+            premium: number;
+            bid?: number;
+            ask?: number;
+            /** @description Size of the delta of the put */
+            delta: number;
+            /** @description Implied by the premium */
+            volatility: number;
+            /** @description Chance that the share ends below the strike */
+            exercise: number;
+            /** @description How far the strike is below the spot */
+            distance: number;
+            /** @description The strike less the premium */
+            breakeven: number;
+            /** @description The premium over the strike less the premium */
+            return: number;
+            per_year?: number;
+            cdi_share: number;
+            below_cdi: boolean;
+            /** @description The result per unit at the expiry after each fall of the share */
+            stress: {
+                fall: number;
+                profit: number;
+            }[];
+            trades: number;
+            volume: number;
+        };
+        /**
+         * @description For information only, not investment advice
+         * @example {
+         *       "ticker": "PETR4",
+         *       "date": "2026-12-23",
+         *       "spot": 41.04,
+         *       "selic": 0.15,
+         *       "items": [
+         *         {
+         *           "ticker": "PETRM360",
+         *           "expiry": "2027-01-15",
+         *           "sessions": 16,
+         *           "strike": 36,
+         *           "premium": 0.12,
+         *           "delta": 0.08,
+         *           "volatility": 0.34,
+         *           "exercise": 0.07,
+         *           "distance": 0.123,
+         *           "breakeven": 35.88,
+         *           "return": 0.0033,
+         *           "per_year": 0.054,
+         *           "cdi_share": 0.38,
+         *           "below_cdi": true,
+         *           "stress": [
+         *             {
+         *               "fall": 0.1,
+         *               "profit": 0.12
+         *             },
+         *             {
+         *               "fall": 0.2,
+         *               "profit": -3.05
+         *             },
+         *             {
+         *               "fall": 0.3,
+         *               "profit": -7.15
+         *             }
+         *           ],
+         *           "trades": 40,
+         *           "volume": 12000
+         *         }
+         *       ],
+         *       "total": 1
+         *     }
+         */
+        FarPuts: {
+            ticker: string;
+            /** Format: date */
+            date: string;
+            spot: number;
+            /** @description The yearly rate that stands in for the CDI */
+            selic: number;
+            items: components["schemas"]["FarPut"][];
+            total: number;
+            next_cursor?: string;
         };
         RateTrade: {
             /** @description The call sold */
@@ -4671,6 +4781,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RateTrades"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listFarPuts: {
+        parameters: {
+            query?: {
+                /** @description chance (the least likely to be exercised first, the default), per_year, return to the expiry, distance of the strike below the spot, liquidity (traded value of the put) or expiry */
+                sort?: "chance" | "per_year" | "return" | "distance" | "liquidity" | "expiry";
+                expiry?: string;
+                /** @description The least return to the expiry, as a share of the capital, such as 0.005 for 0.5% */
+                min_return?: number;
+                limit?: components["parameters"]["Limit"];
+                /** @description The next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The far puts, in the order asked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarPuts"];
                 };
             };
             400: components["responses"]["Problem"];
