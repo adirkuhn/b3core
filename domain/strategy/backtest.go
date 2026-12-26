@@ -3,6 +3,7 @@ package strategy
 import (
 	"errors"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -35,6 +36,9 @@ type Settlement struct {
 	// Untraded tells the option legs without a trade in that session, whose
 	// price is an estimate. None at the expiry, where each leg is its payoff.
 	Untraded []bool
+	// Dividends is the cash the shares of the position received since the
+	// entry, per unit, already in the value.
+	Dividends float64
 }
 
 // Leaving is a settlement with its reason.
@@ -62,12 +66,18 @@ type Run struct {
 // of every session, and leaves at the first of: the stop, a target that has
 // no stop beyond it, the take profit, the last session of its plan, and its
 // expiry, where it is worth its payoff. A structure held to its expiry
-// leaves only there. Fees and slippage are left out.
+// leaves only there. The shares keep the dividends of the ex-dates after the
+// entry, and the options are worth their payoff on the strikes cut by them.
+// Fees and slippage are left out.
 func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 	cost := idea.Legs.Cost()
+	shares := idea.Legs.shares()
 	run := Run{Capital: capitalOf(idea.Legs)}
+	paid := 0.0 // the dividends per share since the entry
 	settle := func(p SymbolPoint, value float64, legs []float64) Settlement {
-		return Settlement{Date: p.Date, Value: value, Profit: value - cost, Spot: p.Spot, Legs: legs}
+		received := shares * paid
+		value += received
+		return Settlement{Date: p.Date, Value: value, Profit: value - cost, Spot: p.Spot, Legs: legs, Dividends: received}
 	}
 	quoted := func(p SymbolPoint) Settlement {
 		s := settle(p, p.Value, p.Legs)
@@ -86,8 +96,10 @@ func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 			run.Entry = p.Spot
 			continue
 		}
+		paid += p.Dividend
 		if !p.Date.Before(idea.Expiry) {
-			s := settle(p, cost+idea.Legs.ProfitAt(p.Spot), payoffs(idea.Legs, p.Spot))
+			cut := idea.Legs.cut(paid)
+			s := settle(p, cost+cut.ProfitAt(p.Spot), payoffs(cut, p.Spot))
 			run.Hold = &s
 			if !exited {
 				run.Exit, exited = Leaving{Settlement: s, Reason: ExitExpiry}, true
@@ -97,7 +109,9 @@ func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 		if exited {
 			continue
 		}
-		if reason, ok := exitOn(idea, p); ok {
+		marked := p
+		marked.Value += shares * paid
+		if reason, ok := exitOn(idea, marked); ok {
 			run.Exit, exited = Leaving{Settlement: quoted(p), Reason: reason}, true
 		}
 	}
@@ -106,6 +120,32 @@ func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 		run.Exit = Leaving{Settlement: quoted(last), Reason: ExitOpen}
 	}
 	return run
+}
+
+// shares are the units of the asset held, negative when sold short.
+func (p Position) shares() float64 {
+	var n float64
+	for _, l := range p {
+		if l.Instrument == Stock {
+			n += l.sign()
+		}
+	}
+	return n
+}
+
+// cut is the position with the strikes of its options lowered by the
+// dividends paid, as the exchange does on each ex-date.
+func (p Position) cut(dividends float64) Position {
+	if dividends == 0 {
+		return p
+	}
+	out := slices.Clone(p)
+	for i := range out {
+		if out[i].Instrument != Stock {
+			out[i].Strike -= dividends
+		}
+	}
+	return out
 }
 
 // payoffs are the prices of the legs at the expiry on a spot.

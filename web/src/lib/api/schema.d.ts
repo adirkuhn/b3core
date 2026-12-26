@@ -2633,6 +2633,8 @@ export interface components {
             leg_prices?: number[];
             /** @description Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close */
             untraded_legs?: boolean[];
+            /** @description The cash the shares of the position received from the ex-dates after the entry, per unit, already in the value. The exchange cuts the strikes of the options by as much */
+            dividends?: number;
         };
         BacktestExit: {
             /** Format: date */
@@ -2649,6 +2651,8 @@ export interface components {
             leg_prices?: number[];
             /** @description Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close */
             untraded_legs?: boolean[];
+            /** @description The cash the shares of the position received from the ex-dates after the entry, per unit, already in the value. The exchange cuts the strikes of the options by as much */
+            dividends?: number;
             /**
              * @description Open when the stored sessions end before any exit
              * @enum {string}

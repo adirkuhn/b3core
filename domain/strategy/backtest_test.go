@@ -220,3 +220,42 @@ func TestSimulateHoldsARateTradeToItsExpiry(t *testing.T) {
 		}
 	}
 }
+
+// TestSimulateCreditsTheDividendsOfTheShares: the share falls by the cash it
+// pays on the ex-date, and the strikes are cut by as much. A covered call left
+// before the expiry keeps the cash, and an option held to the expiry is worth
+// its payoff on the cut strike.
+func TestSimulateCreditsTheDividendsOfTheShares(t *testing.T) {
+	d := func(day int) time.Time { return calendar.Date(2027, 2, day) }
+	covered := strategy.Idea{Structure: strategy.CoveredCall, Expiry: d(26),
+		Legs: strategy.Position{
+			{Side: strategy.Buy, Instrument: strategy.Stock, Ticker: "ABCD4", Price: 40, Quantity: 1},
+			{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDB42", Strike: 42, Price: 1, Quantity: 1},
+		},
+		Levels: strategy.Levels{Entry: 40},
+		Plan:   &strategy.Plan{ExitBy: d(20)},
+	}
+	series := []strategy.SymbolPoint{
+		{Date: d(1), Value: 39, Spot: 40, Legs: []float64{40, 1}},
+		{Date: d(10), Value: 38.6, Spot: 39, Legs: []float64{39, 0.4}, Dividend: 1},
+		{Date: d(20), Value: 39.3, Spot: 39.5, Legs: []float64{39.5, 0.2}},
+		{Date: d(26), Value: 41.5, Spot: 41.5, Legs: []float64{41.5, 0}},
+	}
+	run := strategy.Simulate(covered, d(1), series)
+	// 39.3 for the legs and 1 of dividend, against a cost of 39.
+	if run.Exit.Reason != strategy.ExitBy || !near(run.Exit.Value, 40.3) || !near(run.Exit.Profit, 1.3) || !near(run.Exit.Dividends, 1) {
+		t.Errorf("exit = %+v", run.Exit)
+	}
+	// At 41.5 the call cut to 41 is exercised for 0.5: 41.5 + 1 − 0.5.
+	if h := run.Hold; h == nil || !near(h.Value, 42) || !near(h.Legs[1], 0.5) || !near(h.Dividends, 1) {
+		t.Errorf("hold = %+v", run.Hold)
+	}
+	if fates := run.Fates(covered.Legs); fates[1] != strategy.Exercised {
+		t.Errorf("fates = %v", fates)
+	}
+
+	// A dividend before the entry was not received.
+	if run := strategy.Simulate(covered, d(10), series); !near(run.Exit.Dividends, 0) || !near(run.Exit.Value, 39.3) {
+		t.Errorf("entered on the ex-date: %+v", run.Exit)
+	}
+}

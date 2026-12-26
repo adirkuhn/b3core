@@ -101,22 +101,45 @@ func net(legs strategy.Position, prices []float64) float64 {
 	return sum
 }
 
+// month is a walk of the share to a price on the expiry, with a dividend
+// paid on an ex-date on the way, or none.
+type month struct {
+	end, dividend float64
+	ex            time.Time
+}
+
+// paid is the dividend whose ex-date is on or before a session.
+func (m month) paid(d time.Time) float64 {
+	if m.dividend > 0 && !d.Before(m.ex) {
+		return m.dividend
+	}
+	return 0
+}
+
+// cut is a leg with its strike cut by the dividends paid by a session.
+func (m month) cut(l strategy.Leg, d time.Time) strategy.Leg {
+	if l.Instrument != strategy.Stock {
+		l.Strike -= m.paid(d)
+	}
+	return l
+}
+
 // path walks the share from 40 on the entry to the end on the expiry, with a
-// wave on the way, one price per session.
-func path(from, to time.Time, end float64) map[time.Time]float64 {
+// wave on the way, one price per session, less the dividend from its ex-date.
+func path(from, to time.Time, m month) map[time.Time]float64 {
 	spots := map[time.Time]float64{}
 	total := float64(calendar.SessionsBetween(from, to))
 	for d, i := from, 0.0; !d.After(to); d, i = calendar.NextSession(d), i+1 {
-		spots[d] = 40 + (end-40)*i/total + 1.5*math.Sin(i/3)
+		spots[d] = 40 + (m.end-40)*i/total + 1.5*math.Sin(i/3) - m.paid(d)
 	}
-	spots[to] = end
+	spots[to] = m.end
 	return spots
 }
 
 // closes trade every leg on every session at its intrinsic value and a time
 // value that fades to the expiry, except the first option, which trades only
 // every other session.
-func closes(legs strategy.Position, spots map[time.Time]float64, from, to time.Time) []strategy.LegClose {
+func closes(legs strategy.Position, spots map[time.Time]float64, from, to time.Time, m month) []strategy.LegClose {
 	var out []strategy.LegClose
 	total := float64(calendar.SessionsBetween(from, to))
 	first := slices.IndexFunc(legs, func(l strategy.Leg) bool { return l.Instrument != strategy.Stock })
@@ -126,11 +149,12 @@ func closes(legs strategy.Position, spots map[time.Time]float64, from, to time.T
 			if l.Instrument == strategy.Stock || (n == first && i%2 == 1) {
 				continue
 			}
-			price := worth(strategy.Leg{Instrument: l.Instrument, Strike: l.Strike}, spots[d]) + 0.6*left
+			cut := m.cut(l, d)
+			price := worth(strategy.Leg{Instrument: l.Instrument, Strike: cut.Strike}, spots[d]) + 0.6*left
 			if l.Later != nil {
 				price += 1
 			}
-			out = append(out, strategy.LegClose{Ticker: l.Ticker, Date: d, Close: price})
+			out = append(out, strategy.LegClose{Ticker: l.Ticker, Date: d, Close: price, Strike: cut.Strike})
 		}
 	}
 	return out
@@ -159,12 +183,21 @@ func TestTheBacktestAddsUpForEveryStructure(t *testing.T) {
 		if !near(cost, idea.Legs.Cost()) {
 			t.Errorf("%s: cost %v, want %v", idea.Structure, idea.Legs.Cost(), cost)
 		}
+		var shares float64
+		for _, l := range idea.Legs {
+			if l.Instrument == strategy.Stock {
+				shares += units(l)
+			}
+		}
+		// The ex-date falls on a session on which every option trades.
+		ex := calendar.SessionsAfter(friday, 6)
 		var runs []strategy.Run
-		for _, end := range []float64{46, 34, 40} {
-			spots := path(friday, idea.Expiry, end)
-			run := strategy.Simulate(idea, friday, strategy.SymbolOf(idea.Legs, closes(idea.Legs, spots, friday, idea.Expiry), spots))
+		for _, m := range []month{{end: 46}, {end: 34}, {end: 40}, {end: 40, dividend: 0.8, ex: ex}, {end: 34, dividend: 0.8, ex: ex}} {
+			end := m.end
+			spots := path(friday, idea.Expiry, m)
+			run := strategy.Simulate(idea, friday, strategy.SymbolOf(idea.Legs, closes(idea.Legs, spots, friday, idea.Expiry, m), spots))
 			runs = append(runs, run)
-			name := fmt.Sprintf("%s to %v", idea.Structure, end)
+			name := fmt.Sprintf("%s to %v with a dividend of %v", idea.Structure, end, m.dividend)
 
 			for _, p := range run.Series {
 				if !near(p.Value, net(idea.Legs, p.Legs)) {
@@ -186,13 +219,21 @@ func TestTheBacktestAddsUpForEveryStructure(t *testing.T) {
 				t.Fatalf("%s: hold = %+v", name, hold)
 			}
 			for i, l := range idea.Legs {
-				if !near(hold.Legs[i], worth(l, end)) {
-					t.Errorf("%s: leg %d worth %v at the expiry, want %v", name, i, hold.Legs[i], worth(l, end))
+				if w := worth(m.cut(l, idea.Expiry), end); !near(hold.Legs[i], w) {
+					t.Errorf("%s: leg %d worth %v at the expiry, want %v", name, i, hold.Legs[i], w)
 				}
 			}
-			if !near(hold.Value, net(idea.Legs, hold.Legs)) || !near(hold.Profit, hold.Value-cost) ||
-				!near(hold.Profit, idea.Legs.ProfitAt(end)) {
-				t.Errorf("%s: hold value %v, profit %v, cost %v", name, hold.Value, hold.Profit, cost)
+			received := shares * m.dividend
+			if !near(hold.Dividends, received) || !near(hold.Value, net(idea.Legs, hold.Legs)+received) || !near(hold.Profit, hold.Value-cost) {
+				t.Errorf("%s: hold value %v, profit %v, dividends %v, cost %v", name, hold.Value, hold.Profit, hold.Dividends, cost)
+			}
+			if m.dividend == 0 && !near(hold.Profit, idea.Legs.ProfitAt(end)) {
+				t.Errorf("%s: hold profit %v, want %v", name, hold.Profit, idea.Legs.ProfitAt(end))
+			}
+			// A rate trade exercised is worth its strike of the entry: the cut
+			// strike and the dividend received.
+			if idea.Structure == strategy.RateTrade && end >= idea.Legs[1].Strike && !near(hold.Value, idea.Legs[1].Strike) {
+				t.Errorf("%s: exercised for %v, want the strike %v", name, hold.Value, idea.Legs[1].Strike)
 			}
 			if loss, limited := idea.Legs.MaxLoss(); limited && hold.Profit < -loss-1e-6 {
 				t.Errorf("%s: lost %v, more than its max loss %v", name, -hold.Profit, loss)
@@ -208,7 +249,7 @@ func TestTheBacktestAddsUpForEveryStructure(t *testing.T) {
 					want = strategy.FateShare
 				case l.Later != nil:
 					want = strategy.FateLater
-				case worth(l, end) > 0:
+				case worth(m.cut(l, idea.Expiry), end) > 0:
 					want = strategy.Exercised
 				}
 				if fate != want {
@@ -217,8 +258,9 @@ func TestTheBacktestAddsUpForEveryStructure(t *testing.T) {
 			}
 
 			exit := run.Exit
-			if !near(exit.Value, net(idea.Legs, exit.Legs)) || !near(exit.Profit, exit.Value-cost) {
-				t.Errorf("%s: exit value %v, profit %v, legs %v", name, exit.Value, exit.Profit, exit.Legs)
+			kept := shares * m.paid(exit.Date)
+			if !near(exit.Dividends, kept) || !near(exit.Value, net(idea.Legs, exit.Legs)+kept) || !near(exit.Profit, exit.Value-cost) {
+				t.Errorf("%s: exit value %v, profit %v, dividends %v, legs %v", name, exit.Value, exit.Profit, exit.Dividends, exit.Legs)
 			}
 			if exit.Date.After(idea.Expiry) || exit.Spot != spots[exit.Date] {
 				t.Errorf("%s: exit = %+v", name, exit)

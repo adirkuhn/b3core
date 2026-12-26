@@ -61,3 +61,32 @@ it('marks a leg priced without a trade on the session of the exit', () => {
 	expect(rows[1]?.textContent).not.toContain('No trade');
 	expect(rows[2]?.textContent).toContain('31.97 (No trade that day: intrinsic and last time value)');
 });
+
+it('tells the dividends the shares received', () => {
+	render(RunLegs, {
+		legs: [
+			{ side: 'buy', instrument: 'stock', ticker: 'ABCD4', price: 40, quantity: 1 },
+			{ side: 'sell', instrument: 'call', ticker: 'ABCDB42', strike: 42, price: 1, quantity: 1 }
+		],
+		spot: 40,
+		exit: {
+			date: '2027-02-20',
+			value: 40.3,
+			profit: 1.3,
+			reason: 'exit_by',
+			spot: 39.5,
+			leg_prices: [39.5, 0.2],
+			dividends: 1
+		},
+		hold: { date: '2027-02-26', value: 42, profit: 3, spot: 41.5, leg_prices: [41.5, 0.5], dividends: 1 }
+	});
+	expect(screen.getByText('Dividends received: 1.00 by the exit, 1.00 by the expiry.')).toBeTruthy();
+});
+
+it('says nothing of dividends when none was paid', () => {
+	render(RunLegs, {
+		legs: [{ side: 'buy', instrument: 'put', ticker: 'ABCDM380', strike: 38, price: 0.5, quantity: 1 }],
+		exit: { date: '2027-01-08', value: 0.4, profit: -0.1, reason: 'open', leg_prices: [0.4] }
+	});
+	expect(screen.queryByText(/Dividends/)).toBeNull();
+});

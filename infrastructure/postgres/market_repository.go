@@ -620,7 +620,8 @@ func toOptions(rows []optionRow) []market.OptionQuote {
 }
 
 // OptionCloses reads the closes of options of one expiry from a date on,
-// oldest first, for the price history of a structure.
+// oldest first, for the price history of a structure, with the strike of
+// each session, which the exchange cuts on each ex-date.
 func (MarketRepository) OptionCloses(ctx context.Context, expiry time.Time, tickers []string, from time.Time) ([]strategy.LegClose, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
@@ -630,15 +631,16 @@ func (MarketRepository) OptionCloses(ctx context.Context, expiry time.Time, tick
 		Ticker string
 		Date   time.Time
 		Close  float64
+		Strike float64
 	}
-	err = tx.Raw(`SELECT ticker, date, close FROM option_quotes WHERE expiry = ? AND ticker IN ? AND date >= ? AND close IS NOT NULL
+	err = tx.Raw(`SELECT ticker, date, close, strike FROM option_quotes WHERE expiry = ? AND ticker IN ? AND date >= ? AND close IS NOT NULL
 		ORDER BY date, ticker`, expiry, tickers, from).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("option closes: %w", err)
 	}
 	closes := make([]strategy.LegClose, len(rows))
 	for i, r := range rows {
-		closes[i] = strategy.LegClose{Ticker: r.Ticker, Date: r.Date, Close: r.Close}
+		closes[i] = strategy.LegClose{Ticker: r.Ticker, Date: r.Date, Close: r.Close, Strike: r.Strike}
 	}
 	return closes, nil
 }

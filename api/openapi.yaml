@@ -3087,6 +3087,9 @@ components:
           maxItems: 8
           items: { type: boolean }
           description: "Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close"
+        dividends:
+          type: number
+          description: "The cash the shares of the position received from the ex-dates after the entry, per unit, already in the value. The exchange cuts the strikes of the options by as much"
     BacktestExit:
       type: object
       additionalProperties: false
@@ -3107,6 +3110,9 @@ components:
           maxItems: 8
           items: { type: boolean }
           description: "Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close"
+        dividends:
+          type: number
+          description: "The cash the shares of the position received from the ex-dates after the entry, per unit, already in the value. The exchange cuts the strikes of the options by as much"
         reason:
           type: string
           enum: [stop, target, take_profit, exit_by, expiry, open]

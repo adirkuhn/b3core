@@ -173,7 +173,7 @@ func TestMarketRepository(t *testing.T) {
 	})
 	read(func(ctx context.Context) error {
 		closes, err := r.OptionCloses(ctx, january, []string{"ABCDA110", "ABCDA100", "NOPE"}, friday)
-		want := []strategy.LegClose{{Ticker: "ABCDA100", Date: friday, Close: 0.0142}, {Ticker: "ABCDA110", Date: friday, Close: 1.5}}
+		want := []strategy.LegClose{{Ticker: "ABCDA100", Date: friday, Close: 0.0142, Strike: 10}, {Ticker: "ABCDA110", Date: friday, Close: 1.5, Strike: 11}}
 		if !reflect.DeepEqual(closes, want) {
 			t.Errorf("OptionCloses(from Friday) = %+v", closes)
 		}

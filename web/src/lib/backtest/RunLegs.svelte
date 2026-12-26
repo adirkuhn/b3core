@@ -22,6 +22,14 @@
 				: t('run_legs.at_expiry', { price: formatPrice(hold.spot) })
 		].filter(Boolean)
 	);
+	const dividends = $derived(
+		[
+			exit.dividends ? t('run_legs.dividends_exit', { amount: formatPrice(exit.dividends) }) : undefined,
+			hold?.dividends && exit.reason !== 'expiry'
+				? t('run_legs.dividends_expiry', { amount: formatPrice(hold.dividends) })
+				: undefined
+		].filter(Boolean)
+	);
 	const price = (n: number | undefined) => (n === undefined ? '—' : formatPrice(n));
 	/** The price at the exit, told as an estimate when the leg had no trade that day. */
 	function atExit(i: number): string {
@@ -38,6 +46,7 @@
 </script>
 
 {#if share.length}<p>{t('run_legs.share', { prices: share.join(', ') })}</p>{/if}
+{#if dividends.length}<p>{t('run_legs.dividends', { amounts: dividends.join(', ') })}</p>{/if}
 <table>
 	<thead>
 		<tr>

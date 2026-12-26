@@ -89,3 +89,32 @@ func TestSymbolOfPricesAnUntradedOptionByItsTimeValue(t *testing.T) {
 		})
 	}
 }
+
+// TestSymbolOfTellsADividendByTheCutOfTheStrike: on the ex-date the exchange
+// cuts the strike of every option by the cash paid per share. A cut of a
+// fifth or more is a split, not a dividend.
+func TestSymbolOfTellsADividendByTheCutOfTheStrike(t *testing.T) {
+	d := func(day int) time.Time { return calendar.Date(2026, 12, day) }
+	legs := strategy.Position{
+		{Side: strategy.Buy, Instrument: strategy.Stock, Ticker: "ABCD4", Price: 40, Quantity: 1},
+		{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDL36", Strike: 36, Quantity: 1},
+	}
+	closes := []strategy.LegClose{
+		{Ticker: "ABCDL36", Date: d(14), Close: 4.2, Strike: 36},
+		{Ticker: "ABCDL36", Date: d(15), Close: 4.3, Strike: 36},
+		{Ticker: "ABCDL36", Date: d(16), Close: 4.1, Strike: 35.2},
+		{Ticker: "ABCDL36", Date: d(17), Close: 4.0, Strike: 35.2},
+		{Ticker: "ABCDL36", Date: d(18), Close: 2.1, Strike: 17.6},
+	}
+	spots := map[time.Time]float64{d(14): 40, d(15): 40, d(16): 39.2, d(17): 39.1, d(18): 19.6}
+	got := strategy.SymbolOf(legs, closes, spots)
+	want := []float64{0, 0, 0.8, 0, 0}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i, w := range want {
+		if !near(got[i].Dividend, w) {
+			t.Errorf("%s: dividend %v, want %v", got[i].Date.Format(time.DateOnly), got[i].Dividend, w)
+		}
+	}
+}

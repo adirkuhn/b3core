@@ -11,6 +11,9 @@ type LegClose struct {
 	Ticker string
 	Date   time.Time
 	Close  float64
+	// Strike is the strike of that session, cut by the exchange on each
+	// ex-date; zero when unknown.
+	Strike float64
 }
 
 // SymbolPoint is the net price of a structure in a session: positive when
@@ -26,11 +29,28 @@ type SymbolPoint struct {
 	// Untraded tells the option legs that had no trade in the session, whose
 	// price is then an estimate.
 	Untraded []bool
+	// Dividend is the cash paid per share whose ex-date is this session, as
+	// told by the cut of the strikes of the legs.
+	Dividend float64
+}
+
+// splitCut is the share of a strike from which a cut is a split, not cash.
+const splitCut = 0.2
+
+// dividendOf is the cut of a strike, when it is one of a dividend.
+func dividendOf(before, after float64) float64 {
+	if before <= 0 || after <= 0 {
+		return 0
+	}
+	if cut := before - after; cut > 1e-9 && cut < splitCut*before {
+		return cut
+	}
+	return 0
 }
 
 // traded is the last trade of an option: its close and the spot of the
 // share in that session.
-type traded struct{ close, spot float64 }
+type traded struct{ close, spot, strike float64 }
 
 // untradedPrice estimates an option that did not trade in a session. Its
 // last close belongs to an old price of the share, often far off for an
@@ -38,6 +58,9 @@ type traded struct{ close, spot float64 }
 // over its intrinsic value of the session. No call is worth more than the
 // share, and no put more than its strike.
 func untradedPrice(l Leg, last traded, spot float64) float64 {
+	if last.strike > 0 {
+		l.Strike = last.strike
+	}
 	timeValue := math.Max(last.close-l.valueAt(last.spot), 0)
 	price := l.valueAt(spot) + timeValue
 	switch l.Instrument {
@@ -52,14 +75,15 @@ func untradedPrice(l Leg, last traded, spot float64) float64 {
 // SymbolOf prices the legs in every session of the spots, from the first
 // one in which every option leg has traded. An option that did not trade in
 // a session takes its intrinsic value and the time value of its last trade.
-// Share legs take the spot.
+// Share legs take the spot. A cut of the strike of a leg tells a dividend.
 func SymbolOf(legs Position, closes []LegClose, spots map[time.Time]float64) []SymbolPoint {
-	byDay := map[time.Time]map[string]float64{}
+	type quote struct{ close, strike float64 }
+	byDay := map[time.Time]map[string]quote{}
 	for _, c := range closes {
 		if byDay[c.Date] == nil {
-			byDay[c.Date] = map[string]float64{}
+			byDay[c.Date] = map[string]quote{}
 		}
-		byDay[c.Date][c.Ticker] = c.Close
+		byDay[c.Date][c.Ticker] = quote{close: c.Close, strike: c.Strike}
 	}
 	days := make([]time.Time, 0, len(spots))
 	for d := range spots {
@@ -71,8 +95,15 @@ func SymbolOf(legs Position, closes []LegClose, spots map[time.Time]float64) []S
 	var out []SymbolPoint
 	for _, day := range days {
 		spot := spots[day]
+		dividend := 0.0
 		for ticker, c := range byDay[day] {
-			last[ticker] = traded{close: c, spot: spot}
+			if prev, ok := last[ticker]; ok {
+				dividend = math.Max(dividend, dividendOf(prev.strike, c.strike))
+			}
+			if c.strike <= 0 {
+				c.strike = last[ticker].strike
+			}
+			last[ticker] = traded{close: c.close, spot: spot, strike: c.strike}
 		}
 		value, priced := 0.0, true
 		prices := make([]float64, 0, len(legs))
@@ -94,7 +125,7 @@ func SymbolOf(legs Position, closes []LegClose, spots map[time.Time]float64) []S
 			prices = append(prices, price)
 		}
 		if priced {
-			out = append(out, SymbolPoint{Date: day, Value: value, Spot: spot, Legs: prices, Untraded: untraded})
+			out = append(out, SymbolPoint{Date: day, Value: value, Spot: spot, Legs: prices, Untraded: untraded, Dividend: dividend})
 		}
 	}
 	return out

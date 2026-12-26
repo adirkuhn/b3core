@@ -19,6 +19,8 @@ type settlementView struct {
 	LegPrices   []float64 `json:"leg_prices,omitempty"`
 	// UntradedLegs is set only when some leg had no trade on that session.
 	UntradedLegs []bool `json:"untraded_legs,omitempty"`
+	// Dividends is the cash the shares received since the entry, in the value.
+	Dividends float64 `json:"dividends,omitempty"`
 }
 
 type backtestExitView struct {
@@ -76,7 +78,7 @@ func (d API) backtest(c *gin.Context) {
 func viewTested(t appstrategy.Tested) backtestIdeaView {
 	idea, run := t.Idea, t.Run
 	settled := func(s strategy.Settlement) settlementView {
-		v := settlementView{Date: formatDate(s.Date), Value: s.Value, Profit: s.Profit, Spot: s.Spot, LegPrices: s.Legs}
+		v := settlementView{Date: formatDate(s.Date), Value: s.Value, Profit: s.Profit, Spot: s.Spot, LegPrices: s.Legs, Dividends: s.Dividends}
 		if slices.Contains(s.Untraded, true) {
 			v.UntradedLegs = s.Untraded
 		}
