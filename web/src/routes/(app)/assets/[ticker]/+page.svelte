@@ -13,6 +13,8 @@
 	import MarketChart from '#lib/market/MarketChart.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
 	import IdeaStrip from '#lib/market/IdeaStrip.svelte';
+	import OddsSort from '#lib/market/OddsSort.svelte';
+	import { sortByOdds, type Odds } from '#lib/market/ideas.ts';
 	import { freshQuote } from '#lib/market/today.ts';
 	import { headline, strikeInterest, summary } from '#lib/market/workspace.ts';
 	import Backtest from '#lib/backtest/Backtest.svelte';
@@ -49,6 +51,8 @@
 	const action = new Action();
 	let suggestions = $state<Schemas['Suggestion'][]>();
 	let chosen = $state<string>();
+	let odds = $state<Odds>('theoretical');
+	const listed = $derived(suggestions && sortByOdds(suggestions, odds));
 	const picked = $derived(suggestions?.find((s) => s.id === chosen));
 	const idea = $derived(picked?.levels);
 	let drawing = $state<HTMLElement>();
@@ -242,9 +246,17 @@
 			<p class="hint">{t('page.outdated_tab')}</p>
 		{:else if tab === 'ideas'}
 			{#if suggestions?.length}
-				<p class="hint">{t('page.ideas_advice')}</p>
+				<div class="row">
+					<p class="hint">{t('page.ideas_advice')}</p>
+					<OddsSort
+						id="asset-sort"
+						value={odds}
+						options={['theoretical', 'historical', 'chart']}
+						onchange={(o) => (odds = o)}
+					/>
+				</div>
 				<div class="ideas">
-					{#each suggestions as suggestion (suggestion.id)}
+					{#each listed ?? [] as suggestion (suggestion.id)}
 						<SuggestionCard
 							{suggestion}
 							quote={fresh}

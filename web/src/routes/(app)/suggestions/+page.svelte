@@ -4,6 +4,7 @@
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
 	import MarketIdeas from '#lib/market/MarketIdeas.svelte';
 	import Tabs from '#lib/components/Tabs.svelte';
+	import OddsSort from '#lib/market/OddsSort.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -22,9 +23,19 @@
 <h1>{t('ideas.title')}</h1>
 <Tabs label={t('ideas.state')} {tabs} {current} />
 {#if data.view === 'market'}
-	<MarketIdeas page={data.ideas} structure={data.structure} />
-	<Pager next={data.ideas.next_cursor} />
+	<MarketIdeas page={data.ideas} structure={data.structure} sort={data.sort} />
+	<Pager next={data.ideas.next_cursor} first={t('ideas.first_page')} following={t('ideas.next_page')} />
 {:else}
+	<form method="GET" action="/suggestions">
+		{#if data.status}<input type="hidden" name="status" value={data.status} />{/if}
+		<OddsSort
+			id="mine-sort"
+			name="sort"
+			value={data.sort}
+			options={['theoretical', 'historical', 'chart', 'newest']}
+		/>
+		<noscript><button type="submit">{t('ideas.filter')}</button></noscript>
+	</form>
 	{#if data.page.items.length}
 		<div class="cards">
 			{#each data.page.items as suggestion (suggestion.id)}
@@ -38,7 +49,11 @@
 			<a href="/suggestions?view=market">{t('ideas.see_market')}</a>
 		</p>
 	{/if}
-	<Pager next={data.page.next_cursor} />
+	{#if data.sort === 'newest'}
+		<Pager next={data.page.next_cursor} />
+	{:else}
+		<Pager next={data.page.next_cursor} first={t('ideas.first_page')} following={t('ideas.next_page')} />
+	{/if}
 {/if}
 
 <style>

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -194,19 +195,14 @@ func (d API) listMarketIdeas(c *gin.Context) {
 		invalidParameter(c, "ticker")
 		return
 	}
-	limit, ok := pageSize(c)
+	odds, ok := queryOption(c, "sort", string(strategy.ByTheoretical), string(strategy.ByChart))
 	if !ok {
 		return
 	}
-	if cursor := c.Query("cursor"); cursor != "" {
-		n, err := strconv.Atoi(cursor)
-		if err != nil || n < 0 || n > 1_000_000 {
-			invalidParameter(c, "cursor")
-			return
-		}
-		f.Offset = n
+	f.Odds = strategy.Odds(cmp.Or(odds, string(strategy.ByTheoretical)))
+	if f.Offset, f.Limit, ok = offsetPage(c); !ok {
+		return
 	}
-	f.Limit = limit
 	found, total, err := d.MarketIdeas.Execute(c.Request.Context(), f)
 	if err != nil {
 		d.fail(c, err)
@@ -232,21 +228,39 @@ func (d API) suggestStrategies(c *gin.Context) {
 	c.JSON(http.StatusOK, list[suggestionView]{Items: mapped(found, viewSuggestion)})
 }
 
+// newest lists the suggestions by creation instead of by a chance.
+const newest = "newest"
+
 func (d API) listSuggestions(c *gin.Context) {
 	status, ok := queryOption(c, "status", string(strategy.Open), string(strategy.Executed), string(strategy.Ignored))
 	if !ok {
 		return
 	}
-	before, limit, ok := idPage(c)
+	order, ok := queryOption(c, "sort", string(strategy.ByTheoretical), string(strategy.ByHistorical), string(strategy.ByChart), newest)
 	if !ok {
 		return
 	}
-	found, err := d.Suggestions.List(c.Request.Context(), userOf(c), strategy.Filter{Status: strategy.Status(status), Before: before, Limit: limit + 1})
+	f := strategy.Filter{Status: strategy.Status(status), Odds: strategy.Odds(cmp.Or(order, string(strategy.ByTheoretical)))}
+	if order == newest {
+		f.Odds = ""
+		f.Before, f.Limit, ok = idPage(c)
+	} else {
+		f.Offset, f.Limit, ok = offsetPage(c)
+	}
+	if !ok {
+		return
+	}
+	limit := f.Limit
+	f.Limit++
+	found, err := d.Suggestions.List(c.Request.Context(), userOf(c), f)
 	if err != nil {
 		d.fail(c, err)
 		return
 	}
 	found, next := cutPage(found, limit, func(s strategy.Suggestion) uuid.UUID { return s.ID })
+	if next != "" && order != newest {
+		next = strconv.Itoa(f.Offset + limit)
+	}
 	c.JSON(http.StatusOK, list[suggestionView]{Items: mapped(found, viewSuggestion), NextCursor: next})
 }
 

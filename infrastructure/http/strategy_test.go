@@ -144,7 +144,7 @@ func TestMarketIdeasPage(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
-	if f.desk.ideas != (strategy.IdeaFilter{Structure: strategy.LongStraddle, Underlying: "ABCD4", Offset: 1, Limit: 1}) {
+	if f.desk.ideas != (strategy.IdeaFilter{Structure: strategy.LongStraddle, Underlying: "ABCD4", Odds: strategy.ByTheoretical, Offset: 1, Limit: 1}) {
 		t.Errorf("filter = %+v", f.desk.ideas)
 	}
 	body := w.Body.String()
@@ -155,6 +155,17 @@ func TestMarketIdeasPage(t *testing.T) {
 	}
 	if strings.Contains(body, `"id"`) || strings.Contains(body, `"status"`) || strings.Contains(body, `"prob_historical"`) {
 		t.Errorf("an idea of the market belongs to nobody: %s", body)
+	}
+	w = httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/ideas?sort=chart", "")))
+	if w.Code != 200 || f.desk.ideas.Odds != strategy.ByChart {
+		t.Errorf("by chart: %d %+v", w.Code, f.desk.ideas)
+	}
+	// The ideas of the market have no history of their own.
+	w = httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/ideas?sort=historical", "")))
+	if w.Code != 400 {
+		t.Errorf("by history: got %d", w.Code)
 	}
 }
 
@@ -484,10 +495,26 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 		!strings.Contains(body, `"tally":{"runs":2,"wins":2,"open":0,"profit":1.2,"returns":1`) || !strings.Contains(body, `"from":"2026-12-18"`) {
 		t.Errorf("history %+v: %s", f.desk.history, body)
 	}
-	body := do("GET", "/suggestions?limit=1&status=open&cursor="+entityID, "")
+	body := do("GET", "/suggestions?limit=1&status=open&sort=newest&cursor="+entityID, "")
 	if f.desk.user != user || f.desk.filter.Limit != 2 || f.desk.filter.Status != strategy.Open || f.desk.filter.Before.UUID.String() != entityID ||
 		!strings.Contains(body, "next_cursor") || !strings.Contains(body, `"max_profit":2.5`) || strings.Contains(body, "prob_historical") {
 		t.Errorf("filter = %+v, body = %s", f.desk.filter, body)
+	}
+	// By chance, the cursor is a position.
+	if body := do("GET", "/suggestions?limit=1&sort=chart&cursor=2", ""); f.desk.filter.Odds != strategy.ByChart ||
+		f.desk.filter.Offset != 2 || f.desk.filter.Limit != 2 || f.desk.filter.Before.Valid || !strings.Contains(body, `"next_cursor":"3"`) {
+		t.Errorf("by chart = %+v, body = %s", f.desk.filter, body)
+	}
+	if do("GET", "/suggestions", ""); f.desk.filter.Odds != strategy.ByTheoretical || f.desk.filter.Offset != 0 {
+		t.Errorf("default = %+v", f.desk.filter)
+	}
+	// A list by chance has no id for a cursor, and an order outside the list is refused.
+	for _, query := range []string{"sort=chart&cursor=" + entityID, "sort=price", "sort=newest&cursor=2"} {
+		w := httptest.NewRecorder()
+		f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/suggestions?"+query, "")))
+		if w.Code != 400 {
+			t.Errorf("%s: got %d", query, w.Code)
+		}
 	}
 	// A leg that expires later says when, and the curve describes the result.
 	if body := do("GET", "/suggestions?limit=5", ""); !strings.Contains(body, `"expiry":"2027-03-19"`) ||

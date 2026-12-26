@@ -92,7 +92,7 @@ func (uc *Suggest) Execute(ctx context.Context, input SuggestInput) ([]strategy.
 		found, err = uc.suggestions.OfDay(ctx, input.User.UserID, analysis.Ticker, analysis.Date)
 		return err
 	})
-	return found, err
+	return strategy.SortByOdds(found, strategy.ByTheoretical), err
 }
 
 func (uc *Suggest) add(ctx context.Context, input SuggestInput, analysis appmarket.Analysis, idea strategy.Idea, now time.Time) error {

@@ -134,11 +134,22 @@ func (ScenarioRepository) Settle(ctx context.Context, outcomes []strategy.Outcom
 	return nil
 }
 
+// ideaOrders is the allowlist of the orders of the ideas of the market.
+var ideaOrders = map[strategy.Odds]string{
+	"":                     "prob_theoretical DESC, prob_chart DESC",
+	strategy.ByTheoretical: "prob_theoretical DESC, prob_chart DESC",
+	strategy.ByChart:       "prob_chart DESC, prob_theoretical DESC",
+}
+
 // Latest implements strategy.Scenarios.
 func (ScenarioRepository) Latest(ctx context.Context, f strategy.IdeaFilter) ([]strategy.Scenario, int, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
 		return nil, 0, err
+	}
+	order, ok := ideaOrders[f.Odds]
+	if !ok {
+		return nil, 0, fmt.Errorf("list ideas: unknown order %q", f.Odds)
 	}
 	const where = `FROM strategy_scenarios
 		WHERE prob_theoretical IS NOT NULL
@@ -151,7 +162,7 @@ func (ScenarioRepository) Latest(ctx context.Context, f strategy.IdeaFilter) ([]
 	}
 	var rows []ideaRow
 	err = tx.Raw(`SELECT `+ideaColumns+` `+where+`
-		ORDER BY structure = 'rate_trade', prob_theoretical DESC, underlying, structure OFFSET ? LIMIT ?`, append(args, f.Offset, f.Limit)...).Scan(&rows).Error
+		ORDER BY structure = 'rate_trade', `+order+`, underlying, structure OFFSET ? LIMIT ?`, append(args, f.Offset, f.Limit)...).Scan(&rows).Error
 	if err != nil {
 		return nil, 0, fmt.Errorf("list ideas: %w", err)
 	}

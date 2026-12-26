@@ -1,12 +1,17 @@
 <script lang="ts">
+	import OddsSort from './OddsSort.svelte';
 	import HistoryBacktest from '#lib/backtest/HistoryBacktest.svelte';
 	import type { Schemas } from '#lib/api/client.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatDay, formatNet, formatPrice, formatShare, structureName } from './format.ts';
 	import { engineStructures, isEngineStructure } from './ideas.ts';
 
-	type Props = { page: Schemas['MarketIdeaPage']; structure: Schemas['EngineStructure'] | undefined };
-	let { page, structure }: Props = $props();
+	type Props = {
+		page: Schemas['MarketIdeaPage'];
+		structure: Schemas['EngineStructure'] | undefined;
+		sort?: 'theoretical' | 'chart';
+	};
+	let { page, structure, sort = 'theoretical' }: Props = $props();
 
 	const day = $derived(page.items[0]?.date);
 	const sorted = $derived(
@@ -34,6 +39,7 @@
 				<option value={s}>{structureName(s)}</option>
 			{/each}
 		</select>
+		<OddsSort id="idea-sort" name="sort" value={sort} options={['theoretical', 'chart']} />
 		<noscript><button type="submit">{t('ideas.filter')}</button></noscript>
 	</form>
 	{#if page.items.length}

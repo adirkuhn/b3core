@@ -1042,7 +1042,7 @@
 				],
 				"operationId": "listMarketIdeas",
 				"summary": "List what the engine suggests after the latest session for every asset with options",
-				"description": "The scenarios job runs the engine on every asset with a known volatility after each session. These ideas belong to nobody; opening the asset creates your own suggestions, with their historical rate. The most likely to profit at expiry under the log-normal model come first, except rate trades, which lend money rather than take a view and come last. It is no investment advice.",
+				"description": "The scenarios job runs the engine on every asset with a known volatility after each session. These ideas belong to nobody; opening the asset creates your own suggestions, with their historical rate. The most likely to profit at expiry under the log-normal model come first, or those with the most chart checks in favour, except rate trades, which lend money rather than take a view and come last. It is no investment advice.",
 				"security": [
 					{
 						"apiKey": []
@@ -1063,6 +1063,19 @@
 						"description": "Only this underlying asset",
 						"schema": {
 							"$ref": "#/components/schemas/Ticker"
+						}
+					},
+					{
+						"name": "sort",
+						"in": "query",
+						"description": "The chance that comes first, the highest first; the other breaks ties",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"theoretical",
+								"chart"
+							],
+							"default": "theoretical"
 						}
 					},
 					{
@@ -1767,7 +1780,8 @@
 					"strategy"
 				],
 				"operationId": "listSuggestions",
-				"summary": "List your suggestions, newest first",
+				"summary": "List your suggestions, the most likely first",
+				"description": "By the chance chosen, the highest first; the other chances break ties and stay apart in each suggestion. `newest` lists by creation instead. The cursor of a list by chance is a position, that of `newest` an id.",
 				"security": [
 					{
 						"apiKey": []
@@ -1776,6 +1790,20 @@
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/SuggestionStatusFilter"
+					},
+					{
+						"name": "sort",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"theoretical",
+								"historical",
+								"chart",
+								"newest"
+							],
+							"default": "theoretical"
+						}
 					},
 					{
 						"$ref": "#/components/parameters/Cursor"

@@ -76,8 +76,10 @@ type IdeaFilter struct {
 	// Structure and Underlying are empty for any.
 	Structure  Structure
 	Underlying string
-	Offset     int
-	Limit      int
+	// Odds is ByTheoretical or ByChart; empty is ByTheoretical.
+	Odds   Odds
+	Offset int
+	Limit  int
 }
 
 // Outcome is the result of a scenario. Profit is nil when it cannot be told.
@@ -135,7 +137,11 @@ func (s Suggestion) URI() string { return urn.New("suggestion", s.ID) }
 // Filter selects a page of suggestions, newest first.
 type Filter struct {
 	Status Status
+	// Odds lists by a chance, the highest first, paged by Offset; without
+	// it the newest come first, paged by Before.
+	Odds   Odds
 	Before uuid.NullUUID
+	Offset int
 	Limit  int
 }
 

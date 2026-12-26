@@ -136,6 +136,16 @@ func TestFromScenariosToJournal(t *testing.T) {
 			t.Errorf("idea %d = %+v", i, s)
 		}
 	}
+	byChart, _, err := browseIdeas.Execute(t.Context(), strategy.IdeaFilter{Odds: strategy.ByChart, Limit: 50})
+	if err != nil || len(byChart) != len(ideas) {
+		t.Fatalf("by chart = %d, %v", len(byChart), err)
+	}
+	for i := 1; i < len(byChart); i++ {
+		a, b := byChart[i-1], byChart[i]
+		if a.Structure != strategy.RateTrade && b.Structure != strategy.RateTrade && b.Idea.ProbChart > a.Idea.ProbChart {
+			t.Errorf("by chart: %d has %v after %v", i, b.Idea.ProbChart, a.Idea.ProbChart)
+		}
+	}
 	one, total, err := browseIdeas.Execute(t.Context(), strategy.IdeaFilter{Structure: ideas[0].Structure, Underlying: "ABCD4", Limit: 1})
 	if err != nil || len(one) != 1 || one[0].Structure != ideas[0].Structure || total < 1 {
 		t.Errorf("filtered = %+v, %d, %v", one, total, err)
@@ -302,6 +312,28 @@ func TestFromScenariosToJournal(t *testing.T) {
 	all, err2 := browse.List(t.Context(), ana.identity(), strategy.Filter{Limit: 9})
 	if err != nil || err2 != nil || len(all) != len(found)+2 || len(open1) != len(found)+1 {
 		t.Errorf("open %d of %d, %v, %v", len(open1), len(all), err, err2)
+	}
+
+	// By chance, the highest first, a page after another without gaps.
+	for _, odds := range []strategy.Odds{strategy.ByTheoretical, strategy.ByHistorical, strategy.ByChart} {
+		first, err := browse.List(t.Context(), ana.identity(), strategy.Filter{Odds: odds, Limit: 2})
+		rest, err2 := browse.List(t.Context(), ana.identity(), strategy.Filter{Odds: odds, Offset: 2, Limit: 99})
+		if err != nil || err2 != nil {
+			t.Fatal(err, err2)
+		}
+		paged := append(first, rest...)
+		if want := strategy.SortByOdds(all, odds); len(paged) != len(want) {
+			t.Fatalf("%s: %d of %d", odds, len(paged), len(want))
+		} else {
+			for i := range want {
+				if paged[i].ID != want[i].ID {
+					t.Errorf("%s: at %d got %v, want %v", odds, i, paged[i].ID, want[i].ID)
+				}
+			}
+		}
+	}
+	if got := strategy.SortByOdds(found, strategy.ByTheoretical); got[0].ID != found[0].ID {
+		t.Errorf("the ideas of an asset come by their theoretical chance")
 	}
 
 	// A strategy built by hand goes into the journal like a suggestion.

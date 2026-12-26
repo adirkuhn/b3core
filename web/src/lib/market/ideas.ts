@@ -48,3 +48,29 @@ export const engineStructures = Object.keys(listed) as EngineStructure[];
 export function isEngineStructure(value: string | null): value is EngineStructure {
 	return value !== null && Object.hasOwn(listed, value);
 }
+
+/** The chance by which ideas are listed, the highest first. */
+export type Odds = 'theoretical' | 'historical' | 'chart';
+
+const historical = (s: Schemas['Suggestion']) => s.prob_historical?.rate ?? -1;
+const keys: Record<Odds, ((s: Schemas['Suggestion']) => number)[]> = {
+	theoretical: [(s) => s.prob_theoretical, historical, (s) => s.prob_chart],
+	historical: [historical, (s) => s.prob_theoretical, (s) => s.prob_chart],
+	chart: [(s) => s.prob_chart, (s) => s.prob_theoretical, historical]
+};
+
+/** A sorted copy, by the same rule as the server: one chance first, the others break ties. */
+export function sortByOdds(list: Schemas['Suggestion'][], odds: Odds): Schemas['Suggestion'][] {
+	return list.toSorted((a, b) => {
+		for (const key of keys[odds]) {
+			const d = key(b) - key(a);
+			if (d) return d;
+		}
+		return b.id.localeCompare(a.id);
+	});
+}
+
+/** oddsOf reads an order of the query, only among those allowed. */
+export function oddsOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
+	return allowed.find((o) => o === value);
+}

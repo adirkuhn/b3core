@@ -422,7 +422,7 @@ export interface paths {
         };
         /**
          * List what the engine suggests after the latest session for every asset with options
-         * @description The scenarios job runs the engine on every asset with a known volatility after each session. These ideas belong to nobody; opening the asset creates your own suggestions, with their historical rate. The most likely to profit at expiry under the log-normal model come first, except rate trades, which lend money rather than take a view and come last. It is no investment advice.
+         * @description The scenarios job runs the engine on every asset with a known volatility after each session. These ideas belong to nobody; opening the asset creates your own suggestions, with their historical rate. The most likely to profit at expiry under the log-normal model come first, or those with the most chart checks in favour, except rate trades, which lend money rather than take a view and come last. It is no investment advice.
          */
         get: operations["listMarketIdeas"];
         put?: never;
@@ -680,7 +680,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List your suggestions, newest first */
+        /**
+         * List your suggestions, the most likely first
+         * @description By the chance chosen, the highest first; the other chances break ties and stay apart in each suggestion. `newest` lists by creation instead. The cursor of a list by chance is a position, that of `newest` an id.
+         */
         get: operations["listSuggestions"];
         put?: never;
         post?: never;
@@ -4770,6 +4773,8 @@ export interface operations {
                 structure?: components["schemas"]["EngineStructure"];
                 /** @description Only this underlying asset */
                 ticker?: components["schemas"]["Ticker"];
+                /** @description The chance that comes first, the highest first; the other breaks ties */
+                sort?: "theoretical" | "chart";
                 /** @description The next_cursor of the previous page */
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
@@ -5247,6 +5252,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["parameters"]["SuggestionStatusFilter"];
+                sort?: "theoretical" | "historical" | "chart" | "newest";
                 /** @description The next_cursor of the previous page */
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];

@@ -153,6 +153,18 @@ func (SuggestionRepository) CountCustom(ctx context.Context, userID uuid.UUID, u
 	return n, nil
 }
 
+// historyRate is the share of past winners; NULL without cases sorts last.
+const historyRate = "history_wins::float8 / NULLIF(history_cases, 0) DESC NULLS LAST"
+
+// suggestionOrders is the allowlist of the orders of a list. The ties of
+// each follow strategy.SortByOdds.
+var suggestionOrders = map[strategy.Odds]string{
+	"":                     "id DESC",
+	strategy.ByTheoretical: "prob_theoretical DESC, " + historyRate + ", prob_chart DESC, id DESC",
+	strategy.ByHistorical:  historyRate + ", prob_theoretical DESC, prob_chart DESC, id DESC",
+	strategy.ByChart:       "prob_chart DESC, prob_theoretical DESC, " + historyRate + ", id DESC",
+}
+
 // OfDay implements strategy.Suggestions.
 func (SuggestionRepository) OfDay(ctx context.Context, userID uuid.UUID, underlying string, date time.Time) ([]strategy.Suggestion, error) {
 	tx, err := txctx.FromContext(ctx)
@@ -173,7 +185,11 @@ func (SuggestionRepository) List(ctx context.Context, userID uuid.UUID, f strate
 	if err != nil {
 		return nil, err
 	}
-	query := tx.Table("suggestions").Where("user_id = ?", userID).Order("id DESC").Limit(f.Limit)
+	order, ok := suggestionOrders[f.Odds]
+	if !ok {
+		return nil, fmt.Errorf("list suggestions: unknown order %q", f.Odds)
+	}
+	query := tx.Table("suggestions").Where("user_id = ?", userID).Order(order).Offset(f.Offset).Limit(f.Limit)
 	if f.Status != "" {
 		query = query.Where("status = ?", f.Status)
 	}

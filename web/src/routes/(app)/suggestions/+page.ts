@@ -1,6 +1,6 @@
 import { api, type Schemas } from '#lib/api/client.ts';
 import { loaded } from '#lib/api/load.ts';
-import { isEngineStructure } from '#lib/market/ideas.ts';
+import { isEngineStructure, oddsOf } from '#lib/market/ideas.ts';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, url }) => {
@@ -8,14 +8,18 @@ export const load: PageLoad = async ({ fetch, url }) => {
 	if (url.searchParams.get('view') === 'market') {
 		const value = url.searchParams.get('structure');
 		const structure = isEngineStructure(value) ? value : undefined;
+		const sort = oddsOf(url.searchParams.get('sort'), ['theoretical', 'chart'] as const) ?? 'theoretical';
 		const ideas = await loaded(
-			api.GET('/api/v1/ideas', { fetch, params: { query: { structure, cursor, limit: 30 } } })
+			api.GET('/api/v1/ideas', { fetch, params: { query: { structure, sort, cursor, limit: 30 } } })
 		);
-		return { view: 'market' as const, structure, ideas };
+		return { view: 'market' as const, structure, sort, ideas };
 	}
 	const status = (url.searchParams.get('status') || undefined) as Schemas['SuggestionStatus'] | undefined;
+	const sort =
+		oddsOf(url.searchParams.get('sort'), ['theoretical', 'historical', 'chart', 'newest'] as const) ??
+		'theoretical';
 	const page = await loaded(
-		api.GET('/api/v1/suggestions', { fetch, params: { query: { status, cursor, limit: 20 } } })
+		api.GET('/api/v1/suggestions', { fetch, params: { query: { status, sort, cursor, limit: 20 } } })
 	);
-	return { view: 'mine' as const, status, page };
+	return { view: 'mine' as const, status, sort, page };
 };

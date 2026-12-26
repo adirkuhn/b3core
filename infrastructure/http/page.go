@@ -39,6 +39,23 @@ func queryOption(c *gin.Context, name string, options ...string) (string, bool) 
 	return value, true
 }
 
+// offsetPage reads the cursor and the size of a page that is ordered by
+// something other than ID: the cursor is the position of its first item.
+func offsetPage(c *gin.Context) (offset, limit int, ok bool) {
+	if limit, ok = pageSize(c); !ok {
+		return 0, 0, false
+	}
+	if cursor := c.Query("cursor"); cursor != "" {
+		n, err := strconv.Atoi(cursor)
+		if err != nil || n < 0 || n > 1_000_000 {
+			invalidParameter(c, "cursor")
+			return 0, 0, false
+		}
+		offset = n
+	}
+	return offset, limit, true
+}
+
 // idPage reads the cursor and the size of a page that is ordered by ID.
 func idPage(c *gin.Context) (before uuid.NullUUID, limit int, ok bool) {
 	if limit, ok = pageSize(c); !ok {
