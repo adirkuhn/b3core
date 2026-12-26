@@ -147,11 +147,12 @@ func TestThePollerLinksChatsAndAnswers(t *testing.T) {
 	done := make(chan struct{})
 	go func() { poller.Run(ctx); close(done) }()
 	deadline := time.After(2 * time.Second)
+	// Wait for the four answers and the next poll, which confirms them.
 	for {
 		b.mu.Lock()
-		n := len(b.sent)
+		n, polls := len(b.sent), len(b.offsets)
 		b.mu.Unlock()
-		if n >= 4 {
+		if n >= 4 && polls >= 2 {
 			break
 		}
 		select {
