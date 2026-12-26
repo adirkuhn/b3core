@@ -58,7 +58,10 @@ it('runs the structure over the history of the asset and sums it', async () => {
 	expect(await screen.findByText(/248 sessions analysed/)).toBeTruthy();
 	expect(sent[0]?.path).toBe('/api/v1/assets/ABCD4/backtest/history?structure=short_put');
 	expect(screen.getByText('Ended with a profit').nextElementSibling?.textContent).toContain('1 / 2');
-	expect(screen.getAllByRole('row')).toHaveLength(3);
+	const runs = screen.getByRole('region', { name: 'Each entry' });
+	expect(runs.querySelectorAll(':scope > table > tbody > tr:not(.legs)')).toHaveLength(2);
+	// Each run opens to the share and its legs.
+	expect(runs.querySelectorAll(':scope > table > tbody > tr.legs details')).toHaveLength(2);
 	expect(screen.getByText(/today's rating of the company/)).toBeTruthy();
 	// Asked again, it keeps the result.
 	await fireEvent.click(screen.getByRole('button', { name: 'Close' }));

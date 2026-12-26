@@ -28,6 +28,10 @@ type Settlement struct {
 	Date   time.Time
 	Value  float64
 	Profit float64
+	// Spot is the close of the asset, and Legs the price of each leg: its
+	// close before the expiry, its payoff on the spot at the expiry.
+	Spot float64
+	Legs []float64
 }
 
 // Leaving is a settlement with its reason.
@@ -38,7 +42,9 @@ type Leaving struct {
 
 // Run is a position followed through its sessions as its plan says.
 type Run struct {
-	Exit Leaving
+	// Entry is the close of the asset on the session of the entry.
+	Entry float64
+	Exit  Leaving
 	// Hold is the result of keeping it to the expiry, and nil when the
 	// stored sessions end before.
 	Hold *Settlement
@@ -56,8 +62,8 @@ type Run struct {
 func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 	cost := idea.Legs.Cost()
 	run := Run{Capital: capitalOf(idea.Legs)}
-	settle := func(p SymbolPoint, value float64) Settlement {
-		return Settlement{Date: p.Date, Value: value, Profit: value - cost}
+	settle := func(p SymbolPoint, value float64, legs []float64) Settlement {
+		return Settlement{Date: p.Date, Value: value, Profit: value - cost, Spot: p.Spot, Legs: legs}
 	}
 	exited := false
 	for _, p := range series {
@@ -68,10 +74,11 @@ func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 			run.Series = append(run.Series, p)
 		}
 		if !p.Date.After(entry) {
+			run.Entry = p.Spot
 			continue
 		}
 		if !p.Date.Before(idea.Expiry) {
-			s := settle(p, cost+idea.Legs.ProfitAt(p.Spot))
+			s := settle(p, cost+idea.Legs.ProfitAt(p.Spot), payoffs(idea.Legs, p.Spot))
 			run.Hold = &s
 			if !exited {
 				run.Exit, exited = Leaving{Settlement: s, Reason: ExitExpiry}, true
@@ -82,14 +89,58 @@ func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 			continue
 		}
 		if reason, ok := exitOn(idea, p); ok {
-			run.Exit, exited = Leaving{Settlement: settle(p, p.Value), Reason: reason}, true
+			run.Exit, exited = Leaving{Settlement: settle(p, p.Value, p.Legs), Reason: reason}, true
 		}
 	}
 	if !exited && len(run.Series) > 0 {
 		last := run.Series[len(run.Series)-1]
-		run.Exit = Leaving{Settlement: settle(last, last.Value), Reason: ExitOpen}
+		run.Exit = Leaving{Settlement: settle(last, last.Value, last.Legs), Reason: ExitOpen}
 	}
 	return run
+}
+
+// payoffs are the prices of the legs at the expiry on a spot.
+func payoffs(p Position, spot float64) []float64 {
+	out := make([]float64, len(p))
+	for i, l := range p {
+		out[i] = l.valueAt(spot)
+	}
+	return out
+}
+
+// Fate is how a leg ends at the expiry.
+type Fate string
+
+const (
+	// Exercised ends in the money: worth its intrinsic value.
+	Exercised Fate = "exercised"
+	// Worthless ends out of the money ("virou pó").
+	Worthless Fate = "worthless"
+	// FateShare is the asset itself, and FateLater an option of a later expiry.
+	FateShare Fate = "share"
+	FateLater Fate = "later"
+)
+
+// Fates tell how each leg ends at the expiry, whether or not the plan left
+// before it; nil when the stored sessions end before the expiry.
+func (r Run) Fates(p Position) []Fate {
+	if r.Hold == nil || len(r.Hold.Legs) != len(p) {
+		return nil
+	}
+	out := make([]Fate, len(p))
+	for i, l := range p {
+		switch {
+		case l.Instrument == Stock:
+			out[i] = FateShare
+		case l.Later != nil:
+			out[i] = FateLater
+		case r.Hold.Legs[i] > 0:
+			out[i] = Exercised
+		default:
+			out[i] = Worthless
+		}
+	}
+	return out
 }
 
 // exitOn returns the reason to leave on a session before the expiry.

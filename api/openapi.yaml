@@ -2903,11 +2903,17 @@ components:
       properties:
         date: { type: string, format: date, description: The session of the entry }
         expiry: { type: string, format: date }
+        spot: { type: number, minimum: 0, description: The unadjusted close of the asset on the session of the entry, which chose the strikes }
         legs: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/Leg" } }
         cost: { type: number, description: "Net price per unit, positive when paid and negative when received" }
         capital: { type: number, minimum: 0, description: "What one unit ties up. Absent when the loss has no limit" }
         exit: { $ref: "#/components/schemas/BacktestExit" }
         hold: { $ref: "#/components/schemas/BacktestSettlement" }
+        fates:
+          type: array
+          maxItems: 8
+          items: { type: string, enum: [exercised, worthless, share, later] }
+          description: "How each leg ends at the expiry, in the order of the legs, even when the plan left before: exercised in the money, worthless out of it, share for the asset, later for an option of a later expiry. Absent when the stored sessions end before the expiry"
     BacktestTally:
       type: object
       additionalProperties: false
@@ -2938,6 +2944,7 @@ components:
       properties:
         structure: { $ref: "#/components/schemas/Structure" }
         expiry: { type: string, format: date }
+        spot: { type: number, minimum: 0, description: The unadjusted close of the asset on the session of the entry, which chose the strikes }
         legs: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/Leg" } }
         cost: { type: number, description: "Net price per unit, positive when paid and negative when received" }
         max_profit: { type: number, description: Absent without a limit }
@@ -2947,6 +2954,11 @@ components:
         capital: { type: number, minimum: 0, description: "What one unit ties up: the price paid or, when more, what can be lost. Absent when the loss has no limit" }
         exit: { $ref: "#/components/schemas/BacktestExit" }
         hold: { $ref: "#/components/schemas/BacktestSettlement" }
+        fates:
+          type: array
+          maxItems: 8
+          items: { type: string, enum: [exercised, worthless, share, later] }
+          description: "How each leg ends at the expiry, in the order of the legs, even when the plan left before: exercised in the money, worthless out of it, share for the asset, later for an option of a later expiry. Absent when the stored sessions end before the expiry"
         series:
           type: array
           maxItems: 400
@@ -2962,6 +2974,12 @@ components:
         value: { type: number, description: Net price per unit on that session }
         profit: { type: number, description: Per unit, without fees and taxes }
         profit_share: { type: number, description: Profit as a share of the capital }
+        spot: { type: number, minimum: 0, description: The unadjusted close of the asset on that session }
+        leg_prices:
+          type: array
+          maxItems: 8
+          items: { type: number, minimum: 0 }
+          description: "The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry"
     BacktestExit:
       type: object
       additionalProperties: false
@@ -2971,6 +2989,12 @@ components:
         value: { type: number, description: Net price per unit on that session }
         profit: { type: number, description: Per unit, without fees and taxes }
         profit_share: { type: number, description: Profit as a share of the capital }
+        spot: { type: number, minimum: 0, description: The unadjusted close of the asset on that session }
+        leg_prices:
+          type: array
+          maxItems: 8
+          items: { type: number, minimum: 0 }
+          description: "The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry"
         reason:
           type: string
           enum: [stop, target, take_profit, exit_by, expiry, open]

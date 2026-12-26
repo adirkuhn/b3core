@@ -149,3 +149,40 @@ func TestSimulateBuysBackASoldPut(t *testing.T) {
 		t.Errorf("exit = %+v", run.Exit)
 	}
 }
+
+func TestSimulateTellsTheSpotAndEachLegAtTheExitAndAtTheExpiry(t *testing.T) {
+	idea := spreadIdea()
+	idea.Plan = nil
+	idea.Levels = strategy.Levels{Entry: 40}
+	day := func(n int) time.Time { return calendar.Date(2027, 2, n) }
+	series := []strategy.SymbolPoint{
+		{Date: day(1), Value: 1, Spot: 40, Legs: []float64{1.5, 0.5}},
+		{Date: day(10), Value: 1.6, Spot: 42.5, Legs: []float64{2.8, 1.2}},
+		{Date: day(26), Value: 2.6, Spot: 42.6, Legs: []float64{2.7, 0.1}},
+	}
+	run := strategy.Simulate(idea, day(1), series)
+	if run.Entry != 40 {
+		t.Errorf("entry spot = %v", run.Entry)
+	}
+	hold := run.Hold
+	if hold == nil || hold.Spot != 42.6 || len(hold.Legs) != 2 || !near(hold.Legs[0], 2.6) || hold.Legs[1] != 0 {
+		t.Fatalf("at the expiry each leg is worth its payoff on the spot: %+v", hold)
+	}
+	fates := run.Fates(idea.Legs)
+	if len(fates) != 2 || fates[0] != strategy.Exercised || fates[1] != strategy.Worthless {
+		t.Errorf("fates = %v", fates)
+	}
+
+	// Left before the expiry, each leg has the close of that session.
+	idea.Plan = &strategy.Plan{ExitBy: day(10)}
+	run = strategy.Simulate(idea, day(1), series)
+	if run.Exit.Reason != strategy.ExitBy || run.Exit.Spot != 42.5 || len(run.Exit.Legs) != 2 || run.Exit.Legs[1] != 1.2 {
+		t.Errorf("exit = %+v", run.Exit)
+	}
+	if fates := run.Fates(idea.Legs); fates[0] != strategy.Exercised {
+		t.Errorf("kept to the expiry, the call bought would be exercised: %v", fates)
+	}
+	if fates := (strategy.Run{}).Fates(idea.Legs); fates != nil {
+		t.Errorf("without the expiry no fate is known: %v", fates)
+	}
+}

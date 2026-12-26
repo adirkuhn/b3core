@@ -2450,6 +2450,8 @@ export interface components {
             date: string;
             /** Format: date */
             expiry: string;
+            /** @description The unadjusted close of the asset on the session of the entry */
+            spot?: number;
             legs?: components["schemas"]["Leg"][];
             /** @description Net price per unit, positive when paid and negative when received */
             cost: number;
@@ -2457,6 +2459,8 @@ export interface components {
             capital?: number;
             exit: components["schemas"]["BacktestExit"];
             hold?: components["schemas"]["BacktestSettlement"];
+            /** @description How each leg ends at the expiry, in the order of the legs, even when the plan left before: exercised in the money, worthless out of it, share for the asset, later for an option of a later expiry. Absent when the stored sessions end before the expiry */
+            fates?: ("exercised" | "worthless" | "share" | "later")[];
         };
         /** @description The runs that ended. Those still open when the stored sessions end are only counted in open */
         BacktestTally: {
@@ -2483,6 +2487,8 @@ export interface components {
             structure: components["schemas"]["Structure"];
             /** Format: date */
             expiry: string;
+            /** @description The unadjusted close of the asset on the session of the entry */
+            spot?: number;
             legs: components["schemas"]["Leg"][];
             /** @description Net price per unit, positive when paid and negative when received */
             cost: number;
@@ -2496,6 +2502,8 @@ export interface components {
             capital?: number;
             exit: components["schemas"]["BacktestExit"];
             hold?: components["schemas"]["BacktestSettlement"];
+            /** @description How each leg ends at the expiry, in the order of the legs, even when the plan left before: exercised in the money, worthless out of it, share for the asset, later for an option of a later expiry. Absent when the stored sessions end before the expiry */
+            fates?: ("exercised" | "worthless" | "share" | "later")[];
             /** @description Net price per unit from the entry to the exit, oldest first */
             series: components["schemas"]["SymbolPoint"][];
         };
@@ -2509,6 +2517,10 @@ export interface components {
             profit: number;
             /** @description Profit as a share of the capital */
             profit_share?: number;
+            /** @description The unadjusted close of the asset on that session */
+            spot?: number;
+            /** @description The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry */
+            leg_prices?: number[];
         };
         BacktestExit: {
             /** Format: date */
@@ -2519,6 +2531,10 @@ export interface components {
             profit: number;
             /** @description Profit as a share of the capital */
             profit_share?: number;
+            /** @description The unadjusted close of the asset on that session */
+            spot?: number;
+            /** @description The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry */
+            leg_prices?: number[];
             /**
              * @description Open when the stored sessions end before any exit
              * @enum {string}

@@ -219,10 +219,10 @@ func (f fakeBacktest) Execute(_ context.Context, in appstrategy.BacktestInput) (
 	f.backtest = in
 	idea := sampleSuggestion().Idea
 	series := []strategy.SymbolPoint{{Date: friday, Value: 3.5, Spot: 40}, {Date: january, Value: 4.1, Spot: 44}}
-	run := strategy.Run{Exit: strategy.Leaving{Settlement: strategy.Settlement{Date: january, Value: 4.1, Profit: 0.6}, Reason: strategy.ExitTarget},
-		Capital: new(3.5), Series: series}
+	run := strategy.Run{Entry: 40, Exit: strategy.Leaving{Settlement: strategy.Settlement{Date: january, Value: 4.1, Profit: 0.6,
+		Spot: 44, Legs: []float64{4.1, 0}}, Reason: strategy.ExitTarget}, Capital: new(3.5), Series: series}
 	held := run
-	held.Hold, held.Exit.Reason = &strategy.Settlement{Date: january, Value: 4, Profit: 0.5}, strategy.ExitExpiry
+	held.Hold, held.Exit.Reason = &strategy.Settlement{Date: january, Value: 4, Profit: 0.5, Spot: 44, Legs: []float64{4, 0}}, strategy.ExitExpiry
 	held.Capital = nil
 	return appstrategy.Backtested{Ticker: in.Ticker, Date: friday, Spot: 40, Until: &january,
 		Ideas: []appstrategy.Tested{{Idea: idea, Run: run}, {Idea: idea, Run: held}}}, f.err
@@ -494,7 +494,9 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	}
 	if body := do("GET", "/assets/ABCD4/backtest/history?structure=bull_put_spread", ""); f.desk.history.User != user ||
 		f.desk.history.Ticker != "ABCD4" || f.desk.history.Structure != strategy.BullPutSpread || strings.Count(body, `"date":"2026-12-18","expiry"`) != 2 ||
-		!strings.Contains(body, `"tally":{"runs":2,"wins":2,"open":0,"profit":1.2,"returns":1`) || !strings.Contains(body, `"from":"2026-12-18"`) {
+		!strings.Contains(body, `"tally":{"runs":2,"wins":2,"open":0,"profit":1.2,"returns":1`) || !strings.Contains(body, `"from":"2026-12-18"`) ||
+		!strings.Contains(body, `"spot":40,`) || !strings.Contains(body, `"spot":44,"leg_prices":[4,0]`) ||
+		!strings.Contains(body, `"fates":["exercised","worthless"]`) {
 		t.Errorf("history %+v: %s", f.desk.history, body)
 	}
 	body := do("GET", "/suggestions?limit=1&status=open&sort=newest&cursor="+entityID, "")

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RunLegs from './RunLegs.svelte';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
@@ -124,6 +125,20 @@
 								<td class="number">{share(run.exit.profit_share)}</td>
 								<td class="number">{run.hold ? share(run.hold.profit_share) : '—'}</td>
 							</tr>
+							<tr class="legs">
+								<td colspan="5">
+									<details>
+										<summary>{t('run_legs.details')}</summary>
+										<RunLegs
+											legs={run.legs ?? []}
+											spot={run.spot}
+											exit={run.exit}
+											hold={run.hold}
+											fates={run.fates}
+										/>
+									</details>
+								</td>
+							</tr>
 						{/each}
 					</tbody>
 				</table>
@@ -136,6 +151,11 @@
 </dialog>
 
 <style>
+	.legs summary {
+		cursor: pointer;
+		color: var(--muted);
+		font-size: 0.875rem;
+	}
 	.ghost {
 		background: none;
 		color: var(--ink);

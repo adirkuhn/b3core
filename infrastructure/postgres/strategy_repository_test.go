@@ -491,6 +491,10 @@ func TestBacktestFollowsTheIdeasOfAPastSession(t *testing.T) {
 		if len(run.Series) == 0 || !run.Series[0].Date.Equal(dates[70]) || run.Exit.Date.Before(dates[71]) || run.Exit.Reason == "" {
 			t.Errorf("%s: run = %+v", tested.Idea.Structure, run.Exit)
 		}
+		// The share is the unadjusted close of the session that chose the strikes, and each leg has its price.
+		if run.Entry != got.Spot || run.Exit.Spot <= 0 || len(run.Exit.Legs) != len(tested.Idea.Legs) {
+			t.Errorf("%s: entry %v of %v, exit %+v", tested.Idea.Structure, run.Entry, got.Spot, run.Exit)
+		}
 	}
 	if _, err := backtest.Execute(t.Context(), appstrategy.BacktestInput{User: user, Ticker: "ABCD4", Date: dates[len(dates)-1]}); !errors.Is(err, strategy.ErrNoLaterSessions) {
 		t.Errorf("the last session: %v", err)

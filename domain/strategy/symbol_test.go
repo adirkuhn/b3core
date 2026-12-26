@@ -39,6 +39,9 @@ func TestSymbolOf(t *testing.T) {
 			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
 		}
 	}
+	if l := got[2].Legs; !reflect.DeepEqual(l, []float64{42, 0.9, 0.6}) {
+		t.Errorf("each leg has its own price: %v", l)
+	}
 	if got := strategy.SymbolOf(legs[1:], nil, spots); !reflect.DeepEqual(got, []strategy.SymbolPoint(nil)) {
 		t.Errorf("no closes: %+v", got)
 	}

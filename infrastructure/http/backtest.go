@@ -10,10 +10,12 @@ import (
 )
 
 type settlementView struct {
-	Date        string   `json:"date"`
-	Value       float64  `json:"value"`
-	Profit      float64  `json:"profit"`
-	ProfitShare *float64 `json:"profit_share,omitempty"`
+	Date        string    `json:"date"`
+	Value       float64   `json:"value"`
+	Profit      float64   `json:"profit"`
+	ProfitShare *float64  `json:"profit_share,omitempty"`
+	Spot        float64   `json:"spot,omitempty"`
+	LegPrices   []float64 `json:"leg_prices,omitempty"`
 }
 
 type backtestExitView struct {
@@ -24,6 +26,7 @@ type backtestExitView struct {
 type backtestIdeaView struct {
 	Structure string            `json:"structure"`
 	Expiry    string            `json:"expiry"`
+	Spot      float64           `json:"spot,omitempty"`
 	Legs      []legView         `json:"legs"`
 	Cost      float64           `json:"cost"`
 	MaxProfit *float64          `json:"max_profit,omitempty"`
@@ -33,6 +36,7 @@ type backtestIdeaView struct {
 	Capital   *float64          `json:"capital,omitempty"`
 	Exit      backtestExitView  `json:"exit"`
 	Hold      *settlementView   `json:"hold,omitempty"`
+	Fates     []string          `json:"fates,omitempty"`
 	Series    []symbolPointView `json:"series"`
 }
 
@@ -69,13 +73,13 @@ func (d API) backtest(c *gin.Context) {
 func viewTested(t appstrategy.Tested) backtestIdeaView {
 	idea, run := t.Idea, t.Run
 	settled := func(s strategy.Settlement) settlementView {
-		v := settlementView{Date: formatDate(s.Date), Value: s.Value, Profit: s.Profit}
+		v := settlementView{Date: formatDate(s.Date), Value: s.Value, Profit: s.Profit, Spot: s.Spot, LegPrices: s.Legs}
 		if run.Capital != nil {
 			v.ProfitShare = new(s.Profit / *run.Capital)
 		}
 		return v
 	}
-	view := backtestIdeaView{Structure: string(idea.Structure), Expiry: formatDate(idea.Expiry), Legs: viewLegs(idea.Legs),
+	view := backtestIdeaView{Structure: string(idea.Structure), Expiry: formatDate(idea.Expiry), Spot: run.Entry, Legs: viewLegs(idea.Legs),
 		Cost: idea.Legs.Cost(), Levels: levelsView(idea.Levels), Plan: viewPlan(idea.Plan), Capital: run.Capital,
 		Exit: backtestExitView{settlementView: settled(run.Exit.Settlement), Reason: string(run.Exit.Reason)},
 		Series: mapped(run.Series, func(p strategy.SymbolPoint) symbolPointView {
@@ -90,6 +94,9 @@ func viewTested(t appstrategy.Tested) backtestIdeaView {
 	if run.Hold != nil {
 		view.Hold = new(settled(*run.Hold))
 	}
+	for _, f := range run.Fates(idea.Legs) {
+		view.Fates = append(view.Fates, string(f))
+	}
 	return view
 }
 
@@ -100,11 +107,13 @@ const historyLimit = 6
 type backtestRunView struct {
 	Date    string           `json:"date"`
 	Expiry  string           `json:"expiry"`
+	Spot    float64          `json:"spot,omitempty"`
 	Legs    []legView        `json:"legs"`
 	Cost    float64          `json:"cost"`
 	Capital *float64         `json:"capital,omitempty"`
 	Exit    backtestExitView `json:"exit"`
 	Hold    *settlementView  `json:"hold,omitempty"`
+	Fates   []string         `json:"fates,omitempty"`
 }
 
 type holdTallyView struct {
@@ -170,8 +179,8 @@ func viewHistory(h appstrategy.History) backtestHistoryView {
 	for i := len(h.Entries) - 1; i >= 0; i-- {
 		for _, tested := range h.Entries[i].Ideas {
 			idea := viewTested(tested)
-			view.Runs = append(view.Runs, backtestRunView{Date: formatDate(h.Entries[i].Date), Expiry: idea.Expiry, Legs: idea.Legs,
-				Cost: idea.Cost, Capital: idea.Capital, Exit: idea.Exit, Hold: idea.Hold})
+			view.Runs = append(view.Runs, backtestRunView{Date: formatDate(h.Entries[i].Date), Expiry: idea.Expiry, Spot: idea.Spot,
+				Legs: idea.Legs, Cost: idea.Cost, Capital: idea.Capital, Exit: idea.Exit, Hold: idea.Hold, Fates: idea.Fates})
 		}
 	}
 	return view

@@ -5876,6 +5876,12 @@
 						"type": "string",
 						"format": "date"
 					},
+					"spot": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The unadjusted close of the asset on the session of the entry",
+						"which chose the strikes": null
+					},
 					"legs": {
 						"type": "array",
 						"maxItems": 8,
@@ -5911,6 +5917,20 @@
 					},
 					"hold": {
 						"$ref": "#/components/schemas/BacktestSettlement"
+					},
+					"fates": {
+						"type": "array",
+						"maxItems": 8,
+						"items": {
+							"type": "string",
+							"enum": [
+								"exercised",
+								"worthless",
+								"share",
+								"later"
+							]
+						},
+						"description": "How each leg ends at the expiry, in the order of the legs, even when the plan left before: exercised in the money, worthless out of it, share for the asset, later for an option of a later expiry. Absent when the stored sessions end before the expiry"
 					},
 					"series": {
 						"type": "array",
@@ -5948,6 +5968,20 @@
 					"profit_share": {
 						"type": "number",
 						"description": "Profit as a share of the capital"
+					},
+					"spot": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The unadjusted close of the asset on that session"
+					},
+					"leg_prices": {
+						"type": "array",
+						"maxItems": 8,
+						"items": {
+							"type": "number",
+							"minimum": 0
+						},
+						"description": "The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry"
 					},
 					"reason": {
 						"type": "string",
@@ -5989,6 +6023,20 @@
 					"profit_share": {
 						"type": "number",
 						"description": "Profit as a share of the capital"
+					},
+					"spot": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The unadjusted close of the asset on that session"
+					},
+					"leg_prices": {
+						"type": "array",
+						"maxItems": 8,
+						"items": {
+							"type": "number",
+							"minimum": 0
+						},
+						"description": "The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry"
 					}
 				}
 			},
@@ -6166,6 +6214,12 @@
 						"type": "string",
 						"format": "date"
 					},
+					"spot": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The unadjusted close of the asset on the session of the entry",
+						"which chose the strikes": null
+					},
 					"legs": {
 						"type": "array",
 						"maxItems": 8,
@@ -6187,6 +6241,20 @@
 					},
 					"hold": {
 						"$ref": "#/components/schemas/BacktestSettlement"
+					},
+					"fates": {
+						"type": "array",
+						"maxItems": 8,
+						"items": {
+							"type": "string",
+							"enum": [
+								"exercised",
+								"worthless",
+								"share",
+								"later"
+							]
+						},
+						"description": "How each leg ends at the expiry, in the order of the legs, even when the plan left before: exercised in the money, worthless out of it, share for the asset, later for an option of a later expiry. Absent when the stored sessions end before the expiry"
 					}
 				}
 			},

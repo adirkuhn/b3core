@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RunLegs from './RunLegs.svelte';
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
@@ -130,6 +131,20 @@
 									</svg>
 								</td>
 							</tr>
+							<tr class="legs">
+								<td colspan="6">
+									<details>
+										<summary>{t('run_legs.details')}</summary>
+										<RunLegs
+											legs={idea.legs ?? []}
+											spot={idea.spot}
+											exit={idea.exit}
+											hold={idea.hold}
+											fates={idea.fates}
+										/>
+									</details>
+								</td>
+							</tr>
 						{/each}
 					</tbody>
 				</table>
@@ -142,6 +157,11 @@
 </section>
 
 <style>
+	.legs summary {
+		cursor: pointer;
+		color: var(--muted);
+		font-size: 0.875rem;
+	}
 	.backtest {
 		display: grid;
 		gap: 0.75rem;

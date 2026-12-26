@@ -20,6 +20,8 @@ type SymbolPoint struct {
 	Value float64
 	// Spot is the close of the asset.
 	Spot float64
+	// Legs are the closes of each leg, in the order of the position.
+	Legs []float64
 }
 
 // SymbolOf prices the legs in every session of the spots, from the first
@@ -46,6 +48,7 @@ func SymbolOf(legs Position, closes []LegClose, spots map[time.Time]float64) []S
 			last[ticker] = c
 		}
 		value, priced := 0.0, true
+		prices := make([]float64, 0, len(legs))
 		for _, l := range legs {
 			price, ok := spots[day], true
 			if l.Instrument != Stock {
@@ -56,9 +59,10 @@ func SymbolOf(legs Position, closes []LegClose, spots map[time.Time]float64) []S
 				break
 			}
 			value += l.sign() * price
+			prices = append(prices, price)
 		}
 		if priced {
-			out = append(out, SymbolPoint{Date: day, Value: value, Spot: spots[day]})
+			out = append(out, SymbolPoint{Date: day, Value: value, Spot: spots[day], Legs: prices})
 		}
 	}
 	return out
