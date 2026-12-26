@@ -3082,6 +3082,11 @@ components:
           maxItems: 8
           items: { type: number, minimum: 0 }
           description: "The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry"
+        untraded_legs:
+          type: array
+          maxItems: 8
+          items: { type: boolean }
+          description: "Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close"
     BacktestExit:
       type: object
       additionalProperties: false
@@ -3097,6 +3102,11 @@ components:
           maxItems: 8
           items: { type: number, minimum: 0 }
           description: "The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry"
+        untraded_legs:
+          type: array
+          maxItems: 8
+          items: { type: boolean }
+          description: "Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close"
         reason:
           type: string
           enum: [stop, target, take_profit, exit_by, expiry, open]

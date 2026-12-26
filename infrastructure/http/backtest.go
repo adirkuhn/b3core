@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,6 +17,8 @@ type settlementView struct {
 	ProfitShare *float64  `json:"profit_share,omitempty"`
 	Spot        float64   `json:"spot,omitempty"`
 	LegPrices   []float64 `json:"leg_prices,omitempty"`
+	// UntradedLegs is set only when some leg had no trade on that session.
+	UntradedLegs []bool `json:"untraded_legs,omitempty"`
 }
 
 type backtestExitView struct {
@@ -74,6 +77,9 @@ func viewTested(t appstrategy.Tested) backtestIdeaView {
 	idea, run := t.Idea, t.Run
 	settled := func(s strategy.Settlement) settlementView {
 		v := settlementView{Date: formatDate(s.Date), Value: s.Value, Profit: s.Profit, Spot: s.Spot, LegPrices: s.Legs}
+		if slices.Contains(s.Untraded, true) {
+			v.UntradedLegs = s.Untraded
+		}
 		if run.Capital != nil {
 			v.ProfitShare = new(s.Profit / *run.Capital)
 		}

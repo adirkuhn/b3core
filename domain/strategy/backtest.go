@@ -32,6 +32,9 @@ type Settlement struct {
 	// close before the expiry, its payoff on the spot at the expiry.
 	Spot float64
 	Legs []float64
+	// Untraded tells the option legs without a trade in that session, whose
+	// price is an estimate. None at the expiry, where each leg is its payoff.
+	Untraded []bool
 }
 
 // Leaving is a settlement with its reason.
@@ -58,12 +61,18 @@ type Run struct {
 // Simulate follows an idea from the session after its entry on the closes
 // of every session, and leaves at the first of: the stop, a target that has
 // no stop beyond it, the take profit, the last session of its plan, and its
-// expiry, where it is worth its payoff. Fees and slippage are left out.
+// expiry, where it is worth its payoff. A structure held to its expiry
+// leaves only there. Fees and slippage are left out.
 func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 	cost := idea.Legs.Cost()
 	run := Run{Capital: capitalOf(idea.Legs)}
 	settle := func(p SymbolPoint, value float64, legs []float64) Settlement {
 		return Settlement{Date: p.Date, Value: value, Profit: value - cost, Spot: p.Spot, Legs: legs}
+	}
+	quoted := func(p SymbolPoint) Settlement {
+		s := settle(p, p.Value, p.Legs)
+		s.Untraded = p.Untraded
+		return s
 	}
 	exited := false
 	for _, p := range series {
@@ -89,12 +98,12 @@ func Simulate(idea Idea, entry time.Time, series []SymbolPoint) Run {
 			continue
 		}
 		if reason, ok := exitOn(idea, p); ok {
-			run.Exit, exited = Leaving{Settlement: settle(p, p.Value, p.Legs), Reason: reason}, true
+			run.Exit, exited = Leaving{Settlement: quoted(p), Reason: reason}, true
 		}
 	}
 	if !exited && len(run.Series) > 0 {
 		last := run.Series[len(run.Series)-1]
-		run.Exit = Leaving{Settlement: settle(last, last.Value, last.Legs), Reason: ExitOpen}
+		run.Exit = Leaving{Settlement: quoted(last), Reason: ExitOpen}
 	}
 	return run
 }
@@ -143,8 +152,16 @@ func (r Run) Fates(p Position) []Fate {
 	return out
 }
 
+// HeldToExpiry tells the structures meant to be exercised: a rate trade and
+// a box earn their rate only at the expiry. A fall in the middle of the
+// month does not close them, and the price before it is no result.
+func (s Structure) HeldToExpiry() bool { return s == RateTrade || s == Box }
+
 // exitOn returns the reason to leave on a session before the expiry.
 func exitOn(idea Idea, p SymbolPoint) (BacktestExit, bool) {
+	if idea.Structure.HeldToExpiry() {
+		return "", false
+	}
 	l := idea.Levels
 	switch {
 	case l.StopLower != nil && p.Spot <= *l.StopLower, l.StopUpper != nil && p.Spot >= *l.StopUpper:

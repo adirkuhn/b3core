@@ -221,7 +221,7 @@ func (f fakeBacktest) Execute(_ context.Context, in appstrategy.BacktestInput) (
 	idea := sampleSuggestion().Idea
 	series := []strategy.SymbolPoint{{Date: friday, Value: 3.5, Spot: 40}, {Date: january, Value: 4.1, Spot: 44}}
 	run := strategy.Run{Entry: 40, Exit: strategy.Leaving{Settlement: strategy.Settlement{Date: january, Value: 4.1, Profit: 0.6,
-		Spot: 44, Legs: []float64{4.1, 0}}, Reason: strategy.ExitTarget}, Capital: new(3.5), Series: series}
+		Spot: 44, Legs: []float64{4.1, 0}, Untraded: []bool{false, true}}, Reason: strategy.ExitTarget}, Capital: new(3.5), Series: series}
 	held := run
 	held.Hold, held.Exit.Reason = &strategy.Settlement{Date: january, Value: 4, Profit: 0.5, Spot: 44, Legs: []float64{4, 0}}, strategy.ExitExpiry
 	held.Capital = nil
@@ -490,7 +490,8 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	}
 	if body := do("GET", "/assets/ABCD4/backtest?date=2026-12-17", ""); f.desk.backtest.User != user || f.desk.backtest.Ticker != "ABCD4" ||
 		!f.desk.backtest.Date.Equal(calendar.Date(2026, 12, 17)) || !strings.Contains(body, `"reason":"target"`) ||
-		!strings.Contains(body, `"profit_share":`) || !strings.Contains(body, `"until":"2027-01-15"`) || strings.Count(body, `"hold":`) != 1 {
+		!strings.Contains(body, `"profit_share":`) || !strings.Contains(body, `"until":"2027-01-15"`) || strings.Count(body, `"hold":`) != 1 ||
+		!strings.Contains(body, `"leg_prices":[4.1,0],"untraded_legs":[false,true]`) {
 		t.Errorf("backtest %+v: %s", f.desk.backtest, body)
 	}
 	if body := do("GET", "/assets/ABCD4/backtest/history?structure=bull_put_spread", ""); f.desk.history.User != user ||

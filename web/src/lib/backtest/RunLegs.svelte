@@ -23,6 +23,11 @@
 		].filter(Boolean)
 	);
 	const price = (n: number | undefined) => (n === undefined ? '—' : formatPrice(n));
+	/** The price at the exit, told as an estimate when the leg had no trade that day. */
+	function atExit(i: number): string {
+		const p = price(exit.leg_prices?.[i]);
+		return exit.untraded_legs?.[i] ? t('run_legs.untraded', { price: p }) : p;
+	}
 
 	function fate(i: number): string {
 		const f = fates?.[i];
@@ -49,7 +54,7 @@
 				<th scope="row">{t(`run_legs.${leg.side}_${leg.instrument}`)} {leg.ticker}</th>
 				<td class="number">{price(leg.strike)}</td>
 				<td class="number">{formatPrice(leg.price)}</td>
-				<td class="number">{price(exit.leg_prices?.[i])}</td>
+				<td class="number">{atExit(i)}</td>
 				<td>{fate(i)}</td>
 			</tr>
 		{/each}

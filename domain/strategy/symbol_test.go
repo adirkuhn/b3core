@@ -46,3 +46,46 @@ func TestSymbolOf(t *testing.T) {
 		t.Errorf("no closes: %+v", got)
 	}
 }
+
+// TestSymbolOfPricesAnUntradedOptionByItsTimeValue: an option in the money
+// often goes days without a trade, and its last close then belongs to an old
+// price of the share. A call of strike 10 last traded at 41 with the share at
+// 50, so with 1 of time value, is worth 31 when the share falls to 40, not 41.
+func TestSymbolOfPricesAnUntradedOptionByItsTimeValue(t *testing.T) {
+	d := func(day int) time.Time { return calendar.Date(2026, 12, day) }
+	for _, tt := range []struct {
+		name  string
+		leg   strategy.Leg
+		close float64
+		spots [2]float64
+		want  float64
+	}{
+		{"call in the money", strategy.Leg{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "X", Strike: 10, Quantity: 1}, 41, [2]float64{50, 40}, 31},
+		{"call out of the money", strategy.Leg{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "X", Strike: 55, Quantity: 1}, 1, [2]float64{50, 45}, 1},
+		{"put in the money", strategy.Leg{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "X", Strike: 50, Quantity: 1}, 10.5, [2]float64{40, 45}, 5.5},
+		// A close below the intrinsic value has no time value to carry.
+		{"close below the intrinsic", strategy.Leg{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "X", Strike: 10, Quantity: 1}, 39, [2]float64{50, 52}, 42},
+		// No call is worth more than the share, no put more than its strike.
+		{"call above the share", strategy.Leg{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "X", Strike: 1, Quantity: 1}, 60, [2]float64{50, 40}, 40},
+		{"put above its strike", strategy.Leg{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "X", Strike: 20, Quantity: 1}, 19.5, [2]float64{2, 1}, 20},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			closes := []strategy.LegClose{{Ticker: "X", Date: d(14), Close: tt.close}}
+			spots := map[time.Time]float64{d(14): tt.spots[0], d(15): tt.spots[1]}
+			got := strategy.SymbolOf(strategy.Position{tt.leg}, closes, spots)
+			if len(got) != 2 {
+				t.Fatalf("got %+v", got)
+			}
+			if got[0].Legs[0] != tt.close || got[0].Untraded[0] {
+				t.Errorf("the session of the trade keeps its close: %+v", got[0])
+			}
+			sign := 1.0
+			if tt.leg.Side == strategy.Sell {
+				sign = -1
+			}
+			if !near(got[1].Legs[0], tt.want) || !got[1].Untraded[0] || !near(got[1].Value, sign*tt.want) {
+				t.Errorf("untraded: %+v, want %v", got[1], tt.want)
+			}
+		})
+	}
+}

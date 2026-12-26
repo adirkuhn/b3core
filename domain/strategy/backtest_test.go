@@ -157,7 +157,7 @@ func TestSimulateTellsTheSpotAndEachLegAtTheExitAndAtTheExpiry(t *testing.T) {
 	day := func(n int) time.Time { return calendar.Date(2027, 2, n) }
 	series := []strategy.SymbolPoint{
 		{Date: day(1), Value: 1, Spot: 40, Legs: []float64{1.5, 0.5}},
-		{Date: day(10), Value: 1.6, Spot: 42.5, Legs: []float64{2.8, 1.2}},
+		{Date: day(10), Value: 1.6, Spot: 42.5, Legs: []float64{2.8, 1.2}, Untraded: []bool{false, true}},
 		{Date: day(26), Value: 2.6, Spot: 42.6, Legs: []float64{2.7, 0.1}},
 	}
 	run := strategy.Simulate(idea, day(1), series)
@@ -179,10 +179,44 @@ func TestSimulateTellsTheSpotAndEachLegAtTheExitAndAtTheExpiry(t *testing.T) {
 	if run.Exit.Reason != strategy.ExitBy || run.Exit.Spot != 42.5 || len(run.Exit.Legs) != 2 || run.Exit.Legs[1] != 1.2 {
 		t.Errorf("exit = %+v", run.Exit)
 	}
+	// The sold call had no trade on the exit: its price is an estimate.
+	if u := run.Exit.Untraded; len(u) != 2 || u[0] || !u[1] {
+		t.Errorf("untraded = %v", u)
+	}
 	if fates := run.Fates(idea.Legs); fates[0] != strategy.Exercised {
 		t.Errorf("kept to the expiry, the call bought would be exercised: %v", fates)
 	}
 	if fates := (strategy.Run{}).Fates(idea.Legs); fates != nil {
 		t.Errorf("without the expiry no fate is known: %v", fates)
+	}
+}
+
+// TestSimulateHoldsARateTradeToItsExpiry: a rate trade is meant to be
+// exercised. A fall to its break-even in the middle of the month neither
+// closes it nor counts as a loss: only the price at the expiry does.
+func TestSimulateHoldsARateTradeToItsExpiry(t *testing.T) {
+	d := func(day int) time.Time { return calendar.Date(2027, 2, day) }
+	for _, structure := range []strategy.Structure{strategy.RateTrade, strategy.Box} {
+		idea := strategy.Idea{Structure: structure, Expiry: d(26),
+			Legs: strategy.Position{
+				{Side: strategy.Buy, Instrument: strategy.Stock, Ticker: "ABCD4", Price: 40, Quantity: 1},
+				{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "ABCDB36", Strike: 36, Price: 4.8, Quantity: 1},
+			},
+			Levels: strategy.Levels{Entry: 40, StopLower: new(35.2), TargetUpper: new(36.0)},
+			Plan:   &strategy.Plan{ExitBy: d(25)},
+		}
+		series := []strategy.SymbolPoint{
+			{Date: d(1), Value: 35.2, Spot: 40, Legs: []float64{40, 4.8}},
+			{Date: d(10), Value: 33.9, Spot: 34, Legs: []float64{34, 0.1}},
+			{Date: d(25), Value: 36.2, Spot: 38.5, Legs: []float64{38.5, 2.3}},
+			{Date: d(26), Value: 36, Spot: 38, Legs: []float64{38, 2}},
+		}
+		run := strategy.Simulate(idea, d(1), series)
+		if run.Exit.Reason != strategy.ExitExpiry || !run.Exit.Date.Equal(d(26)) || !near(run.Exit.Profit, 0.8) {
+			t.Errorf("%s: exit = %+v", structure, run.Exit)
+		}
+		if run.Hold == nil || run.Hold.Profit != run.Exit.Profit {
+			t.Errorf("%s: hold = %+v", structure, run.Hold)
+		}
 	}
 }

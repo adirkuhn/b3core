@@ -2631,6 +2631,8 @@ export interface components {
             spot?: number;
             /** @description The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry */
             leg_prices?: number[];
+            /** @description Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close */
+            untraded_legs?: boolean[];
         };
         BacktestExit: {
             /** Format: date */
@@ -2645,6 +2647,8 @@ export interface components {
             spot?: number;
             /** @description The price of each leg, in the order of the legs: its close before the expiry, its payoff on the spot at the expiry */
             leg_prices?: number[];
+            /** @description Set when some option had no trade on that session, in the order of the legs. Its price is then its intrinsic value and the time value of its last trade, not a close */
+            untraded_legs?: boolean[];
             /**
              * @description Open when the stored sessions end before any exit
              * @enum {string}

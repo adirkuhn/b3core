@@ -39,3 +39,25 @@ it('says when the stored sessions end before the expiry', () => {
 	expect(screen.getByText('Share: 40.00 at the entry, 39.00 at the exit.')).toBeTruthy();
 	expect(screen.getAllByRole('row')[1]?.textContent).toContain('—');
 });
+
+it('marks a leg priced without a trade on the session of the exit', () => {
+	render(RunLegs, {
+		legs: [
+			{ side: 'buy', instrument: 'stock', ticker: 'ABCD4', price: 58, quantity: 1 },
+			{ side: 'sell', instrument: 'call', ticker: 'ABCDK123', strike: 11.16, price: 47.28, quantity: 1 }
+		],
+		spot: 58,
+		exit: {
+			date: '2026-11-18',
+			value: 11.2,
+			profit: 0.48,
+			reason: 'exit_by',
+			spot: 43.17,
+			leg_prices: [43.17, 31.97],
+			untraded_legs: [false, true]
+		}
+	});
+	const rows = screen.getAllByRole('row');
+	expect(rows[1]?.textContent).not.toContain('No trade');
+	expect(rows[2]?.textContent).toContain('31.97 (No trade that day: intrinsic and last time value)');
+});
