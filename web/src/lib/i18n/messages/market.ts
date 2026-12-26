@@ -930,6 +930,8 @@ const en = {
 	'idea.return_year': 'per year',
 	'idea.return_cdi': 'of the CDI',
 	'idea.no_loss': 'None at the expiry',
+	'idea.results_move':
+		'The share usually moves {typical} on its results; the options price {priced} to the expiry. The strikes follow the usual move.',
 	'idea.min_profit': 'Least profit at any price: {amount}.',
 	'idea.fees': 'Net of B3 fees of about {amount}, brokerage apart.',
 	'idea.capital': 'Capital {amount}',
@@ -1915,6 +1917,8 @@ const pt: Record<keyof typeof en, string> = {
 	'idea.return_year': 'ao ano',
 	'idea.return_cdi': 'do CDI',
 	'idea.no_loss': 'Nenhuma no vencimento',
+	'idea.results_move':
+		'A ação costuma andar {typical} no resultado; as opções cobram {priced} até o vencimento. Os strikes seguem o movimento típico.',
 	'idea.min_profit': 'Lucro mínimo em qualquer preço: {amount}.',
 	'idea.fees': 'Já descontadas taxas da B3 de cerca de {amount}, sem corretagem.',
 	'idea.capital': 'Capital {amount}',

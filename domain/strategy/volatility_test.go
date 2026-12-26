@@ -127,3 +127,85 @@ func TestLongStranglesAndStraddlesBuyTheMoveOfTheResults(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTypicalMoveIsTheMedianOfTheLastResults(t *testing.T) {
+	if got, ok := strategy.TypicalMove([]float64{0.02, 0.10, 0.04, 0.06}); !ok || math.Abs(got-0.05) > 1e-12 {
+		t.Errorf("typical = %v %v, want 0.05", got, ok)
+	}
+	if _, ok := strategy.TypicalMove([]float64{0.02, 0.10, 0.04}); ok {
+		t.Error("three results are too few to tell")
+	}
+}
+
+// pricedMove is what the straddle at the money costs, as a share of the spot.
+func pricedMove(t *testing.T, ideas []strategy.Idea) float64 {
+	t.Helper()
+	straddle := find(t, ideas, strategy.LongStraddle)
+	return straddle.Legs.Cost() / 40
+}
+
+// TestTheMoveOfTheResultsChoosesTheStrikes: the strangle is bought with its
+// break-evens at the move the share usually makes on its results; the
+// straddle at the money when that move is well beyond what the market prices;
+// nothing when the market prices more than it.
+func TestTheMoveOfTheResultsChoosesTheStrikes(t *testing.T) {
+	ahead := func(move float64) strategy.Situation {
+		s := situation(chart.Uptrend, fair)
+		s.Release = new(calendar.SessionsAfter(friday, 3))
+		s.ResultsMove = &move
+		return s
+	}
+	base := situation(chart.Uptrend, fair)
+	base.Release = new(calendar.SessionsAfter(friday, 3))
+	priced := pricedMove(t, strategy.Suggest(base))
+
+	ideas := strategy.Suggest(ahead(priced * 1.1))
+	strangle := find(t, ideas, strategy.LongStrangle)
+	b := strangle.Legs.Breakevens()
+	want := []float64{40 * (1 - priced*1.1), 40 * (1 + priced*1.1)}
+	// Strikes are a real apart: the break-evens land within one of the move.
+	if len(b) != 2 || math.Abs(b[0]-want[0]) > 1 || math.Abs(b[1]-want[1]) > 1 {
+		t.Errorf("break-evens %v, want about %v", b, want)
+	}
+	if p := strangle.Plan; p.TypicalMove == nil || *p.TypicalMove != priced*1.1 || p.PricedMove == nil || math.Abs(*p.PricedMove-priced) > 1e-9 {
+		t.Errorf("plan %+v", p)
+	}
+	_ = find(t, ideas, strategy.LongStraddle)
+
+	// Each expiry compares with its own price, which grows with its time.
+	got := structures(strategy.Suggest(ahead(priced * 2.2)))
+	if !slices.Contains(got, strategy.LongStraddle) || slices.Contains(got, strategy.LongStrangle) {
+		t.Errorf("a move well beyond the price buys the straddle at the money: %v", got)
+	}
+	ideas, rejected := strategy.Consider(ahead(priced * 0.6))
+	for _, structure := range []strategy.Structure{strategy.LongStraddle, strategy.LongStrangle} {
+		if slices.Contains(structures(ideas), structure) ||
+			!slices.Contains(rejected, strategy.Rejection{Structure: structure, Reason: strategy.MovePriced}) {
+			t.Errorf("%s bought dearer than the usual move: %v", structure, rejected)
+		}
+	}
+}
+
+// TestTheChartPutsOneLegOfTheStrangleAtTheMoney: with a rise the chart enters,
+// the call is at the money and the put further away.
+func TestTheChartPutsOneLegOfTheStrangleAtTheMoney(t *testing.T) {
+	s := situation(chart.Uptrend, fair)
+	s.Release = new(calendar.SessionsAfter(friday, 3))
+	priced := pricedMove(t, strategy.Suggest(s))
+	move := priced * 1.1
+	s.ResultsMove = &move
+	s.Chart.Decision = chart.Decision{Action: chart.Enter, Direction: chart.Bullish}
+	strangle := find(t, strategy.Suggest(s), strategy.LongStrangle)
+	call, put := strangle.Legs[0], strangle.Legs[1]
+	if d := deltaOf(t, s, strangle, call); math.Abs(d-0.5) > 0.12 {
+		t.Errorf("call delta %v, want at the money", d)
+	}
+	if put.Strike >= 40 {
+		t.Errorf("put at %v, want out of the money", put.Strike)
+	}
+	s.Chart.Decision = chart.Decision{Action: chart.Enter, Direction: chart.Bearish}
+	strangle = find(t, strategy.Suggest(s), strategy.LongStrangle)
+	if d := deltaOf(t, s, strangle, strangle.Legs[1]); math.Abs(d-0.5) > 0.12 || strangle.Legs[0].Strike <= 40 {
+		t.Errorf("a fall puts the put at the money: %+v", strangle.Legs)
+	}
+}

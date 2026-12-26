@@ -739,3 +739,27 @@ func (MarketRepository) WatchedOptions(ctx context.Context, most int) ([]string,
 	}
 	return tickers, nil
 }
+
+// MovesOnResults returns how much a share moved on each of the last results
+// of its company before a day, newest first: from the close of the session
+// before the day the CVM received them to the close of the session after it,
+// so that results out before the open and after the close both count.
+func (MarketRepository) MovesOnResults(ctx context.Context, ticker string, before time.Time, limit int) ([]float64, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var moves []float64
+	err = tx.Raw(`WITH released AS (
+			SELECT r.received_on FROM company_releases r JOIN company_tickers t ON t.cnpj = r.cnpj
+			WHERE t.ticker = ? AND r.received_on < ? ORDER BY r.received_on DESC LIMIT ?)
+		SELECT abs(after.close / prior.close - 1) FROM released
+		CROSS JOIN LATERAL (SELECT close FROM daily_bars WHERE ticker = ? AND date < released.received_on ORDER BY date DESC LIMIT 1) prior
+		CROSS JOIN LATERAL (SELECT close FROM daily_bars WHERE ticker = ? AND date > released.received_on AND date <= ?
+			ORDER BY date LIMIT 1) after
+		ORDER BY released.received_on DESC`, ticker, before, limit, ticker, ticker, before).Scan(&moves).Error
+	if err != nil {
+		return nil, fmt.Errorf("moves on results: %w", err)
+	}
+	return moves, nil
+}

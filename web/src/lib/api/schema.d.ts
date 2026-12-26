@@ -3298,6 +3298,10 @@ export interface components {
             annual_rate?: number;
             /** @description The worst loss per unit at the expiry for a move of the price within strategy.margin_shock, down or up: an estimate of the margin to keep, not the margin that B3 computes */
             margin?: number;
+            /** @description What is bought before the results only: the median move of the share on its last results, from the close before to the close after, as 0.08 for 8% */
+            typical_move?: number;
+            /** @description With typical_move: what the straddle at the money of the expiry costs, as a share of the price, the move the market prices. The straddle is bought when typical_move is 1.3 times it or more, nothing below 0.8 times */
+            priced_move?: number;
             /** @description THLs only: at the near expiry, sell the call of the next month at the same strike while the price stays within the band (target_lower to target_upper, two standard deviations of the month) */
             roll?: boolean;
         };

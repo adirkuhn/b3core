@@ -56,7 +56,8 @@ func sampleSuggestion() strategy.Suggestion {
 			Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "ABCDA400", Strike: 40, Price: 2, Quantity: 1},
 				{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "ABCDM400", Strike: 40, Price: 1.5, Quantity: 1}},
 			Plan: &strategy.Plan{ExitBy: friday, MaxCost: new(0.25), TakeProfit: new(0.5), PartialAt: new(0.375),
-				Trigger: chart.BollingerReentry, Protection: new(0.07), Danger: new(44.0), ProfitAtTarget: new(-1.2)},
+				Trigger: chart.BollingerReentry, Protection: new(0.07), Danger: new(44.0), ProfitAtTarget: new(-1.2),
+				TypicalMove: new(0.08), PricedMove: new(0.0875)},
 			Returns: &strategy.Returns{Capital: 3.5, Max: 0.4, PerYear: new(2.1), CDIPeriod: 0.011, CDIShare: 36}},
 		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason},
 		Outlook: &strategy.Outlook{Aim: strategy.AimMove, Fit: strategy.FitAgainst, Reason: chart.Unconfirmed,
@@ -536,5 +537,16 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	}
 	if body := do("GET", "/trades?state=open", ""); f.desk.tradeState == nil || *f.desk.tradeState || !strings.Contains(body, `"profit":30`) {
 		t.Errorf("trades = %s", body)
+	}
+}
+
+// TestASuggestionTellsTheMoveOfTheResults: what is bought before the results
+// tells the move the share usually makes on them and the one the market prices.
+func TestASuggestionTellsTheMoveOfTheResults(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("POST", "/api/v1/assets/ABCD4/suggestions", "")))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"typical_move":0.08,"priced_move":0.0875`) {
+		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }

@@ -249,6 +249,14 @@
 					<Info label={t(`setup.${plan.trigger}`)}>{t(`setup.${plan.trigger}.help`)}</Info>
 				</p>
 			{/if}
+			{#if plan.typical_move !== undefined && plan.priced_move !== undefined}
+				<p class="trigger">
+					{t('idea.results_move', {
+						typical: formatPercent(plan.typical_move),
+						priced: formatPercent(plan.priced_move)
+					})}
+				</p>
+			{/if}
 			{#if plan.roll && suggestion.levels.target_lower !== undefined && suggestion.levels.target_upper !== undefined}
 				<p class="trigger">
 					{t('idea.roll', {

@@ -99,6 +99,9 @@ type Situation struct {
 	// Release is the day the company is estimated to make its next results
 	// public, nil when unknown.
 	Release *time.Time
+	// ResultsMove is the move the share usually makes on its results, as a
+	// share of the price, nil when unknown.
+	ResultsMove *float64
 }
 
 // Reason tells why a structure that fits the situation was left out.
@@ -211,6 +214,9 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 	if why, against := againstResults(structure, s, m.expiry); against {
 		return Idea{}, why, false
 	}
+	if why, against := againstMoves(structure, s, m); against {
+		return Idea{}, why, false
+	}
 	legs, ok := m.build(structure, s)
 	if !ok {
 		return Idea{}, NoStrikes, false
@@ -235,6 +241,9 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 	}
 	if s.Rules.MarginShock > 0 {
 		idea.Plan.Margin = new(math.Round(legs.StressLoss(s.Spot, s.Rules.MarginShock)*100) / 100)
+	}
+	if typical, priced, ok := movesOf(structure, s, m); ok {
+		idea.Plan.TypicalMove, idea.Plan.PricedMove = &typical, &priced
 	}
 	if structure == Box {
 		rate, _ := boxRate(legs, m.years(), s.Rules.Fees.For(Box))
@@ -684,7 +693,7 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 	case ShortStraddle:
 		return m.shortStraddle()
 	case LongStrangle:
-		return m.longStrangle()
+		return m.longStrangle(s)
 	case LongStraddle:
 		call, ok1 := m.find(Buy, pricing.Call, 0.50, 0, highest)
 		put, ok2 := m.find(Buy, pricing.Put, 0.50, math.Nextafter(call.Strike, 0), math.Nextafter(call.Strike, highest))

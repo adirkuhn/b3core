@@ -27,6 +27,9 @@ type Analyser interface {
 type MarketData interface {
 	OptionsOn(ctx context.Context, ticker string, date time.Time) ([]market.OptionQuote, error)
 	RateOn(ctx context.Context, date time.Time) (market.Rate, error)
+	// MovesOnResults is how much the share moved on each of the last results
+	// of its company before a day, newest first.
+	MovesOnResults(ctx context.Context, ticker string, before time.Time, limit int) ([]float64, error)
 }
 
 // SuggestInput names the asset and the logged in user.
@@ -149,9 +152,17 @@ func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis,
 	if err != nil {
 		return nil, nil, err
 	}
+	moves, err := data.MovesOnResults(ctx, analysis.Ticker, analysis.Date, strategy.LastResults)
+	if err != nil {
+		return nil, nil, err
+	}
+	var typical *float64
+	if move, ok := strategy.TypicalMove(moves); ok {
+		typical = &move
+	}
 	ideas, rejected := strategy.Consider(strategy.Situation{Date: analysis.Date, Rules: rules, Spot: analysis.Close, Chart: *analysis.Chart,
 		Rank: analysis.VolatilityRank, Volatility: *analysis.Volatility, Calendar: analysis.Calendar, Selic: rate.Selic, Options: options,
-		Quality: quality.quality, Release: quality.releaseAfter(analysis.Date)})
+		Quality: quality.quality, Release: quality.releaseAfter(analysis.Date), ResultsMove: typical})
 	return ideas, rejected, nil
 }
 

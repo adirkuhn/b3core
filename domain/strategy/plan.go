@@ -73,6 +73,10 @@ type Plan struct {
 	// Margin is the worst loss per unit at the expiry within the shock of
 	// the rules: an estimate of the margin to keep, not the one of B3.
 	Margin *float64
+	// TypicalMove is the move the share usually makes on its results, and
+	// PricedMove the one the straddle at the money prices, both as shares of
+	// the price; set on what is bought before the results.
+	TypicalMove, PricedMove *float64
 }
 
 const (

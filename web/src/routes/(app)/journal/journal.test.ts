@@ -338,3 +338,14 @@ it('sizes a trade that cannot lose by the capital it ties up', async () => {
 	// R$1000 over R$0.4904 a unit, in lots of 100.
 	expect(document.querySelector('.fits')?.textContent).toContain('2,000 units fit');
 });
+
+it('tells the move the share usually makes on its results against the one the market prices', () => {
+	render(SuggestionCard, {
+		suggestion: {
+			...suggestion,
+			structure: 'long_strangle',
+			plan: { exit_by: '2027-01-14', typical_move: 0.08, priced_move: 0.0875 }
+		}
+	});
+	expect(screen.getByText(/usually moves 8[.0]*% on its results; the options price 8\.[78]5?%/)).toBeTruthy();
+});

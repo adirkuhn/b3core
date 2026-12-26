@@ -636,3 +636,42 @@ func TestAssetOrders(t *testing.T) {
 		return err
 	})
 }
+
+// TestMovesOnResults: each release moves the share from the close of the
+// session before it to the close of the session after it, whether the
+// results came out before the open or after the close.
+func TestMovesOnResults(t *testing.T) {
+	resetMarket(t)
+	admin := pgtest.ConnectAsAdmin(t)
+	exec(t, admin, "TRUNCATE companies, company_tickers, company_releases CASCADE")
+	exec(t, admin, `INSERT INTO assets (ticker, isin, name, class, kind) VALUES ('ABCD4', 'BRABCD', 'ABCD', 'PN', 'stock'), ('ZZZZ4', 'BRZZZZ', 'Z', 'PN', 'stock')`)
+	exec(t, admin, `INSERT INTO companies (cnpj, cvm_code, name, sector, activity) VALUES ('11.111.111/0001-11', '1', 'ABCD', '', '')`)
+	exec(t, admin, `INSERT INTO company_tickers (ticker, cnpj, class) VALUES ('ABCD4', '11.111.111/0001-11', 'PN')`)
+	bars := `INSERT INTO daily_bars (ticker, date, open, high, low, close, average, trades, quantity, volume) VALUES
+		('ABCD4', '2026-08-04', 1, 1, 1, 10, 1, 1, 1, 1), ('ABCD4', '2026-08-05', 1, 1, 1, 10.5, 1, 1, 1, 1),
+		('ABCD4', '2026-08-06', 1, 1, 1, 11, 1, 1, 1, 1),
+		('ABCD4', '2026-11-03', 1, 1, 1, 20, 1, 1, 1, 1), ('ABCD4', '2026-11-05', 1, 1, 1, 19, 1, 1, 1, 1),
+		('ABCD4', '2026-12-17', 1, 1, 1, 30, 1, 1, 1, 1), ('ABCD4', '2026-12-18', 1, 1, 1, 30, 1, 1, 1, 1),
+		('ZZZZ4', '2026-08-04', 1, 1, 1, 10, 1, 1, 1, 1), ('ZZZZ4', '2026-08-06', 1, 1, 1, 50, 1, 1, 1, 1)`
+	exec(t, admin, bars)
+	// The third release is the day asked for: its session after is not known.
+	exec(t, admin, `INSERT INTO company_releases (cnpj, period_end, received_on) VALUES
+		('11.111.111/0001-11', '2026-06-30', '2026-08-05'), ('11.111.111/0001-11', '2026-09-30', '2026-11-04'),
+		('11.111.111/0001-11', '2026-11-30', '2026-12-18')`)
+	var moves []float64
+	asSystem(t, pgtest.AppRole)(func(ctx context.Context) (err error) {
+		moves, err = postgres.MarketRepository{}.MovesOnResults(ctx, "ABCD4", friday, 8)
+		return err
+	})
+	slices.Sort(moves)
+	if want := []float64{0.05, 0.1}; len(moves) != 2 || math.Abs(moves[0]-want[0]) > 1e-12 || math.Abs(moves[1]-want[1]) > 1e-12 {
+		t.Errorf("moves = %v, want %v", moves, want)
+	}
+	asSystem(t, pgtest.AppRole)(func(ctx context.Context) (err error) {
+		moves, err = postgres.MarketRepository{}.MovesOnResults(ctx, "ABCD4", friday, 1)
+		return err
+	})
+	if len(moves) != 1 || math.Abs(moves[0]-0.05) > 1e-12 {
+		t.Errorf("the last one = %v, want [0.05]", moves)
+	}
+}

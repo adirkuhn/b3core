@@ -69,6 +69,11 @@ func (m *marketData) OptionsOn(ctx context.Context, ticker string, date time.Tim
 	}, nil
 }
 
+// MovesOnResults knows no results.
+func (m *marketData) MovesOnResults(context.Context, string, time.Time, int) ([]float64, error) {
+	return nil, nil
+}
+
 func (m *marketData) RateOn(ctx context.Context, _ time.Time) (market.Rate, error) {
 	if ctx.Value(inTenant{}) == nil {
 		return market.Rate{}, errors.New("rates are read in a tenant transaction")
