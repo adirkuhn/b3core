@@ -184,6 +184,15 @@ func TestFromScenariosToJournal(t *testing.T) {
 		!first.Date.Equal(today) || first.ProbTheoretical <= 0 {
 		t.Errorf("first = %+v, history = %+v", first, first.History)
 	}
+	// Each idea of the engine says what it wants from the price and whether the chart agrees, read back whole.
+	for _, s := range found {
+		if o := s.Outlook; o == nil || o.Aim == "" || o.Fit == "" || o.Reason == "" || o.Now == (o.Trigger != nil) && o.Fit == strategy.FitFor {
+			t.Errorf("outlook of %s = %+v", s.Key.Structure, s.Outlook)
+		}
+	}
+	if o := first.Outlook; o != nil && (o.Aim != strategy.AimUp && o.Aim != strategy.AimFastUp || o.Fit != strategy.FitFor) {
+		t.Errorf("a bull spread in an uptrend rides it: %+v", o)
+	}
 	var boi bool
 	for _, s := range found {
 		_, limited := s.Legs.MaxProfit()

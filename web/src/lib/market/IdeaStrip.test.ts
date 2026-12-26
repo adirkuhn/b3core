@@ -20,6 +20,7 @@ const suggestion = {
 	prob_chart: 0.75,
 	prob_theoretical: 0.62,
 	prob_historical: { rate: 0.55, wins: 11, cases: 20, scope: 'same_situation' },
+	outlook: { aim: 'up', fit: 'for', reason: 'above_average', now: true },
 	status: 'open',
 	created_at: '2026-12-22T21:00:00Z'
 } as Schemas['Suggestion'];
@@ -35,6 +36,7 @@ it('tells the levels drawn on the chart and each probability apart', () => {
 	expect(strip.textContent).toContain('62%');
 	expect(strip.textContent).toContain('55%');
 	expect(strip.textContent).toContain('You receive 0.70');
+	expect(strip.textContent).toContain('Aims at: rise. Can enter now.');
 	void fireEvent.click(screen.getByRole('button', { name: 'Hide from the chart' }));
 	expect(onclose).toHaveBeenCalled();
 });

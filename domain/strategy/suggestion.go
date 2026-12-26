@@ -126,7 +126,9 @@ type Suggestion struct {
 	Date time.Time
 	Idea
 	// History is nil without enough cases.
-	History   *History
+	History *History
+	// Outlook is nil for strategies built by hand and suggestions made before it.
+	Outlook   *Outlook
 	Status    Status
 	CreatedAt time.Time
 }

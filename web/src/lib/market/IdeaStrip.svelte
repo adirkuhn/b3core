@@ -2,11 +2,13 @@
 	import type { Schemas } from '#lib/api/client.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatDay, formatPrice, formatShare, scopeName, structureName } from './format.ts';
+	import { outlookLines } from './outlook.ts';
 
 	type Props = { suggestion: Schemas['Suggestion']; onclose: () => void };
 	let { suggestion, onclose }: Props = $props();
 
 	const levels = $derived(suggestion.levels);
+	const outlook = $derived(suggestion.outlook && outlookLines(suggestion.outlook));
 	const history = $derived(suggestion.prob_historical);
 	const name = $derived(structureName(suggestion.structure));
 	const marks = $derived(
@@ -29,6 +31,7 @@
 			{`${t(suggestion.cost < 0 ? 'idea.receive' : 'idea.pay')} ${formatPrice(Math.abs(suggestion.cost))}`}
 		</span>
 	</div>
+	{#if outlook}<p class="when">{outlook.aim}. {outlook.timing}</p>{/if}
 	<ul class="marks">
 		{#each marks as mark, i (i)}<li>{mark.name} {formatPrice(mark.price)}</li>{/each}
 	</ul>
@@ -102,5 +105,9 @@
 	}
 	button {
 		margin-left: auto;
+	}
+	.when {
+		flex-basis: 100%;
+		margin: 0;
 	}
 </style>

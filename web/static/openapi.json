@@ -3805,20 +3805,7 @@
 						"description": "Absent in the middle of a range and with little room"
 					},
 					"reason": {
-						"type": "string",
-						"enum": [
-							"above_average",
-							"below_average",
-							"overbought",
-							"oversold",
-							"near_support",
-							"near_resistance",
-							"mid_range",
-							"weak_support",
-							"weak_resistance",
-							"little_room",
-							"unconfirmed"
-						]
+						"$ref": "#/components/schemas/DecisionReason"
 					},
 					"trigger": {
 						"type": "number",
@@ -3852,6 +3839,22 @@
 						"long"
 					]
 				}
+			},
+			"DecisionReason": {
+				"type": "string",
+				"enum": [
+					"above_average",
+					"below_average",
+					"overbought",
+					"oversold",
+					"near_support",
+					"near_resistance",
+					"mid_range",
+					"weak_support",
+					"weak_resistance",
+					"little_room",
+					"unconfirmed"
+				]
 			},
 			"Horizon": {
 				"type": "string",
@@ -4826,6 +4829,9 @@
 						"$ref": "#/components/schemas/Returns",
 						"description": "Absent when the profit has no limit and for suggestions made before returns"
 					},
+					"outlook": {
+						"$ref": "#/components/schemas/Outlook"
+					},
 					"status": {
 						"$ref": "#/components/schemas/SuggestionStatus"
 					},
@@ -5138,6 +5144,99 @@
 					"per_year": 0.307,
 					"cdi_period": 0.0112,
 					"cdi_share": 2.11
+				}
+			},
+			"Outlook": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "What the idea wants from the price until it expires, whether the reading of the chart agrees, and whether to enter now or wait for a close. Absent in suggestions made before it. For information only, not investment advice.",
+				"required": [
+					"aim",
+					"fit",
+					"now"
+				],
+				"properties": {
+					"aim": {
+						"type": "string",
+						"enum": [
+							"up",
+							"fast_up",
+							"down",
+							"fast_down",
+							"sideways",
+							"move"
+						],
+						"description": "fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side"
+					},
+					"fit": {
+						"type": "string",
+						"enum": [
+							"for",
+							"against",
+							"neutral"
+						]
+					},
+					"reason": {
+						"$ref": "#/components/schemas/DecisionReason"
+					},
+					"now": {
+						"type": "boolean",
+						"description": "The chart enters in the direction of the idea",
+						"or sees the range it wants": null
+					},
+					"trigger": {
+						"$ref": "#/components/schemas/Trigger"
+					}
+				},
+				"examples": [
+					{
+						"aim": "up",
+						"fit": "for",
+						"reason": "unconfirmed",
+						"now": false,
+						"trigger": {
+							"kind": "confirm_above",
+							"price": 41.21,
+							"wins": 14,
+							"cases": 29
+						}
+					}
+				]
+			},
+			"Trigger": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "The most likely close to wait for. confirm_ confirms the decision of the chart, with what the same reading did before on the asset (the past, not a forecast); turn_ is the stop of a decision against the idea; back_ stalls a move against a sideways idea.",
+				"required": [
+					"kind",
+					"price"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"enum": [
+							"confirm_above",
+							"confirm_below",
+							"turn_above",
+							"turn_below",
+							"back_below",
+							"back_above"
+						]
+					},
+					"price": {
+						"type": "number",
+						"minimum": 0
+					},
+					"wins": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Times the same reading reached its target first"
+					},
+					"cases": {
+						"type": "integer",
+						"minimum": 1,
+						"description": "Times the same reading came in the last 500 sessions"
+					}
 				}
 			},
 			"SuggestionStatus": {

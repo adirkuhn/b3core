@@ -2400,10 +2400,7 @@ components:
       properties:
         action: { type: string, enum: [enter, wait] }
         direction: { type: string, enum: [bullish, bearish], description: Absent in the middle of a range and with little room }
-        reason:
-          type: string
-          enum: [above_average, below_average, overbought, oversold, near_support, near_resistance, mid_range,
-            weak_support, weak_resistance, little_room, unconfirmed]
+        reason: { $ref: "#/components/schemas/DecisionReason" }
         trigger: { type: number, minimum: 0 }
         held:
           type: integer
@@ -3327,6 +3324,45 @@ components:
         items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/MarketIdea" } }
         total: { type: integer, minimum: 0, description: Ideas that match the filter }
         next_cursor: { type: string, maxLength: 100, description: Absent on the last page }
+    DecisionReason:
+      type: string
+      enum: [above_average, below_average, overbought, oversold, near_support, near_resistance, mid_range,
+        weak_support, weak_resistance, little_room, unconfirmed]
+    Outlook:
+      type: object
+      additionalProperties: false
+      description: >-
+        What the idea wants from the price until it expires, whether the reading of the chart agrees, and whether to
+        enter now or wait for a close. Absent in suggestions made before it. For information only, not investment advice.
+      required: [aim, fit, now]
+      properties:
+        aim:
+          type: string
+          enum: [up, fast_up, down, fast_down, sideways, move]
+          description: "fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side"
+        fit: { type: string, enum: [for, against, neutral] }
+        reason: { $ref: "#/components/schemas/DecisionReason" }
+        now: { type: boolean, description: The chart enters in the direction of the idea, or sees the range it wants }
+        trigger: { $ref: "#/components/schemas/Trigger" }
+      examples:
+        - aim: up
+          fit: for
+          reason: unconfirmed
+          now: false
+          trigger: { kind: confirm_above, price: 41.21, wins: 14, cases: 29 }
+    Trigger:
+      type: object
+      additionalProperties: false
+      description: >-
+        The most likely close to wait for. confirm_ confirms the decision of the chart, with what the same reading did
+        before on the asset (the past, not a forecast); turn_ is the stop of a decision against the idea; back_ stalls a
+        move against a sideways idea.
+      required: [kind, price]
+      properties:
+        kind: { type: string, enum: [confirm_above, confirm_below, turn_above, turn_below, back_below, back_above] }
+        price: { type: number, minimum: 0 }
+        wins: { type: integer, minimum: 0, description: Times the same reading reached its target first }
+        cases: { type: integer, minimum: 1, description: Times the same reading came in the last 500 sessions }
     Suggestion:
       type: object
       description: For information only. It is not investment advice
@@ -3366,6 +3402,7 @@ components:
         prob_historical: { $ref: "#/components/schemas/HistoricalRate" }
         plan: { $ref: "#/components/schemas/Plan", description: Absent for strategies built by hand and suggestions made before plans }
         returns: { $ref: "#/components/schemas/Returns", description: Absent when the profit has no limit and for suggestions made before returns }
+        outlook: { $ref: "#/components/schemas/Outlook" }
         status: { $ref: "#/components/schemas/SuggestionStatus" }
         created_at: { type: string, format: date-time }
     Plan:

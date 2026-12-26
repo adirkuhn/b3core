@@ -1,0 +1,79 @@
+package strategy_test
+
+import (
+	"testing"
+
+	"github.com/adirkuhn/b3core/domain/chart"
+	"github.com/adirkuhn/b3core/domain/strategy"
+)
+
+func TestTheAimOfAPositionComesFromItsResultAtExpiry(t *testing.T) {
+	const spot, move = 40.0, 2.0
+	buy, sell := strategy.Buy, strategy.Sell
+	cases := map[string]struct {
+		legs strategy.Position
+		want strategy.Aim
+	}{
+		"a call bought out of the money needs a rise before it expires": {
+			strategy.Position{option(buy, strategy.Call, 42, 0.5)}, strategy.AimFastUp},
+		"a bull put spread wins while the price does not fall": {
+			strategy.Position{option(sell, strategy.Put, 38, 1), option(buy, strategy.Put, 36, 0.4)}, strategy.AimUp},
+		"a bull call spread in the money gains with a rise": {
+			strategy.Position{option(buy, strategy.Call, 38, 2.6), option(sell, strategy.Call, 42, 0.6)}, strategy.AimUp},
+		"a put bought out of the money needs a fall before it expires": {
+			strategy.Position{option(buy, strategy.Put, 38, 0.5)}, strategy.AimFastDown},
+		"a bear call spread wins while the price does not rise": {
+			strategy.Position{option(sell, strategy.Call, 42, 1), option(buy, strategy.Call, 44, 0.4)}, strategy.AimDown},
+		"an iron condor wins while the price stays": {
+			strategy.Position{option(sell, strategy.Put, 38, 0.6), option(buy, strategy.Put, 36, 0.2),
+				option(sell, strategy.Call, 42, 0.6), option(buy, strategy.Call, 44, 0.2)}, strategy.AimSideways},
+		"a straddle wants a strong move to either side": {
+			strategy.Position{option(buy, strategy.Call, 40, 1), option(buy, strategy.Put, 40, 1)}, strategy.AimMove},
+	}
+	for name, c := range cases {
+		if got := strategy.AimOf(c.legs, spot, move); got != c.want {
+			t.Errorf("%s: got %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+func TestTheOutlookSaysWhetherTheChartAgreesAndWhenToEnter(t *testing.T) {
+	const spot, move = 40.0, 2.0
+	rise := strategy.Position{option(strategy.Buy, strategy.Call, 38, 2.6), option(strategy.Sell, strategy.Call, 42, 0.6)}
+	stay := strategy.Position{option(strategy.Sell, strategy.Put, 38, 0.6), option(strategy.Buy, strategy.Put, 36, 0.2),
+		option(strategy.Sell, strategy.Call, 42, 0.6), option(strategy.Buy, strategy.Call, 44, 0.2)}
+	stop, trigger := 38.7, 38.7
+	watch := &chart.Watch{Confirm: 41.21, Stop: &stop, History: &chart.History{Episodes: 29, Target: 14, Stop: 12}}
+	enter := chart.Decision{Action: chart.Enter, Direction: chart.Bullish, Reason: chart.AboveAverage, Trigger: &trigger}
+	wait := chart.Decision{Action: chart.Wait, Direction: chart.Bullish, Reason: chart.Unconfirmed, Trigger: &trigger}
+	fall := chart.Decision{Action: chart.Enter, Direction: chart.Bearish, Reason: chart.BelowAverage, Trigger: &trigger}
+	none := chart.Decision{Action: chart.Wait, Reason: chart.MidRange}
+
+	got := strategy.OutlookOf(rise, spot, move, enter, watch)
+	if got.Aim != strategy.AimUp || got.Fit != strategy.FitFor || !got.Now || got.Trigger != nil || got.Reason != chart.AboveAverage {
+		t.Errorf("a rise the chart enters: %+v", got)
+	}
+	got = strategy.OutlookOf(rise, spot, move, wait, watch)
+	if got.Fit != strategy.FitFor || got.Now || got.Trigger == nil ||
+		*got.Trigger != (strategy.Trigger{Kind: strategy.ConfirmAbove, Price: 41.21, Wins: 14, Cases: 29}) {
+		t.Errorf("a rise the chart waits for: %+v %+v", got, got.Trigger)
+	}
+	got = strategy.OutlookOf(rise, spot, move, fall, watch)
+	if got.Fit != strategy.FitAgainst || got.Now || got.Trigger == nil ||
+		*got.Trigger != (strategy.Trigger{Kind: strategy.TurnAbove, Price: 38.7}) {
+		t.Errorf("a rise against a fall waits for the fall to fail: %+v %+v", got, got.Trigger)
+	}
+	got = strategy.OutlookOf(rise, spot, move, none, nil)
+	if got.Fit != strategy.FitNeutral || got.Now || got.Trigger != nil {
+		t.Errorf("a rise without a direction of the chart: %+v", got)
+	}
+	got = strategy.OutlookOf(stay, spot, move, none, nil)
+	if got.Aim != strategy.AimSideways || got.Fit != strategy.FitFor || !got.Now {
+		t.Errorf("a range the chart sees: %+v", got)
+	}
+	got = strategy.OutlookOf(stay, spot, move, enter, watch)
+	if got.Fit != strategy.FitAgainst || got.Now || got.Trigger == nil ||
+		*got.Trigger != (strategy.Trigger{Kind: strategy.BackBelow, Price: 41.21}) {
+		t.Errorf("a range against a rise waits for the rise to stall: %+v %+v", got, got.Trigger)
+	}
+}

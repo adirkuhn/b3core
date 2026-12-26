@@ -118,8 +118,38 @@ type suggestionView struct {
 	ProbHistorical  *historyView      `json:"prob_historical,omitempty"`
 	Plan            *planView         `json:"plan,omitempty"`
 	Returns         *returnsView      `json:"returns,omitempty"`
+	Outlook         *outlookView      `json:"outlook,omitempty"`
 	Status          string            `json:"status"`
 	CreatedAt       time.Time         `json:"created_at"`
+}
+
+type triggerView struct {
+	Kind  string  `json:"kind"`
+	Price float64 `json:"price"`
+	Wins  *int    `json:"wins,omitempty"`
+	Cases *int    `json:"cases,omitempty"`
+}
+
+type outlookView struct {
+	Aim     string       `json:"aim"`
+	Fit     string       `json:"fit"`
+	Reason  string       `json:"reason,omitempty"`
+	Now     bool         `json:"now"`
+	Trigger *triggerView `json:"trigger,omitempty"`
+}
+
+func viewOutlook(o *strategy.Outlook) *outlookView {
+	if o == nil {
+		return nil
+	}
+	view := &outlookView{Aim: string(o.Aim), Fit: string(o.Fit), Reason: string(o.Reason), Now: o.Now}
+	if t := o.Trigger; t != nil {
+		view.Trigger = &triggerView{Kind: string(t.Kind), Price: t.Price}
+		if t.Cases > 0 {
+			view.Trigger.Wins, view.Trigger.Cases = &t.Wins, &t.Cases
+		}
+	}
+	return view
 }
 
 func viewSuggestion(s strategy.Suggestion) suggestionView {
@@ -141,6 +171,7 @@ func viewSuggestion(s strategy.Suggestion) suggestionView {
 	}
 	view.Plan = viewPlan(s.Plan)
 	view.Returns = viewReturns(s.Returns)
+	view.Outlook = viewOutlook(s.Outlook)
 	if h := s.History; h != nil {
 		view.ProbHistorical = &historyView{Rate: h.Rate(), Wins: h.Wins, Cases: h.Cases, Scope: string(h.Scope)}
 	}

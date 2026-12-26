@@ -37,8 +37,40 @@ type suggestionRow struct {
 	HistoryWins     *int
 	HistoryCases    *int
 	HistoryScope    *string
+	Outlook         []byte
 	Status          string
 	CreatedAt       time.Time
+}
+
+type triggerRow struct {
+	Kind  string  `json:"kind"`
+	Price float64 `json:"price"`
+	Wins  int     `json:"wins,omitempty"`
+	Cases int     `json:"cases,omitempty"`
+}
+
+type outlookRow struct {
+	Aim     string      `json:"aim"`
+	Fit     string      `json:"fit"`
+	Reason  string      `json:"reason,omitempty"`
+	Now     bool        `json:"now"`
+	Trigger *triggerRow `json:"trigger,omitempty"`
+}
+
+func outlookRowOf(o strategy.Outlook) outlookRow {
+	row := outlookRow{Aim: string(o.Aim), Fit: string(o.Fit), Reason: string(o.Reason), Now: o.Now}
+	if t := o.Trigger; t != nil {
+		row.Trigger = &triggerRow{Kind: string(t.Kind), Price: t.Price, Wins: t.Wins, Cases: t.Cases}
+	}
+	return row
+}
+
+func (r outlookRow) toDomain() strategy.Outlook {
+	o := strategy.Outlook{Aim: strategy.Aim(r.Aim), Fit: strategy.Fit(r.Fit), Reason: chart.Reason(r.Reason), Now: r.Now}
+	if t := r.Trigger; t != nil {
+		o.Trigger = &strategy.Trigger{Kind: strategy.TriggerKind(t.Kind), Price: t.Price, Wins: t.Wins, Cases: t.Cases}
+	}
+	return o
 }
 
 func (r suggestionRow) toDomain() (strategy.Suggestion, error) {
@@ -74,6 +106,13 @@ func (r suggestionRow) toDomain() (strategy.Suggestion, error) {
 			return strategy.Suggestion{}, fmt.Errorf("decode returns: %w", err)
 		}
 		s.Returns = new(strategy.Returns(row))
+	}
+	if len(r.Outlook) > 0 {
+		var row outlookRow
+		if err := json.Unmarshal(r.Outlook, &row); err != nil {
+			return strategy.Suggestion{}, fmt.Errorf("decode outlook: %w", err)
+		}
+		s.Outlook = new(row.toDomain())
 	}
 	if r.HistoryCases != nil {
 		s.History = &strategy.History{Wins: *r.HistoryWins, Cases: *r.HistoryCases, Scope: strategy.Scope(*r.HistoryScope)}
@@ -122,17 +161,25 @@ func (SuggestionRepository) Add(ctx context.Context, tenantID uuid.UUID, s strat
 		}
 		returns = new(string(b))
 	}
+	var outlook *string
+	if s.Outlook != nil {
+		b, err := json.Marshal(outlookRowOf(*s.Outlook))
+		if err != nil {
+			return false, err
+		}
+		outlook = new(string(b))
+	}
 	var wins, cases *int
 	var scope *string
 	if h := s.History; h != nil {
 		wins, cases, scope = &h.Wins, &h.Cases, new(string(h.Scope))
 	}
 	added := tx.Exec(`INSERT INTO suggestions (id, tenant_id, user_id, underlying, date, structure, regime, iv_bracket, season, expiry,
-			legs, levels, plan, returns, prob_chart, prob_theoretical, history_wins, history_cases, history_scope, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)
+			legs, levels, plan, returns, prob_chart, prob_theoretical, history_wins, history_cases, history_scope, created_at, outlook)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?::jsonb)
 		ON CONFLICT (user_id, underlying, date, structure) WHERE structure <> 'custom' DO NOTHING`,
 		s.ID, tenantID, s.UserID, s.Underlying, s.Date, s.Key.Structure, s.Regime, s.Bracket, s.Season, s.Expiry,
-		string(legs), string(levels), plan, returns, s.ProbChart, s.ProbTheoretical, wins, cases, scope, s.CreatedAt)
+		string(legs), string(levels), plan, returns, s.ProbChart, s.ProbTheoretical, wins, cases, scope, s.CreatedAt, outlook)
 	if added.Error != nil {
 		return false, fmt.Errorf("add suggestion: %w", added.Error)
 	}

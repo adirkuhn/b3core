@@ -11,6 +11,7 @@
 	import Payoff from './Payoff.svelte';
 	import { isEngineStructure } from './ideas.ts';
 	import { fitUnits, lot } from './sizing.ts';
+	import { outlookLines } from './outlook.ts';
 
 	type Props = {
 		suggestion: Schemas['Suggestion'];
@@ -69,6 +70,7 @@
 	]);
 
 	const plan = $derived(suggestion.plan);
+	const outlook = $derived(suggestion.outlook && outlookLines(suggestion.outlook));
 	const returns = $derived(suggestion.returns);
 	let risk = $state<number>();
 	const fits = $derived(risk === undefined ? undefined : fitUnits(risk, suggestion.max_loss));
@@ -127,6 +129,13 @@
 			<button type="button" aria-pressed={chosen} onclick={onchoose}>{t('idea.show_levels')}</button>
 		{/if}
 	</header>
+	{#if outlook && suggestion.outlook}
+		<div class={['outlook', suggestion.outlook.fit]} role="group" aria-label={t('outlook.label')}>
+			<strong>{outlook.aim}</strong>
+			<span>{outlook.fit}</span>
+			<span>{outlook.timing}</span>
+		</div>
+	{/if}
 	<dl class="figures">
 		<div>
 			<dt>{t(received ? 'idea.receive' : 'idea.pay')}</dt>
@@ -433,6 +442,22 @@
 </article>
 
 <style>
+	.outlook {
+		display: grid;
+		gap: 0.15rem;
+		padding: 0.5rem 0.75rem;
+		border-left: 4px solid var(--warn);
+		border-radius: var(--radius);
+		background: var(--warn-tint);
+	}
+	.outlook.for {
+		border-color: var(--rise);
+		background: var(--good-tint);
+	}
+	.outlook.against {
+		border-color: var(--fall);
+		background: var(--bad-tint);
+	}
 	.legs {
 		width: 100%;
 		border-collapse: collapse;

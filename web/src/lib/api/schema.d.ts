@@ -1815,8 +1815,7 @@ export interface components {
              * @enum {string}
              */
             direction?: "bullish" | "bearish";
-            /** @enum {string} */
-            reason: "above_average" | "below_average" | "overbought" | "oversold" | "near_support" | "near_resistance" | "mid_range" | "weak_support" | "weak_resistance" | "little_room" | "unconfirmed";
+            reason: components["schemas"]["DecisionReason"];
             trigger?: number;
             /**
              * @description The longest range that shares the edge of an entry in a range. Absent for other decisions
@@ -3027,6 +3026,46 @@ export interface components {
             /** @description Absent on the last page */
             next_cursor?: string;
         };
+        /** @enum {string} */
+        DecisionReason: "above_average" | "below_average" | "overbought" | "oversold" | "near_support" | "near_resistance" | "mid_range" | "weak_support" | "weak_resistance" | "little_room" | "unconfirmed";
+        /**
+         * @description What the idea wants from the price until it expires, whether the reading of the chart agrees, and whether to enter now or wait for a close. Absent in suggestions made before it. For information only, not investment advice.
+         * @example {
+         *       "aim": "up",
+         *       "fit": "for",
+         *       "reason": "unconfirmed",
+         *       "now": false,
+         *       "trigger": {
+         *         "kind": "confirm_above",
+         *         "price": 41.21,
+         *         "wins": 14,
+         *         "cases": 29
+         *       }
+         *     }
+         */
+        Outlook: {
+            /**
+             * @description fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side
+             * @enum {string}
+             */
+            aim: "up" | "fast_up" | "down" | "fast_down" | "sideways" | "move";
+            /** @enum {string} */
+            fit: "for" | "against" | "neutral";
+            reason?: components["schemas"]["DecisionReason"];
+            /** @description The chart enters in the direction of the idea */
+            now: boolean;
+            trigger?: components["schemas"]["Trigger"];
+        };
+        /** @description The most likely close to wait for. confirm_ confirms the decision of the chart, with what the same reading did before on the asset (the past, not a forecast); turn_ is the stop of a decision against the idea; back_ stalls a move against a sideways idea. */
+        Trigger: {
+            /** @enum {string} */
+            kind: "confirm_above" | "confirm_below" | "turn_above" | "turn_below" | "back_below" | "back_above";
+            price: number;
+            /** @description Times the same reading reached its target first */
+            wins?: number;
+            /** @description Times the same reading came in the last 500 sessions */
+            cases?: number;
+        };
         /** @description For information only. It is not investment advice */
         Suggestion: {
             /** Format: uuid */
@@ -3073,6 +3112,7 @@ export interface components {
             plan?: components["schemas"]["Plan"];
             /** @description Absent when the profit has no limit and for suggestions made before returns */
             returns?: components["schemas"]["Returns"];
+            outlook?: components["schemas"]["Outlook"];
             status: components["schemas"]["SuggestionStatus"];
             /** Format: date-time */
             created_at: string;

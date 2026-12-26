@@ -57,7 +57,9 @@ func sampleSuggestion() strategy.Suggestion {
 			Plan: &strategy.Plan{ExitBy: friday, MaxCost: new(0.25), TakeProfit: new(0.5), PartialAt: new(0.375),
 				Trigger: chart.BollingerReentry, Protection: new(0.07), Danger: new(44.0), ProfitAtTarget: new(-1.2)},
 			Returns: &strategy.Returns{Capital: 3.5, Max: 0.4, PerYear: new(2.1), CDIPeriod: 0.011, CDIShare: 36}},
-		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason}}
+		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason},
+		Outlook: &strategy.Outlook{Aim: strategy.AimMove, Fit: strategy.FitAgainst, Reason: chart.Unconfirmed,
+			Trigger: &strategy.Trigger{Kind: strategy.ConfirmAbove, Price: 41.21, Wins: 14, Cases: 29}}}
 }
 
 func sampleTrade(closed bool) journal.Trade {
@@ -520,6 +522,10 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	if body := do("GET", "/suggestions?limit=5", ""); !strings.Contains(body, `"expiry":"2027-03-19"`) ||
 		strings.Count(body, `"payoff":[{"price":`) != 1 {
 		t.Errorf("two expiries: %s", body)
+	}
+	if body := do("GET", "/suggestions/"+entityID, ""); !strings.Contains(body,
+		`"outlook":{"aim":"move","fit":"against","reason":"unconfirmed","now":false,"trigger":{"kind":"confirm_above","price":41.21,"wins":14,"cases":29}}`) {
+		t.Errorf("outlook: %s", body)
 	}
 	if body := do("GET", "/suggestions/"+entityID, ""); strings.Contains(body, "max_profit") || !strings.Contains(body, `"rate":0.25`) {
 		t.Errorf("a straddle has no limit: %s", body)

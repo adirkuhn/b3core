@@ -1,0 +1,168 @@
+package strategy
+
+import (
+	"math"
+
+	"github.com/adirkuhn/b3core/domain/chart"
+)
+
+// Aim is what a position wants from the price until it expires.
+type Aim string
+
+const (
+	AimUp       Aim = "up"
+	AimFastUp   Aim = "fast_up"
+	AimDown     Aim = "down"
+	AimFastDown Aim = "fast_down"
+	AimSideways Aim = "sideways"
+	// AimMove wants a strong move to either side.
+	AimMove Aim = "move"
+)
+
+// Fit tells whether the reading of the chart agrees with the aim.
+type Fit string
+
+const (
+	FitFor     Fit = "for"
+	FitAgainst Fit = "against"
+	FitNeutral Fit = "neutral"
+)
+
+// TriggerKind is the close that would make the entry right.
+type TriggerKind string
+
+const (
+	// ConfirmAbove and ConfirmBelow confirm the decision of the chart.
+	ConfirmAbove TriggerKind = "confirm_above"
+	ConfirmBelow TriggerKind = "confirm_below"
+	// TurnAbove and TurnBelow undo a decision against the aim: its stop.
+	TurnAbove TriggerKind = "turn_above"
+	TurnBelow TriggerKind = "turn_below"
+	// BackBelow and BackAbove stall a move against a sideways aim.
+	BackBelow TriggerKind = "back_below"
+	BackAbove TriggerKind = "back_above"
+)
+
+// Trigger is the most likely close to wait for. Wins and Cases are what the
+// same reading did before on the asset, zero when it is not a confirmation.
+type Trigger struct {
+	Kind  TriggerKind
+	Price float64
+	Wins  int
+	Cases int
+}
+
+// Outlook joins the aim of a position to the reading of the chart: whether it
+// agrees, and whether to enter now or wait for a trigger.
+type Outlook struct {
+	Aim     Aim
+	Fit     Fit
+	Reason  chart.Reason
+	Now     bool
+	Trigger *Trigger
+}
+
+// AimOf reads the result at expiry one and two moves away from the spot to
+// each side. A position that gains with a move and loses at an unchanged
+// price, having paid for it, needs the move before it expires: a fast one.
+func AimOf(p Position, spot, move float64) Aim {
+	base := p.ProfitAt(spot)
+	eps := 1e-9 * math.Max(1, spot)
+	var gainsUp, gainsDown, losesUp, losesDown bool
+	for _, n := range []float64{1, 2} {
+		up, down := p.ProfitAt(spot+n*move), p.ProfitAt(spot-n*move)
+		gainsUp, gainsDown = gainsUp || up > base+eps, gainsDown || down > base+eps
+		losesUp, losesDown = losesUp || up < base-eps, losesDown || down < base-eps
+	}
+	fast := base < 0 && p.Cost() > 0
+	switch {
+	case gainsUp && gainsDown:
+		return AimMove
+	case gainsUp:
+		if fast {
+			return AimFastUp
+		}
+		return AimUp
+	case gainsDown:
+		if fast {
+			return AimFastDown
+		}
+		return AimDown
+	case losesDown && !losesUp:
+		return AimUp
+	case losesUp && !losesDown:
+		return AimDown
+	}
+	return AimSideways
+}
+
+func directionOf(a Aim) chart.Direction {
+	switch a {
+	case AimUp, AimFastUp:
+		return chart.Bullish
+	case AimDown, AimFastDown:
+		return chart.Bearish
+	}
+	return ""
+}
+
+// OutlookOf tells the outlook of a position under the decision of the chart
+// and its plan, which is nil without a direction.
+func OutlookOf(p Position, spot, move float64, d chart.Decision, w *chart.Watch) Outlook {
+	o := Outlook{Aim: AimOf(p, spot, move), Reason: d.Reason}
+	want := directionOf(o.Aim)
+	switch {
+	case o.Aim == AimMove:
+		o.Fit, o.Now = FitNeutral, true
+	case o.Aim == AimSideways:
+		switch {
+		case d.Direction == "":
+			o.Fit, o.Now = FitFor, true
+		case d.Action == chart.Enter:
+			o.Fit = FitAgainst
+			if w != nil {
+				kind := BackBelow
+				if d.Direction == chart.Bearish {
+					kind = BackAbove
+				}
+				o.Trigger = &Trigger{Kind: kind, Price: w.Confirm}
+			}
+		default:
+			o.Fit, o.Now = FitNeutral, true
+		}
+	case d.Direction == want:
+		o.Fit = FitFor
+		if d.Action == chart.Enter {
+			o.Now = true
+		} else if w != nil {
+			kind := ConfirmAbove
+			if want == chart.Bearish {
+				kind = ConfirmBelow
+			}
+			o.Trigger = &Trigger{Kind: kind, Price: w.Confirm}
+			if w.History != nil {
+				o.Trigger.Wins, o.Trigger.Cases = w.History.Target, w.History.Episodes
+			}
+		}
+	case d.Direction == "":
+		o.Fit = FitNeutral
+	default:
+		o.Fit = FitAgainst
+		if stop := failure(d, w); stop != nil {
+			kind := TurnAbove
+			if want == chart.Bearish {
+				kind = TurnBelow
+			}
+			o.Trigger = &Trigger{Kind: kind, Price: *stop}
+		}
+	}
+	return o
+}
+
+// failure is where the decision of the chart fails: the stop of its plan.
+func failure(d chart.Decision, w *chart.Watch) *float64 {
+	if w != nil && w.Stop != nil {
+		return w.Stop
+	}
+	return d.Trigger
+}

@@ -3,6 +3,7 @@ package strategy
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -102,7 +103,7 @@ func (uc *Suggest) add(ctx context.Context, input SuggestInput, analysis appmark
 		return err
 	}
 	s := strategy.Suggestion{ID: uuid.Must(uuid.NewV7()), UserID: input.User.UserID, Key: key, Date: analysis.Date, Idea: idea,
-		History: strategy.ChooseHistory(histories), Status: strategy.Open, CreatedAt: now}
+		History: strategy.ChooseHistory(histories), Outlook: outlookOf(analysis, idea), Status: strategy.Open, CreatedAt: now}
 	added, err := uc.suggestions.Add(ctx, input.User.TenantID, s)
 	if err != nil || !added {
 		return err
@@ -156,4 +157,25 @@ func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis,
 func keyOf(analysis appmarket.Analysis, structure strategy.Structure) strategy.Key {
 	return strategy.Key{Underlying: analysis.Ticker, Structure: structure, Regime: analysis.Chart.Regime,
 		Bracket: analysis.Bracket, Season: strategy.SeasonOf(analysis.Calendar)}
+}
+
+// outlookOf joins the idea to the reading of the chart, nil without one. The
+// move is what the price usually travels until the expiry: by the implied
+// volatility when known, by a usual day (ATR) otherwise.
+func outlookOf(analysis appmarket.Analysis, idea strategy.Idea) *strategy.Outlook {
+	if analysis.Chart == nil {
+		return nil
+	}
+	sessions := float64(max(1, calendar.SessionsBetween(analysis.Date, idea.Expiry)))
+	var move float64
+	switch {
+	case analysis.Volatility != nil && *analysis.Volatility > 0:
+		move = analysis.Close * *analysis.Volatility * math.Sqrt(sessions/252)
+	case analysis.Chart.Indicators.ATR != nil:
+		move = *analysis.Chart.Indicators.ATR * math.Sqrt(sessions)
+	default:
+		return nil
+	}
+	o := strategy.OutlookOf(idea.Legs, analysis.Close, move, analysis.Chart.Decision, analysis.Watch)
+	return &o
 }
