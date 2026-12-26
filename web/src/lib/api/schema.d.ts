@@ -2295,7 +2295,7 @@ export interface components {
          * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria; protected_short_call sells a call of delta 0.16 with a call of delta 0.05 bought, on one that passes a third or fewer. thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. itm_gut sells a call and a put in the money, the call below the put; covered_gut also buys a put at the strike of the call. leveraged_seagull sells a put in the money for ten bull call spreads; locked_seagull also buys a cheap put far below. tlad sells two calls and two puts at the money and buys one of each in the next expiry; atlas adds its wings. strangle_long_put sells calls of the month for 1.8 puts months away each. box lends at the rate of its cost. pmcc and pmcp buy a deep option months away and sell one of the month. The legs of every structure are described in docs/design/strategy-rules.md and docs/design/chat-ideas.md
          * @enum {string}
          */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "custom";
+        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "short_strangle" | "short_straddle" | "long_strangle" | "custom";
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -2808,7 +2808,7 @@ export interface components {
          * @description A structure the engine suggests, that is, any but one built by hand
          * @enum {string}
          */
-        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call";
+        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "short_strangle" | "short_straddle" | "long_strangle";
         /** @description A suggestion of the engine for an asset after the latest session, which belongs to nobody. For information only */
         MarketIdea: {
             underlying: components["schemas"]["Ticker"];
@@ -3780,6 +3780,11 @@ export interface components {
                 jump: boolean;
             };
             thresholds: components["schemas"]["ScreenerThresholds"];
+            /**
+             * Format: date
+             * @description An estimate of the day the company makes its next results public: the day the CVM received the same quarter or year of the year before, or the next session. Absent without it, or when that day has passed
+             */
+            next_release?: string;
         };
         /**
          * @description "Negociação" (trades) or "Movimentação" (movements)

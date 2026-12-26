@@ -52,13 +52,17 @@ func everyIdea() []strategy.Idea {
 		s.Quality = quality(1, 6)
 		return s
 	}
+	beforeResults := func(s strategy.Situation) strategy.Situation {
+		s.Release = new(calendar.SessionsAfter(s.Date, 2))
+		return s
+	}
 	beforeCopom := func(s strategy.Situation) strategy.Situation {
 		s.Calendar.SessionsToCopom = 10
 		return s
 	}
 	variants := []func(strategy.Situation) strategy.Situation{
 		func(s strategy.Situation) strategy.Situation { return s },
-		skewed, cheaperPut, cheapBox, farMove, goodCompany, badCompany, beforeCopom, withLong, withLongBoth, nearFloor, nearCeiling,
+		skewed, cheaperPut, cheapBox, beforeResults, farMove, goodCompany, badCompany, beforeCopom, withLong, withLongBoth, nearFloor, nearCeiling,
 		func(s strategy.Situation) strategy.Situation { return nearFloor(withLongBoth(s)) },
 		func(s strategy.Situation) strategy.Situation { return nearCeiling(withLongBoth(s)) },
 		func(s strategy.Situation) strategy.Situation { return skewed(farMove(s)) },
@@ -181,7 +185,7 @@ func closes(legs strategy.Position, spots map[time.Time]float64, from, to time.T
 func TestTheBacktestAddsUpForEveryStructure(t *testing.T) {
 	ideas := everyIdea()
 	// Every structure but the custom one, which only a user builds.
-	if len(ideas) < 45 {
+	if len(ideas) < 48 {
 		t.Fatalf("only %d structures: %v", len(ideas), structures(ideas))
 	}
 	for _, idea := range ideas {

@@ -92,6 +92,7 @@
 		<ScoreBadge evaluation={e} />
 		{#if e.as_of}<p class="muted">{t('fund.as_of', { day: formatDay(e.as_of) })}</p>{/if}
 		{#if f.company.basis === 'individual'}<p class="muted">{t('fund.individual')}</p>{/if}
+		{#if f.next_release}<p class="muted">{t('fund.next_release', { day: formatDay(f.next_release) })}</p>{/if}
 	</header>
 
 	{#if e.flags.length}

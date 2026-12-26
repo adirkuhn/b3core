@@ -123,7 +123,8 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		{chart.Downtrend, 0.1, []strategy.Structure{strategy.BearPutSpread, strategy.BrokenWingPut, strategy.LeveragedFence, strategy.Collar}},
 		{chart.Downtrend, 0.4, []strategy.Structure{strategy.BearPutSpread, strategy.BearCallSpread, strategy.Collar, strategy.Fence}},
 		{chart.BearishReversal, 0.9, []strategy.Structure{strategy.BearCallSpread, strategy.Collar, strategy.Fence}},
-		{chart.Range, 0.9, []strategy.Structure{strategy.IronCondor, strategy.CoveredCall, strategy.EquityButterfly,
+		// A call and a put sold alone, too, in a range.
+		{chart.Range, 0.9, []strategy.Structure{strategy.ShortStrangle, strategy.ShortStraddle, strategy.IronCondor, strategy.CoveredCall, strategy.EquityButterfly,
 			strategy.CoveredStraddle, strategy.Hexabox, strategy.ITMGut, strategy.CoveredGut, strategy.TLAD, strategy.Atlas,
 			strategy.RateTrade}},
 		// The calendars need the price at a level, which it is not.
@@ -137,6 +138,9 @@ func TestSuggestFollowsRegimeAndRank(t *testing.T) {
 		}
 		for _, idea := range ideas {
 			loss, limited := idea.Legs.MaxLoss() // a Boi loses most at its long strike
+			if strategy.SellsAlone(idea.Structure) {
+				limited, loss = true, 1 // a call sold alone loses without a limit
+			}
 			if !limited || loss <= 0 || idea.ProbChart != 0.75 || idea.ProbTheoretical <= 0 || idea.ProbTheoretical >= 1 {
 				t.Errorf("%s: loss = %v, idea = %+v", idea.Structure, loss, idea)
 			}

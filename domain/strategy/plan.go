@@ -104,7 +104,7 @@ func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) P
 		p.Danger = new(legs[1].Strike)
 	case Sigo, BrokenWingPut, EquityButterfly, CoveredStrangle, CoveredStraddle, Slide, LeveragedFence, Fence, Hexabox, THL, THLMesh, THLStraddle, THLStrangle,
 		BoosterVertical, BoosterReverse, DiagonalBooster, HorizontalCallBooster, HorizontalPutBooster,
-		ReverseDiagonalBooster, TimeSlide, SlideLeao:
+		ReverseDiagonalBooster, TimeSlide, SlideLeao, ShortStrangle, ShortStraddle:
 		// Several legs are unwound together before the expiry, so that none is
 		// exercised alone and the fees of exercise are not paid.
 		p.ExitBy = calendar.SessionsBefore(expiry, debitExitSessions)
@@ -141,9 +141,21 @@ type Returns struct {
 // includes the fees of the entry.
 // The yearly rate stands in for the CDI, which follows it closely.
 func ReturnsOf(p Position, sessions int, selic float64, charges Charges) (Returns, bool) {
-	_, limited := p.MaxProfit()
 	loss, bounded := p.MaxLoss()
-	if !limited || !bounded || sessions <= 0 {
+	if !bounded {
+		return Returns{}, false
+	}
+	return returnsOn(p, sessions, selic, charges, loss)
+}
+
+// ReturnsOnMargin are the returns of a position whose loss has no limit, on
+// the margin it ties up instead.
+func ReturnsOnMargin(p Position, sessions int, selic float64, charges Charges, margin float64) (Returns, bool) {
+	return returnsOn(p, sessions, selic, charges, margin)
+}
+
+func returnsOn(p Position, sessions int, selic float64, charges Charges, loss float64) (Returns, bool) {
+	if _, limited := p.MaxProfit(); !limited || sessions <= 0 {
 		return Returns{}, false
 	}
 	profit, worst, fees := math.Inf(-1), math.Inf(1), 0.0

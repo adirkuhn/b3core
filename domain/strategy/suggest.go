@@ -96,6 +96,9 @@ type Situation struct {
 	Rules   Rules
 	// Quality is the screener's rating of the company, nil when unknown.
 	Quality *Quality
+	// Release is the day the company is estimated to make its next results
+	// public, nil when unknown.
+	Release *time.Time
 }
 
 // Reason tells why a structure that fits the situation was left out.
@@ -205,12 +208,22 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 
 // ideaOf builds a structure on the expiry of a menu.
 func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Idea, Reason, bool) {
+	if why, against := againstResults(structure, s, m.expiry); against {
+		return Idea{}, why, false
+	}
 	legs, ok := m.build(structure, s)
 	if !ok {
 		return Idea{}, NoStrikes, false
 	}
-	// A box loses nothing anywhere: its risk is the rate it lends at.
-	if !plausible(legs) && structure != Box {
+	// A box loses nothing anywhere: its risk is the rate it lends at. A call
+	// sold alone loses without a limit, but it must earn something.
+	switch {
+	case structure == Box:
+	case SellsAlone(structure):
+		if profit, _ := legs.MaxProfit(); profit <= 0 {
+			return Idea{}, Implausible, false
+		}
+	case !plausible(legs):
 		return Idea{}, Implausible, false
 	}
 	idea := Idea{
@@ -256,8 +269,12 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 		}
 		idea.Plan.Roll = true
 	}
-	if r, ok := ReturnsOf(legs, m.sessions, s.Selic, s.Rules.Fees.For(structure)); ok {
-		idea.Returns = &r
+	returns, ok := ReturnsOf(legs, m.sessions, s.Selic, s.Rules.Fees.For(structure))
+	if SellsAlone(structure) && idea.Plan.Margin != nil {
+		returns, ok = ReturnsOnMargin(legs, m.sessions, s.Selic, s.Rules.Fees.For(structure), *idea.Plan.Margin)
+	}
+	if ok {
+		idea.Returns = &returns
 	}
 	return idea, "", true
 }
@@ -365,6 +382,7 @@ func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup, wall
 			add(BearCallSpread)
 		}
 	}
+	add(volatilityStructures(s, bracket)...)
 	out = append(append(first, out...), lineStructuresFor(s, bracket, walls)...)
 	return append(out, premiumStructures(s, bracket)...)
 }
@@ -661,6 +679,12 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 		return m.poorMans(pricing.Put)
 	case Box:
 		return m.box()
+	case ShortStrangle:
+		return m.shortStrangle()
+	case ShortStraddle:
+		return m.shortStraddle()
+	case LongStrangle:
+		return m.longStrangle()
 	case LongStraddle:
 		call, ok1 := m.find(Buy, pricing.Call, 0.50, 0, highest)
 		put, ok2 := m.find(Buy, pricing.Put, 0.50, math.Nextafter(call.Strike, 0), math.Nextafter(call.Strike, highest))
@@ -881,9 +905,15 @@ func levelsOf(structure Structure, legs Position, s Situation) Levels {
 		if b := legs.Breakevens(); len(b) == 2 {
 			l.StopLower, l.StopUpper = &b[0], &b[1]
 		}
-	case LongStraddle:
+	case LongStraddle, LongStrangle:
 		if b := legs.Breakevens(); len(b) == 2 {
 			l.TargetLower, l.TargetUpper = &b[0], &b[1]
+		}
+	case ShortStrangle, ShortStraddle:
+		// It earns most between the strikes sold and loses past the break-evens.
+		l.TargetLower, l.TargetUpper = new(math.Min(legs[0].Strike, legs[1].Strike)), new(math.Max(legs[0].Strike, legs[1].Strike))
+		if b := legs.Breakevens(); len(b) == 2 {
+			l.StopLower, l.StopUpper = &b[0], &b[1]
 		}
 	case EquityButterfly, CoveredStraddle, Hexabox, HorizontalCallBooster, HorizontalPutBooster, ITMGut, CoveredGut, TLAD, Atlas:
 		// Sideways structures lose outside their break-evens.

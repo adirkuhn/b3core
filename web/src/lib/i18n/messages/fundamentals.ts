@@ -1,6 +1,8 @@
 const en = {
 	'fund.title': 'Fundamentals',
 	'fund.as_of': 'Last twelve months to {day}, from the statements filed with the CVM.',
+	'fund.next_release':
+		'Next results expected about {day}: an estimate, from the day the same period came out a year before.',
 	'fund.individual': 'Individual statements: the company files no consolidated ones.',
 	'fund.dy5': 'Dividend yield, 5-year average',
 	'fund.dy5_help':
@@ -43,6 +45,8 @@ const en = {
 const pt: Record<keyof typeof en, string> = {
 	'fund.title': 'Fundamentos',
 	'fund.as_of': 'Últimos doze meses até {day}, pelas demonstrações entregues à CVM.',
+	'fund.next_release':
+		'Próximo resultado previsto por volta de {day}: estimativa, pelo dia em que o mesmo período saiu no ano anterior.',
 	'fund.individual': 'Demonstrações individuais: a empresa não entrega consolidadas.',
 	'fund.dy5': 'DY médio de 5 anos',
 	'fund.dy5_help':

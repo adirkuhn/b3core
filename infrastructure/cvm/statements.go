@@ -88,6 +88,7 @@ func ReadStatements(archive *zip.Reader) (fundamentals.Statements, error) {
 	flows, balances := map[periodKey]*period{}, map[periodKey]*period{}
 	latest := map[filing]int{}
 	capital := map[filing]fundamentals.Filed[fundamentals.Capital]{}
+	released := map[filing]time.Time{}
 	for _, f := range archive.File {
 		var err error
 		switch {
@@ -101,6 +102,8 @@ func ReadStatements(archive *zip.Reader) (fundamentals.Statements, error) {
 			err = readAccounts(f, fundamentals.Individual, balances, latest)
 		case strings.Contains(f.Name, "_composicao_capital_"):
 			err = readCapital(f, capital)
+		case indexName.MatchString(f.Name):
+			err = readReleases(f, released)
 		}
 		if err != nil {
 			return fundamentals.Statements{}, fmt.Errorf("%s: %w", f.Name, err)
@@ -120,7 +123,34 @@ func ReadStatements(archive *zip.Reader) (fundamentals.Statements, error) {
 	for _, c := range capital {
 		out.Capital = append(out.Capital, c)
 	}
+	for key, received := range released {
+		out.Releases = append(out.Releases, fundamentals.Release{CNPJ: key.cnpj, PeriodEnd: key.filedFor, Received: received})
+	}
 	return out, nil
+}
+
+// indexName is the list of the documents of an archive, with the day the CVM
+// received each.
+var (
+	indexName = regexp.MustCompile(`^(dfp|itr)_cia_aberta_[0-9]{4}\.csv$`)
+	cnpjOf    = regexp.MustCompile(`^[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2}$`)
+)
+
+// readReleases keeps the first day each period of a company was received:
+// the day its results were made public. Later versions correct them.
+func readReleases(f *zip.File, released map[filing]time.Time) error {
+	return readCSV(f, func(row func(string) string) {
+		cnpj := row("CNPJ_CIA")
+		period, okPeriod := parseDate(row("DT_REFER"))
+		received, okReceived := parseDate(row("DT_RECEB"))
+		if !cnpjOf.MatchString(cnpj) || !okPeriod || !okReceived {
+			return
+		}
+		key := filing{cnpj, period}
+		if first, ok := released[key]; !ok || received.Before(first) {
+			released[key] = received
+		}
+	})
 }
 
 func readAccounts(f *zip.File, basis fundamentals.Basis, periods map[periodKey]*period, latest map[filing]int) error {

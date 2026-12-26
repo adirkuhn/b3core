@@ -217,6 +217,20 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 				v.TreasuryOrdinary, v.TreasuryPreferred})
 		}
 	}
+	type releaseRow struct {
+		CNPJ     string  `json:"cnpj"`
+		End      isoDate `json:"period_end"`
+		Received isoDate `json:"received_on"`
+	}
+	var releases []releaseRow
+	seen := map[releaseRow]bool{}
+	for _, r := range s.Releases {
+		row := releaseRow{r.CNPJ, isoDate(r.PeriodEnd), isoDate(r.Received)}
+		if cnpjPattern.MatchString(r.CNPJ) && !r.Received.Before(r.PeriodEnd) && !seen[row] {
+			seen[row] = true
+			releases = append(releases, row)
+		}
+	}
 	const newer = ` WHERE (excluded.filed_for, excluded.version) >= (t.filed_for, t.version)`
 	steps := []struct {
 		rows  any
@@ -246,6 +260,11 @@ func (FundamentalsRepository) SaveStatements(ctx context.Context, s fundamentals
 			ON CONFLICT (cnpj, end_date) DO UPDATE SET filed_for = excluded.filed_for, version = excluded.version,
 			ordinary = excluded.ordinary, preferred = excluded.preferred, treasury_ordinary = excluded.treasury_ordinary,
 			treasury_preferred = excluded.treasury_preferred` + newer},
+		// The first day a period was received is the day it was made public.
+		{releases, len(releases), `INSERT INTO company_releases AS t (cnpj, period_end, received_on)
+			SELECT cnpj, period_end, min(received_on) FROM json_to_recordset(?::json) AS r(cnpj text, period_end date, received_on date)
+			GROUP BY cnpj, period_end
+			ON CONFLICT (cnpj, period_end) DO UPDATE SET received_on = least(t.received_on, excluded.received_on)`},
 	}
 	total := 0
 	for _, step := range steps {
@@ -351,6 +370,11 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 	var flows []flowRecord
 	var balances []balanceRecord
 	var capital []capitalRecord
+	var releases []struct {
+		CNPJ       string
+		PeriodEnd  time.Time
+		ReceivedOn time.Time
+	}
 	queries := []struct {
 		query string
 		into  any
@@ -362,6 +386,7 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 			FROM company_balances ` + where + ` ORDER BY cnpj, end_date`, &balances},
 		{`SELECT cnpj, end_date, ordinary, preferred, treasury_ordinary, treasury_preferred
 			FROM company_capital ` + where + ` ORDER BY cnpj, end_date`, &capital},
+		{`SELECT cnpj, period_end, received_on FROM company_releases ` + where + ` ORDER BY cnpj, period_end`, &releases},
 	}
 	for _, q := range queries {
 		if err := tx.Raw(q.query, args...).Scan(q.into).Error; err != nil {
@@ -400,6 +425,11 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 		c.Flows, kept, c.Basis = fundamentals.OneBasis(c.Flows, all[c.Company.CNPJ])
 		if len(kept) > 0 {
 			c.Balance = &kept[len(kept)-1]
+		}
+	}
+	for _, r := range releases {
+		if c := byCNPJ[r.CNPJ]; c != nil {
+			c.Releases = append(c.Releases, fundamentals.Release{CNPJ: r.CNPJ, PeriodEnd: r.PeriodEnd, Received: r.ReceivedOn})
 		}
 	}
 	for _, k := range capital {

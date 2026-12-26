@@ -130,14 +130,14 @@ func payloadOf(s strategy.Suggestion) events.SuggestionPayload {
 }
 
 // ideasFor returns nothing when the history or the options do not suffice.
-func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules, quality *strategy.Quality) ([]strategy.Idea, error) {
+func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules, quality company) ([]strategy.Idea, error) {
 	ideas, _, err := consider(ctx, data, analysis, rules, quality)
 	return ideas, err
 }
 
 // consider also tells the structures left out, and why.
 func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules,
-	quality *strategy.Quality) ([]strategy.Idea, []strategy.Rejection, error) {
+	quality company) ([]strategy.Idea, []strategy.Rejection, error) {
 	if analysis.Chart == nil || analysis.Volatility == nil {
 		return nil, nil, nil
 	}
@@ -150,7 +150,8 @@ func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis,
 		return nil, nil, err
 	}
 	ideas, rejected := strategy.Consider(strategy.Situation{Date: analysis.Date, Rules: rules, Spot: analysis.Close, Chart: *analysis.Chart,
-		Rank: analysis.VolatilityRank, Volatility: *analysis.Volatility, Calendar: analysis.Calendar, Selic: rate.Selic, Options: options, Quality: quality})
+		Rank: analysis.VolatilityRank, Volatility: *analysis.Volatility, Calendar: analysis.Calendar, Selic: rate.Selic, Options: options,
+		Quality: quality.quality, Release: quality.releaseAfter(analysis.Date)})
 	return ideas, rejected, nil
 }
 

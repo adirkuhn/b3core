@@ -42,7 +42,7 @@ func TestScreenerShowsWhatTheYieldRestsOn(t *testing.T) {
 	r, w := withSession(jsonRequest("GET", "/api/v1/assets/BANK4/fundamentals", "")), httptest.NewRecorder()
 	f.api(t).ServeHTTP(w, r)
 	for _, want := range []string{`"trailing_yield":0.3`, `"payout":1.4`, `"payout_5y":0.6`, `"price_earnings_5y":7`, `"price_to_book":1.1`,
-		`"flags":["dividend_may_not_repeat"]`} {
+		`"flags":["dividend_may_not_repeat"]`, `"next_release":"2027-02-25"`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("missing %s in %s", want, w.Body)
 		}
@@ -74,7 +74,7 @@ func (f fakeScreener) Company(_ context.Context, _ identity.Identity, ticker str
 		Basis:    fundamentals.Individual},
 		Shares:     fundamentals.ShareCount{End: end, Ordinary: 5000, Preferred: 5000, Verified: true, Split: true},
 		Quotes:     map[string]appfundamentals.Quote{ticker: {Close: 30, Day: calendar.Date(2026, 12, 22), Liquidity: 9e6}},
-		Evaluation: sampleEvaluation(), Thresholds: fundamentals.DefaultThresholds()}, f.err
+		Evaluation: sampleEvaluation(), Thresholds: fundamentals.DefaultThresholds(), NextRelease: new(calendar.Date(2027, 2, 25))}, f.err
 }
 
 func TestScreenerResponsesMatchTheContract(t *testing.T) {

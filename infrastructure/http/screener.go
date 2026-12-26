@@ -311,14 +311,15 @@ type sharesView struct {
 }
 
 type fundamentalsView struct {
-	Company    fundamentalsCompanyView    `json:"company"`
-	Tickers    []fundamentalsTickerView   `json:"tickers"`
-	Evaluation fundamentalsEvaluationView `json:"evaluation"`
-	Trailing   *periodView                `json:"trailing,omitempty"`
-	Periods    []periodView               `json:"periods"`
-	Balance    *balanceView               `json:"balance,omitempty"`
-	Shares     *sharesView                `json:"shares,omitempty"`
-	Thresholds thresholdsView             `json:"thresholds"`
+	Company     fundamentalsCompanyView    `json:"company"`
+	Tickers     []fundamentalsTickerView   `json:"tickers"`
+	Evaluation  fundamentalsEvaluationView `json:"evaluation"`
+	Trailing    *periodView                `json:"trailing,omitempty"`
+	Periods     []periodView               `json:"periods"`
+	Balance     *balanceView               `json:"balance,omitempty"`
+	Shares      *sharesView                `json:"shares,omitempty"`
+	Thresholds  thresholdsView             `json:"thresholds"`
+	NextRelease *string                    `json:"next_release,omitempty"`
 }
 
 // maxPeriods bounds the periods of a response: the yearly and quarterly
@@ -341,6 +342,9 @@ func (d API) getFundamentals(c *gin.Context) {
 		Tickers: []fundamentalsTickerView{}, Evaluation: viewEvaluation(detail.Evaluation),
 		Thresholds: viewThresholds(detail.Thresholds, 0, 0)}
 	view.Thresholds.MinLiquidity, view.Thresholds.LiquiditySessions = 0, 1
+	if detail.NextRelease != nil {
+		view.NextRelease = new(formatDate(*detail.NextRelease))
+	}
 	for _, l := range co.Listings {
 		t := fundamentalsTickerView{Ticker: l.Ticker, Class: string(l.Class)}
 		if q, ok := detail.Quotes[l.Ticker]; ok {

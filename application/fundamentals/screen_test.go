@@ -167,7 +167,11 @@ func TestScreenLeavesOutStaleQuotes(t *testing.T) {
 func TestCompanyShowsTheNumbersBehindTheEvaluation(t *testing.T) {
 	end := calendar.Date(2025, 12, 31)
 	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3"), Flows: perShare(years(1, 1, 1, 1, 1, 2), 5),
-		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 5}}}
+		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 5}},
+		Releases: []fundamentals.Release{
+			{CNPJ: "good", PeriodEnd: calendar.Date(2025, 12, 31), Received: calendar.Date(2026, 2, 25)},
+			{CNPJ: "good", PeriodEnd: calendar.Date(2026, 9, 30), Received: calendar.Date(2026, 11, 4)},
+		}}
 	r := &reader{companies: []appfundamentals.CompanyData{c}, quotes: map[string]appfundamentals.Quote{
 		"GOOD3": {Close: 2, Day: calendar.Date(2026, 12, 22), Liquidity: 1}}}
 	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
@@ -175,6 +179,10 @@ func TestCompanyShowsTheNumbersBehindTheEvaluation(t *testing.T) {
 	got, err := uc.Company(context.Background(), user, "GOOD3")
 	if err != nil || len(got.Flows) != 6 || got.Quotes["GOOD3"].Close != 2 || *got.Evaluation.MarketCap != 10 {
 		t.Fatalf("detail = %+v, %v", got, err)
+	}
+	// The year of 2026 is due as that of 2025 was, after the last session.
+	if got.NextRelease == nil || !got.NextRelease.Equal(calendar.Date(2027, 2, 25)) {
+		t.Errorf("next release = %v", got.NextRelease)
 	}
 	if _, err := uc.Company(context.Background(), user, "NONE3"); !errors.Is(err, fundamentals.ErrUnknownCompany) {
 		t.Errorf("unknown: %v", err)

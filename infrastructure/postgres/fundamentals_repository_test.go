@@ -3,8 +3,10 @@ package postgres_test
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	appfundamentals "github.com/adirkuhn/b3core/application/fundamentals"
 	"github.com/adirkuhn/b3core/domain/calendar"
@@ -16,7 +18,7 @@ import (
 func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	fillMarket(t, 30) // ABCD4 trades
 	admin := pgtest.ConnectAsAdmin(t)
-	exec(t, admin, "TRUNCATE companies, company_tickers, company_flows, company_balances, company_capital, cvm_archives CASCADE")
+	exec(t, admin, "TRUNCATE companies, company_tickers, company_flows, company_balances, company_capital, company_releases, cvm_archives CASCADE")
 	const cnpj = "11.111.111/0001-11"
 	filed := func(y int, version int) fundamentals.Filing {
 		return fundamentals.Filing{CVMCode: "009999", FiledFor: calendar.Date(y, 12, 31), Version: version}
@@ -59,6 +61,20 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 				Basis: fundamentals.Individual, End: calendar.Date(2025, 12, 31), Equity: 5}}}}); err != nil {
 			t.Fatal(err)
 		}
+		// The first day a period was received stays: a correction comes later.
+		// A day before the end of the period cannot be a release.
+		release := func(end, received time.Time) fundamentals.Release {
+			return fundamentals.Release{CNPJ: cnpj, PeriodEnd: end, Received: received}
+		}
+		for _, releases := range [][]fundamentals.Release{
+			{release(calendar.Date(2025, 12, 31), calendar.Date(2026, 3, 20)), release(calendar.Date(2025, 9, 30), calendar.Date(2025, 11, 5))},
+			{release(calendar.Date(2025, 12, 31), calendar.Date(2026, 2, 25)), release(calendar.Date(2025, 6, 30), calendar.Date(2025, 6, 1))},
+			{release(calendar.Date(2025, 12, 31), calendar.Date(2026, 4, 1))},
+		} {
+			if _, err := repo.SaveStatements(ctx, fundamentals.Statements{Releases: releases}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		// An older archive read later does not undo the restatement.
 		if _, err := repo.SaveStatements(ctx, fundamentals.Statements{
 			Flows: []fundamentals.Filed[fundamentals.Flow]{year(2024, 60, filed(2024, 2))}}); err != nil {
@@ -93,6 +109,14 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 		detail.Balance.Minority != 10 || len(detail.Capitals) != 1 || detail.Capitals[0].Preferred != 100 || len(detail.Company.Listings) != 2 {
 		t.Fatalf("detail = %+v", detail)
 	}
+	if want := []fundamentals.Release{
+		{CNPJ: detail.Company.CNPJ, PeriodEnd: calendar.Date(2025, 9, 30), Received: calendar.Date(2025, 11, 5)},
+		{CNPJ: detail.Company.CNPJ, PeriodEnd: calendar.Date(2025, 12, 31), Received: calendar.Date(2026, 2, 25)},
+	}; !slices.EqualFunc(detail.Releases, want, func(a, b fundamentals.Release) bool {
+		return a.CNPJ == b.CNPJ && a.PeriodEnd.Equal(b.PeriodEnd) && a.Received.Equal(b.Received)
+	}) {
+		t.Errorf("releases = %+v", detail.Releases)
+	}
 	if g := detail.Gaps["ABCD4"]; len(g) != 1 || g[0].Before/g[0].After < 1.9 || g[0].Before/g[0].After > 2.1 {
 		t.Errorf("gaps = %+v", detail.Gaps)
 	}
@@ -110,7 +134,7 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 // cannot write the same row twice.
 func TestRegisterSavesARepeatedTickerOnce(t *testing.T) {
 	admin := pgtest.ConnectAsAdmin(t)
-	exec(t, admin, "TRUNCATE companies, company_tickers, company_flows, company_balances, company_capital, cvm_archives CASCADE")
+	exec(t, admin, "TRUNCATE companies, company_tickers, company_flows, company_balances, company_capital, company_releases, cvm_archives CASCADE")
 	var repo postgres.FundamentalsRepository
 	write := asSystem(t, pgtest.IngestRole)
 	write(func(ctx context.Context) error {

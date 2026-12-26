@@ -65,7 +65,7 @@ func (uc *UpdateScenarios) Execute(ctx context.Context, input appmarket.ImportIn
 	if err != nil {
 		return 0, err
 	}
-	var rated map[string]*strategy.Quality
+	var rated map[string]company
 	if len(sessions) > 0 {
 		if rated, err = qualities(ctx, uc.ratings); err != nil {
 			return 0, err
@@ -111,7 +111,7 @@ func (uc *UpdateScenarios) inSystem(ctx context.Context, fn func(context.Context
 
 // create uses only data up to the session.
 func (uc *UpdateScenarios) create(ctx context.Context, session time.Time, thresholds chart.Thresholds, rules strategy.Rules,
-	rated map[string]*strategy.Quality) (int, map[string]int, error) {
+	rated map[string]company) (int, map[string]int, error) {
 	var found []strategy.Scenario
 	var rejections map[string]int
 	err := uc.inSystem(ctx, func(ctx context.Context) error {

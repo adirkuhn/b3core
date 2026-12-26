@@ -38,7 +38,20 @@ const listed: Record<EngineStructure, true> = {
 	thl_straddle: true,
 	thl_strangle: true,
 	short_put: true,
-	protected_short_call: true
+	protected_short_call: true,
+	itm_gut: true,
+	covered_gut: true,
+	leveraged_seagull: true,
+	locked_seagull: true,
+	tlad: true,
+	atlas: true,
+	strangle_long_put: true,
+	box: true,
+	pmcc: true,
+	pmcp: true,
+	short_strangle: true,
+	short_straddle: true,
+	long_strangle: true
 };
 
 /** The structures the engine suggests, in the order of the contract. */

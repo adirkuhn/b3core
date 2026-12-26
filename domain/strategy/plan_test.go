@@ -61,6 +61,7 @@ func TestEveryIdeaHasAPlan(t *testing.T) {
 				if !idea.Plan.ExitBy.Before(idea.Expiry) || idea.Plan.ExitBy.Before(friday) {
 					t.Errorf("%s: exit by %s for the expiry %s", idea.Structure, idea.Plan.ExitBy, idea.Expiry)
 				}
+				// A call sold alone earns on the margin it ties up.
 				if _, limited := idea.Legs.MaxProfit(); limited != (idea.Returns != nil) {
 					t.Errorf("%s: returns %+v", idea.Structure, idea.Returns)
 				}

@@ -93,7 +93,7 @@ func (uc *Backtest) Execute(ctx context.Context, input BacktestInput) (Backteste
 
 // testOn follows the ideas of an analysis whose structure is kept.
 func (uc *Backtest) testOn(ctx context.Context, user identity.Identity, analysis appmarket.Analysis, rules strategy.Rules,
-	quality *strategy.Quality, keep func(strategy.Structure) bool) (Backtested, error) {
+	quality company, keep func(strategy.Structure) bool) (Backtested, error) {
 	result := Backtested{Ticker: analysis.Ticker, Date: analysis.Date, Spot: analysis.Close}
 	err := uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
 		bars, err := uc.market.Bars(ctx, analysis.Ticker, calendar.SessionsAfter(analysis.Date, backtestSessions), backtestSessions+1)

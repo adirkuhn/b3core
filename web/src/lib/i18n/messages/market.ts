@@ -702,6 +702,9 @@ const en = {
 	'structure.tlad': 'TLAD',
 	'structure.atlas': 'Atlas',
 	'structure.strangle_long_put': 'Strangle long put',
+	'structure.short_strangle': 'Short strangle',
+	'structure.short_straddle': 'Short straddle',
+	'structure.long_strangle': 'Long strangle',
 	'structure.box': 'Box',
 	'structure.pmcc': "Poor man's covered call",
 	'structure.pmcp': "Poor man's covered put",
@@ -795,7 +798,13 @@ const en = {
 	'structure.collar.help':
 		'Hold the share, buy a put below as protection and sell a call above to pay for it. The result stays between the two strikes.',
 	'structure.long_straddle.help':
-		'Buy a call and a put at the same strike. Gains on a big move either way, as around a Copom meeting, while options are cheap.',
+		'Buy a call and a put at the same strike. Gains on a big move either way, as around a Copom meeting or the results of the company, while options are not rich.',
+	'structure.long_strangle.help':
+		'Buy a call above the price and a put below, each of a delta near 0.25. Cheaper than a straddle, it needs a bigger move either way: suggested in the week before the estimated results of the company, on an expiry after them.',
+	'structure.short_strangle.help':
+		'Sell a call above the price and a put below, each of a delta near 0.20, in a range while options are rich. It earns while the price stays between the break-evens and loses without a limit outside them, so B3 asks for margin. Never across the estimated results of the company.',
+	'structure.short_straddle.help':
+		'Sell a call and a put at the money, at one strike, in a range while options are rich. It earns most if the price ends at the strike and loses without a limit past the break-evens, so B3 asks for margin. Never across the estimated results of the company.',
 	'structure.rate_trade.help':
 		'Buy the share and sell a call in the money. If the share stays above the strike, the trade earns a fixed rate to the expiry, like a fixed income.',
 	'structure.put_backspread.help':
@@ -1677,6 +1686,9 @@ const pt: Record<keyof typeof en, string> = {
 	'structure.tlad': 'TLAD',
 	'structure.atlas': 'Atlas',
 	'structure.strangle_long_put': 'Strangle long put',
+	'structure.short_strangle': 'Strangle vendido',
+	'structure.short_straddle': 'Straddle vendido',
+	'structure.long_strangle': 'Strangle comprado',
 	'structure.box': 'Box de 4 pontas',
 	'structure.pmcc': 'PMCC',
 	'structure.pmcp': 'PMCP',
@@ -1771,7 +1783,13 @@ const pt: Record<keyof typeof en, string> = {
 	'structure.collar.help':
 		'Tem a ação, compra uma put abaixo como proteção e vende uma call acima para pagá-la. O resultado fica entre os dois strikes.',
 	'structure.long_straddle.help':
-		'Compra uma call e uma put no mesmo strike. Ganha num movimento grande para qualquer lado, como perto do Copom, com opções baratas.',
+		'Compra uma call e uma put no mesmo strike. Ganha num movimento grande para qualquer lado, como perto do Copom ou do resultado da empresa, com opções que não estão caras.',
+	'structure.long_strangle.help':
+		'Compra uma call acima do preço e uma put abaixo, cada uma com delta perto de 0,25. Mais barato que o straddle, precisa de um movimento maior para qualquer lado: sugerido na semana antes do resultado estimado da empresa, num vencimento depois dele.',
+	'structure.short_strangle.help':
+		'Vende uma call acima do preço e uma put abaixo, cada uma com delta perto de 0,20, em lateralização com opções caras. Ganha enquanto o preço fica entre os pontos de equilíbrio e perde sem limite fora deles, por isso a B3 pede margem. Nunca atravessa o resultado estimado da empresa.',
+	'structure.short_straddle.help':
+		'Vende uma call e uma put no dinheiro, no mesmo strike, em lateralização com opções caras. Ganha mais se o preço terminar no strike e perde sem limite além dos pontos de equilíbrio, por isso a B3 pede margem. Nunca atravessa o resultado estimado da empresa.',
 	'structure.rate_trade.help':
 		'Compra a ação e vende uma call dentro do dinheiro. Se a ação ficar acima do strike, a operação rende uma taxa fixa até o vencimento, como renda fixa.',
 	'structure.put_backspread.help':

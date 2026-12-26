@@ -2847,7 +2847,7 @@ components:
       enum: [open, executed, ignored]
     Structure:
       type: string
-      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call, itm_gut, covered_gut, leveraged_seagull, locked_seagull, tlad, atlas, strangle_long_put, box, pmcc, pmcp, custom]
+      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call, itm_gut, covered_gut, leveraged_seagull, locked_seagull, tlad, atlas, strangle_long_put, box, pmcc, pmcp, short_strangle, short_straddle, long_strangle, custom]
       description: >-
         custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate
         to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two
@@ -3206,7 +3206,7 @@ components:
     EngineStructure:
       type: string
       description: A structure the engine suggests, that is, any but one built by hand
-      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call]
+      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call, itm_gut, covered_gut, leveraged_seagull, locked_seagull, tlad, atlas, strangle_long_put, box, pmcc, pmcp, short_strangle, short_straddle, long_strangle]
     MarketIdea:
       type: object
       description: A suggestion of the engine for an asset after the latest session, which belongs to nobody. For information only
@@ -3978,6 +3978,12 @@ components:
             split: { type: boolean, description: A split or grouping since the count was applied }
             jump: { type: boolean, description: The count changed by more than half or double between filings }
         thresholds: { $ref: "#/components/schemas/ScreenerThresholds" }
+        next_release:
+          type: string
+          format: date
+          description: >-
+            An estimate of the day the company makes its next results public: the day the CVM received the same
+            quarter or year of the year before, or the next session. Absent without it, or when that day has passed
     PortfolioFileKind:
       type: string
       enum: [trades, movements]

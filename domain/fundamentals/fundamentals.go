@@ -743,6 +743,8 @@ type Statements struct {
 	Flows    []Filed[Flow]
 	Balances []Filed[Balance]
 	Capital  []Filed[Capital]
+	// Releases tell when each period was made public.
+	Releases []Release
 }
 
 // ErrNotPublished means that the CVM has no such archive yet.

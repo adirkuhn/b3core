@@ -243,3 +243,26 @@ func TestReadStatementsOfEveryKind(t *testing.T) {
 		t.Errorf("balances = %+v", got.Balances)
 	}
 }
+
+func TestReadStatementsTellsWhenEachPeriodWasMadePublic(t *testing.T) {
+	const header = "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM;CATEG_DOC;ID_DOC;DT_RECEB;LINK_DOC\n"
+	index := header +
+		"11.111.111/0001-11;2025-09-30;2;OLEO S.A.;009999;ITR;2;2025-11-20;https://example.invalid/2\n" +
+		"11.111.111/0001-11;2025-09-30;1;OLEO S.A.;009999;ITR;1;2025-11-05;https://example.invalid/1\n" +
+		"11.111.111/0001-11;2025-06-30;1;OLEO S.A.;009999;ITR;3;2025-08-06;https://example.invalid/3\n" +
+		"bad;2025-06-30;1;X;1;ITR;4;2025-08-06;x\n" +
+		"22.222.222/0001-22;2025-06-30;1;BANCO S.A.;001111;ITR;5;not a date;x\n"
+	got, err := ReadStatements(archive(t, map[string]string{"itr_cia_aberta_2025.csv": index}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(got.Releases, func(a, b fundamentals.Release) int { return a.PeriodEnd.Compare(b.PeriodEnd) })
+	// The first version made the results public; a correction does not.
+	want := []fundamentals.Release{
+		{CNPJ: "11.111.111/0001-11", PeriodEnd: calendar.Date(2025, 6, 30), Received: calendar.Date(2025, 8, 6)},
+		{CNPJ: "11.111.111/0001-11", PeriodEnd: calendar.Date(2025, 9, 30), Received: calendar.Date(2025, 11, 5)},
+	}
+	if !slices.Equal(got.Releases, want) {
+		t.Errorf("releases = %+v", got.Releases)
+	}
+}

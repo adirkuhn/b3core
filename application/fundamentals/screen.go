@@ -24,6 +24,8 @@ type CompanyData struct {
 	Flows    []fundamentals.Flow
 	Balance  *fundamentals.Balance
 	Capitals []fundamentals.Capital
+	// Releases tell when each period was made public, oldest first.
+	Releases []fundamentals.Release
 	Gaps     map[string][]fundamentals.PriceGap
 	// Basis of the flows and the balance sheet.
 	Basis fundamentals.Basis
@@ -144,6 +146,8 @@ type Row struct {
 	// the last session; nil without two closes.
 	Closes []float64
 	Change *float64
+	// Releases tell when the company made each period public.
+	Releases []fundamentals.Release
 }
 
 // Screened is the result of a screen.
@@ -301,7 +305,8 @@ func (uc *Screen) Execute(ctx context.Context, input ScreenInput) (Screened, err
 		company := c.Company
 		company.Listings = nil
 		for _, l := range liquid {
-			out.Rows = append(out.Rows, Row{Ticker: l.Ticker, Class: l.Class, Company: company, Quote: fresh[l.Ticker], Evaluation: evaluation})
+			out.Rows = append(out.Rows, Row{Ticker: l.Ticker, Class: l.Class, Company: company, Quote: fresh[l.Ticker], Evaluation: evaluation,
+				Releases: c.Releases})
 		}
 	}
 	trends(m.closes, out.Rows)
@@ -443,6 +448,9 @@ type Detail struct {
 	Shares     fundamentals.ShareCount
 	Evaluation fundamentals.Evaluation
 	Thresholds fundamentals.Thresholds
+	// NextRelease is when the company is estimated to make its next results
+	// public, after the last session of its shares; nil when unknown.
+	NextRelease *time.Time
 }
 
 // Company returns the company that lists a ticker, with the numbers behind
@@ -478,5 +486,14 @@ func (uc *Screen) Company(ctx context.Context, user identity.Identity, ticker st
 	}
 	d.Evaluation, d.Thresholds = Evaluate(d.CompanyData, d.Quotes, th), th
 	d.Shares = Shares(d.CompanyData, d.Quotes)
+	var last time.Time
+	for _, q := range d.Quotes {
+		if q.Day.After(last) {
+			last = q.Day
+		}
+	}
+	if next, ok := fundamentals.NextRelease(d.Releases, last); ok && !last.IsZero() {
+		d.NextRelease = &next
+	}
 	return d, nil
 }

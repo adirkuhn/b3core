@@ -164,7 +164,7 @@ func (uc *BacktestHistory) Execute(ctx context.Context, input HistoryInput) (His
 // It runs in a worker, beyond the recovery of the request, so a panic of the
 // engine becomes its error instead of ending the process.
 func (uc *BacktestHistory) entry(ctx context.Context, input HistoryInput, date time.Time, rules strategy.Rules,
-	quality *strategy.Quality, keep func(strategy.Structure) bool) (found Entry, err error) {
+	quality company, keep func(strategy.Structure) bool) (found Entry, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			found, err = Entry{}, fmt.Errorf("backtest history: %s: %v", date.Format(time.DateOnly), p)

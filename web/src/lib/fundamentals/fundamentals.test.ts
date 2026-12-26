@@ -147,3 +147,8 @@ it('charts each year and each quarter', async () => {
 	// Only the fourth quarter alone was filed: without the nine months before it, there is no quarter.
 	expect(screen.getByText('No full period was filed yet.')).toBeTruthy();
 });
+
+it('tells when the next results are expected, as an estimate', () => {
+	render(Fundamentals, { props: { fundamentals: { ...sample(), next_release: '2027-02-25' } } });
+	expect(screen.getByText(/Next results expected about .*2027: an estimate/)).toBeTruthy();
+});
