@@ -49,7 +49,8 @@ func (v Values) Rules() strategy.Rules {
 	return strategy.Rules{MaxDebitShare: v.number(MaxDebitShare), DebitMinSessions: int(v.number(DebitMinSessions)),
 		RateMinYield: v.number(RateMinYield), CheapRank: v.number(CheapIVRank), CheapPercentile: v.number(CheapIVPercentile),
 		RichRank: v.number(RichIVRank), RichPercentile: v.number(RichIVPercentile), Premium: v.Get(ShortPremium) == "on",
-		MarginShock: v.number(MarginShock)}
+		MarginShock: v.number(MarginShock),
+		Fees:        strategy.Fees{Option: v.number(OptionFee), Stock: v.number(StockFee), Box: v.number(BoxFee)}}
 }
 
 // Checks returns the numbers of the checks of the journal.

@@ -2598,7 +2598,7 @@ components:
         ask: { type: number, minimum: 0 }
         cost: { type: number, minimum: 0, description: The spot less the premium, per share }
         profit: { type: number, description: The strike less the cost, per share }
-        return: { type: number, description: The profit over the cost }
+        return: { type: number, description: The profit over the cost, net of the fees of B3 of the share, the call and its exercise }
         per_year: { type: number, description: The return compounded over a year of sessions. Absent when too big }
         cdi_share: { type: number, description: The return as a multiple of what the CDI earns over the same sessions }
         below_cdi: { type: boolean }
@@ -3480,8 +3480,8 @@ components:
       properties:
         aim:
           type: string
-          enum: [up, fast_up, down, fast_down, sideways, move]
-          description: "fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side"
+          enum: [up, fast_up, down, fast_down, sideways, move, any]
+          description: "fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side. any pays the same at every price, as a box"
         fit: { type: string, enum: [for, against, neutral] }
         reason: { $ref: "#/components/schemas/DecisionReason" }
         now: { type: boolean, description: The chart enters in the direction of the idea, or sees the range it wants }
@@ -3596,7 +3596,9 @@ components:
       type: object
       description: >-
         The largest profit against the capital the position ties up, and against the CDI over the same sessions to the
-        expiry. The capital is the net price paid or, when more, the most that can be lost, as the margin of a credit spread
+        expiry, net of the fees of B3 for an individual (strategy.fee_option, strategy.fee_stock, strategy.fee_box),
+        brokerage apart. The capital is the net price paid with the fees of the entry or, when more, the most that can
+        be lost, as the margin of a credit spread
       additionalProperties: false
       required: [capital, max, cdi_period, cdi_share]
       properties:
@@ -3605,7 +3607,19 @@ components:
         per_year: { type: number, minimum: 0, description: "max compounded over a year of 252 sessions. Absent when too big to be a number, as for a cheap spread a session from its expiry" }
         cdi_period: { type: number, minimum: 0, description: What the CDI earns over the sessions, taken from the Selic }
         cdi_share: { type: number, minimum: 0, description: "max as a multiple of cdi_period: 2 is 200% of the CDI" }
-      example: { capital: 37.13, max: 0.0236, per_year: 0.307, cdi_period: 0.0112, cdi_share: 2.11 }
+        fees:
+          type: number
+          minimum: 0
+          description: >-
+            The fees of B3 per unit at the price of the largest profit: the entry and the exercise of the options in the
+            money. Absent in suggestions made before them
+        min_profit:
+          type: number
+          exclusiveMinimum: 0
+          description: The least profit per unit at the expiry, net of the fees, of a position that earns at every price, as a box
+      examples:
+        - { capital: 37.13, max: 0.0236, per_year: 0.307, cdi_period: 0.0112, cdi_share: 2.11, fees: 0.027 }
+        - { capital: 49.02, max: 0.0200, per_year: 0.37, cdi_period: 0.0089, cdi_share: 2.24, fees: 0.0004, min_profit: 0.0096 }
     SuggestionList:
       type: object
       additionalProperties: false

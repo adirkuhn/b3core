@@ -3179,10 +3179,10 @@ export interface components {
          */
         Outlook: {
             /**
-             * @description fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side
+             * @description fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side. any pays the same at every price, as a box
              * @enum {string}
              */
-            aim: "up" | "fast_up" | "down" | "fast_down" | "sideways" | "move";
+            aim: "up" | "fast_up" | "down" | "fast_down" | "sideways" | "move" | "any";
             /** @enum {string} */
             fit: "for" | "against" | "neutral";
             reason?: components["schemas"]["DecisionReason"];
@@ -3302,13 +3302,23 @@ export interface components {
             roll?: boolean;
         };
         /**
-         * @description The largest profit against the capital the position ties up, and against the CDI over the same sessions to the expiry. The capital is the net price paid or, when more, the most that can be lost, as the margin of a credit spread
+         * @description The largest profit against the capital the position ties up, and against the CDI over the same sessions to the expiry, net of the fees of B3 for an individual (strategy.fee_option, strategy.fee_stock, strategy.fee_box), brokerage apart. The capital is the net price paid with the fees of the entry or, when more, the most that can be lost, as the margin of a credit spread
          * @example {
          *       "capital": 37.13,
          *       "max": 0.0236,
          *       "per_year": 0.307,
          *       "cdi_period": 0.0112,
-         *       "cdi_share": 2.11
+         *       "cdi_share": 2.11,
+         *       "fees": 0.027
+         *     }
+         * @example {
+         *       "capital": 49.02,
+         *       "max": 0.02,
+         *       "per_year": 0.37,
+         *       "cdi_period": 0.0089,
+         *       "cdi_share": 2.24,
+         *       "fees": 0.0004,
+         *       "min_profit": 0.0096
          *     }
          */
         Returns: {
@@ -3322,6 +3332,10 @@ export interface components {
             cdi_period: number;
             /** @description max as a multiple of cdi_period: 2 is 200% of the CDI */
             cdi_share: number;
+            /** @description The fees of B3 per unit at the price of the largest profit: the entry and the exercise of the options in the money. Absent in suggestions made before them */
+            fees?: number;
+            /** @description The least profit per unit at the expiry, net of the fees, of a position that earns at every price, as a box */
+            min_profit?: number;
         };
         SuggestionList: {
             items: components["schemas"]["Suggestion"][];

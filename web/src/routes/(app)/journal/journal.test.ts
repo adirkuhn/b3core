@@ -294,3 +294,47 @@ it('shows the plan and lets a managed structure set its point', async () => {
 	await waitFor(() => expect(invalidateAll).toHaveBeenCalled());
 	expect(sent[0]?.body).toEqual({ manage_at: 33 });
 });
+
+const box: Schemas['Suggestion'] = {
+	...suggestion,
+	structure: 'box',
+	legs: [
+		{ side: 'buy', instrument: 'call', ticker: 'CMIGA110', strike: 10.61, price: 0.43 },
+		{ side: 'sell', instrument: 'call', ticker: 'CMIGA113', strike: 11.11, price: 0.15 },
+		{ side: 'buy', instrument: 'put', ticker: 'CMIGM113', strike: 11.11, price: 0.29 },
+		{ side: 'sell', instrument: 'put', ticker: 'CMIGM110', strike: 10.61, price: 0.08 }
+	],
+	cost: 0.49,
+	max_profit: 0.01,
+	max_loss: 0,
+	breakevens: [],
+	returns: {
+		capital: 0.4904,
+		max: 0.0196,
+		cdi_period: 0.0089,
+		cdi_share: 2.2,
+		fees: 0.0004,
+		min_profit: 0.0096
+	},
+	outlook: { aim: 'any', fit: 'neutral', reason: 'mid_range', now: true }
+};
+
+it('tells a box loses nothing at the expiry and earns at least its least profit, net of the fees', () => {
+	render(SuggestionCard, { suggestion: box });
+	const amount = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
+	expect(amount('Largest loss')).toBe('None at the expiry');
+	expect(screen.getByText(/Least profit at any price: R\$0\.96/)).toBeTruthy();
+	expect(screen.getByText(/B3 fees of about R\$0\.04, brokerage apart/)).toBeTruthy();
+	const outlook = screen.getByRole('group', { name: 'Chart and timing' });
+	expect(outlook.textContent).toContain('any direction');
+	expect(outlook.textContent).toContain('The chart does not matter');
+});
+
+it('sizes a trade that cannot lose by the capital it ties up', async () => {
+	render(SuggestionCard, { suggestion: box });
+	const risk = screen.getAllByRole('spinbutton')[1];
+	if (!risk) throw new Error('no field of the risk');
+	await fireEvent.input(risk, { target: { value: '1000' } });
+	// R$1000 over R$0.4904 a unit, in lots of 100.
+	expect(document.querySelector('.fits')?.textContent).toContain('2,000 units fit');
+});

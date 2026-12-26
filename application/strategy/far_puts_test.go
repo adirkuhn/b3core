@@ -38,7 +38,7 @@ func (d *farPuts) OptionsOn(ctx context.Context, ticker string, date time.Time) 
 
 func TestFarPutsAreSortedAndFiltered(t *testing.T) {
 	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
-	uc := appstrategy.NewFarPuts(&transactor{}, analyser{}, &farPuts{}, clock{})
+	uc := appstrategy.NewFarPuts(&transactor{}, analyser{}, &farPuts{}, settingsStub{}, clock{})
 	got, err := uc.Execute(context.Background(), appstrategy.FarPutsInput{User: user, Ticker: "ABCD4"})
 	if err != nil || got.Spot != 40 || !got.Date.Equal(session) || got.Selic != 0.15 || len(got.Candidates) != 3 {
 		t.Fatalf("far puts = %+v, %v", got, err)
@@ -74,7 +74,7 @@ func TestFarPutsAreSortedAndFiltered(t *testing.T) {
 	if got := tickers(appstrategy.FarPutsInput{MinReturn: new(0.5)}); len(got) != 0 {
 		t.Errorf("at least 50%% = %v", got)
 	}
-	if _, err := appstrategy.NewFarPuts(&transactor{}, analyser{outdated: true}, &farPuts{}, clock{}).
+	if _, err := appstrategy.NewFarPuts(&transactor{}, analyser{outdated: true}, &farPuts{}, settingsStub{}, clock{}).
 		Execute(context.Background(), appstrategy.FarPutsInput{User: user, Ticker: "ABCD4"}); !errors.Is(err, market.ErrOutdatedPrices) {
 		t.Errorf("outdated: %v", err)
 	}

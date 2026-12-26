@@ -6,7 +6,8 @@ export type OutlookLines = { aim: string; fit: string; timing: string };
 
 /** The outlook of an idea in three lines: its aim, the chart, and when to enter. */
 export function outlookLines(o: Schemas['Outlook']): OutlookLines {
-	const fit = t(`outlook.fit.${o.fit}`);
+	// A position that pays the same at every price does not need the chart.
+	const fit = o.aim === 'any' ? t('outlook.fit.any') : t(`outlook.fit.${o.fit}`);
 	let timing: string;
 	if (o.now) timing = t('outlook.now');
 	else if (!o.trigger) timing = t('outlook.no_trigger');
@@ -16,7 +17,7 @@ export function outlookLines(o: Schemas['Outlook']): OutlookLines {
 	}
 	return {
 		aim: t('outlook.aim', { aim: t(`outlook.aim.${o.aim}`) }),
-		fit: o.reason ? `${fit}: ${t(`outlook.reason.${o.reason}`)}` : fit,
+		fit: o.reason && o.aim !== 'any' ? `${fit}: ${t(`outlook.reason.${o.reason}`)}` : fit,
 		timing
 	};
 }

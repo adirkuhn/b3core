@@ -187,6 +187,18 @@ const en = {
 	'setting.strategy.roll_reduction.label': 'Options left behind at a roll',
 	'setting.strategy.roll_reduction.help': 'Share of the options sold that a roll does not sell again.',
 	'setting.strategy.roll_reduction.unit': '% of the options',
+	'setting.strategy.fee_option.label': 'B3 fees on options',
+	'setting.strategy.fee_option.help':
+		'Fees of B3 for an individual on the premium of each option bought or sold: trading, settlement and registration. The returns of every idea are net of them. Brokerage is apart.',
+	'setting.strategy.fee_option.unit': '% of the premium',
+	'setting.strategy.fee_stock.label': 'B3 fees on shares and exercise',
+	'setting.strategy.fee_stock.help':
+		'Fees of B3 on the value of shares traded. An option exercised trades the shares at its strike and pays them too.',
+	'setting.strategy.fee_stock.unit': '% of the value',
+	'setting.strategy.fee_box.label': 'B3 fees on a box',
+	'setting.strategy.fee_box.help':
+		'Fees of B3 for an individual on the premiums of a box of four legs, instead of those of options. B3 charges nothing for its exercise at the expiry.',
+	'setting.strategy.fee_box.unit': '% of the premiums',
 	'setting.strategy.margin_shock.label': 'Shock of the margin estimate',
 	'setting.strategy.margin_shock.help':
 		'How far the price may move, down or up, in the margin estimate of each idea. It is an estimate, not the margin of B3.',
@@ -430,6 +442,18 @@ const pt: Record<keyof typeof en, string> = {
 	'setting.strategy.roll_reduction.label': 'Opções deixadas na rolagem',
 	'setting.strategy.roll_reduction.help': 'Parte das opções vendidas que a rolagem não vende de novo.',
 	'setting.strategy.roll_reduction.unit': '% das opções',
+	'setting.strategy.fee_option.label': 'Taxas da B3 em opções',
+	'setting.strategy.fee_option.help':
+		'Taxas da B3 para pessoa física sobre o prêmio de cada opção comprada ou vendida: negociação, liquidação e registro. O retorno de cada ideia já vem descontado delas. A corretagem fica de fora.',
+	'setting.strategy.fee_option.unit': '% do prêmio',
+	'setting.strategy.fee_stock.label': 'Taxas da B3 em ações e exercício',
+	'setting.strategy.fee_stock.help':
+		'Taxas da B3 sobre o valor das ações negociadas. Uma opção exercida negocia as ações no strike e também paga.',
+	'setting.strategy.fee_stock.unit': '% do valor',
+	'setting.strategy.fee_box.label': 'Taxas da B3 no box',
+	'setting.strategy.fee_box.help':
+		'Taxas da B3 para pessoa física sobre os prêmios de um box de 4 pontas, no lugar das de opções. A B3 não cobra o exercício no vencimento.',
+	'setting.strategy.fee_box.unit': '% dos prêmios',
 	'setting.strategy.margin_shock.label': 'Choque da margem estimada',
 	'setting.strategy.margin_shock.help':
 		'Quanto o preço pode andar, para baixo ou para cima, na margem estimada de cada ideia. É uma estimativa, não a margem da B3.',

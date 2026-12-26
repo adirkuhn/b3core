@@ -73,7 +73,9 @@
 	const outlook = $derived(suggestion.outlook && outlookLines(suggestion.outlook));
 	const returns = $derived(suggestion.returns);
 	let risk = $state<number>();
-	const fits = $derived(risk === undefined ? undefined : fitUnits(risk, suggestion.max_loss));
+	// A position that loses nothing at the expiry is sized by the capital it ties up.
+	const atRisk = $derived(suggestion.max_loss === 0 ? suggestion.returns?.capital : suggestion.max_loss);
+	const fits = $derived(risk === undefined ? undefined : fitUnits(risk, atRisk));
 
 	const limit = (n: number | undefined) => (n === undefined ? t('idea.no_limit') : formatMoney(n * units));
 
@@ -147,7 +149,7 @@
 		</div>
 		<div class="loss">
 			<dt>{t('idea.max_loss')}</dt>
-			<dd>{limit(suggestion.max_loss)}</dd>
+			<dd>{suggestion.max_loss === 0 ? t('idea.no_loss') : limit(suggestion.max_loss)}</dd>
 		</div>
 	</dl>
 	{#if returns}
@@ -171,6 +173,12 @@
 				<strong>{formatPercent(returns.cdi_share)}</strong>
 				<span>{t('idea.return_cdi')}</span>
 			</div>
+			{#if returns.min_profit !== undefined}
+				<p class="caption">{t('idea.min_profit', { amount: formatMoney(returns.min_profit * units) })}</p>
+			{/if}
+			{#if returns.fees !== undefined}
+				<p class="caption">{t('idea.fees', { amount: formatMoney(returns.fees * units) })}</p>
+			{/if}
 		</div>
 	{/if}
 	<div class="sizing">
@@ -178,7 +186,7 @@
 			<span>{t('idea.size')}</span>
 			<input type="number" min="1" max="100000000" step={lot} bind:value={quantity} />
 		</label>
-		{#if suggestion.max_loss !== undefined}
+		{#if atRisk !== undefined}
 			<label class="size">
 				<span>
 					{t('idea.risk')}

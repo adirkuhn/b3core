@@ -44,7 +44,7 @@ type FarPut struct {
 
 // FarPuts lists every put out of the money, of every expiry after the day,
 // whose delta implied by its close lies between the two given.
-func FarPuts(spot float64, day time.Time, options []market.OptionQuote, selic, least, most float64) []FarPut {
+func FarPuts(spot float64, day time.Time, options []market.OptionQuote, selic, least, most float64, fees Fees) []FarPut {
 	rate := pricing.ContinuousRate(selic)
 	var out []FarPut
 	for _, o := range options {
@@ -62,7 +62,7 @@ func FarPuts(spot float64, day time.Time, options []market.OptionQuote, selic, l
 		if delta < least || delta > most {
 			continue
 		}
-		returns, ok := ReturnsOf(Position{leg(Sell, o)}, sessions, selic)
+		returns, ok := ReturnsOf(Position{leg(Sell, o)}, sessions, selic, fees.For(Custom))
 		if !ok {
 			continue
 		}

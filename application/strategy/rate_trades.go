@@ -11,6 +11,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -50,12 +51,14 @@ type RateTrades struct {
 	transactor application.Transactor
 	analyser   Analyser
 	market     MarketData
+	settings   settings.Repository
 	clock      application.Clock
 }
 
 // NewRateTrades wires the use case.
-func NewRateTrades(transactor application.Transactor, analyser Analyser, market MarketData, clock application.Clock) *RateTrades {
-	return &RateTrades{transactor, analyser, market, clock}
+func NewRateTrades(transactor application.Transactor, analyser Analyser, market MarketData, settings settings.Repository,
+	clock application.Clock) *RateTrades {
+	return &RateTrades{transactor, analyser, market, settings, clock}
 }
 
 // Execute refuses prices of a session long gone with market.ErrOutdatedPrices.
@@ -81,8 +84,12 @@ func (uc *RateTrades) Execute(ctx context.Context, in RateTradesInput) (RateTrad
 	if err != nil {
 		return RateTradeList{}, err
 	}
+	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	if err != nil {
+		return RateTradeList{}, fmt.Errorf("rate trades: settings: %w", err)
+	}
 	out := RateTradeList{Ticker: analysis.Ticker, Date: analysis.Date, Spot: analysis.Close, Selic: rate.Selic}
-	for _, c := range strategy.RateTrades(analysis.Close, analysis.Date, options, rate.Selic) {
+	for _, c := range strategy.RateTrades(analysis.Close, analysis.Date, options, rate.Selic, rules.Fees) {
 		if in.Expiry != nil && !c.Option.Expiry.Equal(*in.Expiry) || in.MinReturn != nil && c.Returns.Max < *in.MinReturn {
 			continue
 		}

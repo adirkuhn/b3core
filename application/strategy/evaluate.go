@@ -11,6 +11,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -39,12 +40,14 @@ type Evaluate struct {
 	transactor application.Transactor
 	analyser   Analyser
 	market     MarketData
+	settings   settings.Repository
 	clock      application.Clock
 }
 
 // NewEvaluate wires the use case.
-func NewEvaluate(transactor application.Transactor, analyser Analyser, market MarketData, clock application.Clock) *Evaluate {
-	return &Evaluate{transactor, analyser, market, clock}
+func NewEvaluate(transactor application.Transactor, analyser Analyser, market MarketData, settings settings.Repository,
+	clock application.Clock) *Evaluate {
+	return &Evaluate{transactor, analyser, market, settings, clock}
 }
 
 // Execute prices the legs at the last session and measures the position.
@@ -57,9 +60,13 @@ func (uc *Evaluate) Execute(ctx context.Context, input EvaluateInput) (Evaluatio
 	if analysis.Outdated {
 		return Evaluation{}, market.ErrOutdatedPrices
 	}
+	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	if err != nil {
+		return Evaluation{}, fmt.Errorf("price strategy: settings: %w", err)
+	}
 	var e Evaluation
 	err = uc.transactor.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) (err error) {
-		e, err = price(ctx, uc.market, analysis, input.Orders)
+		e, err = price(ctx, uc.market, analysis, input.Orders, rules.Fees)
 		return err
 	})
 	return e, err
@@ -67,7 +74,8 @@ func (uc *Evaluate) Execute(ctx context.Context, input EvaluateInput) (Evaluatio
 
 // price composes and measures orders at the session of an analysis. It
 // reads the market in the transaction of the context.
-func price(ctx context.Context, data MarketData, analysis appmarket.Analysis, orders []strategy.Order) (Evaluation, error) {
+func price(ctx context.Context, data MarketData, analysis appmarket.Analysis, orders []strategy.Order,
+	fees strategy.Fees) (Evaluation, error) {
 	options, err := data.OptionsOn(ctx, analysis.Ticker, analysis.Date)
 	if err != nil {
 		return Evaluation{}, fmt.Errorf("price strategy: options: %w", err)
@@ -86,7 +94,7 @@ func price(ctx context.Context, data MarketData, analysis appmarket.Analysis, or
 		}
 		prices = &pricing.Distribution{Spot: analysis.Close, Volatility: *analysis.Volatility,
 			Years: float64(sessions) / pricing.SessionsPerYear, Rate: pricing.ContinuousRate(rate.Selic)}
-		if r, ok := strategy.ReturnsOf(legs, sessions, rate.Selic); ok {
+		if r, ok := strategy.ReturnsOf(legs, sessions, rate.Selic, fees.For(strategy.Custom)); ok {
 			returns = &r
 		}
 	}

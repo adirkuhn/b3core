@@ -73,6 +73,8 @@ type returnsRow struct {
 	PerYear   *float64 `json:"per_year,omitempty"`
 	CDIPeriod float64  `json:"cdi_period"`
 	CDIShare  float64  `json:"cdi_share"`
+	Fees      float64  `json:"fees,omitempty"`
+	MinProfit *float64 `json:"min_profit,omitempty"`
 }
 
 func legRows(legs strategy.Position) []legRow {

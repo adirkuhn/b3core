@@ -62,6 +62,9 @@ const (
 	RichIVRank        = "strategy.rich_iv_rank"
 	RichIVPercentile  = "strategy.rich_iv_percentile"
 	ShortPremium      = "strategy.short_premium"
+	OptionFee         = "strategy.fee_option"
+	StockFee          = "strategy.fee_stock"
+	BoxFee            = "strategy.fee_box"
 
 	ScreenMinLiquidity     = "screener.min_liquidity"
 	ScreenSessions         = "screener.liquidity_sessions"
@@ -162,6 +165,9 @@ var definitions = func() []Definition {
 		{Key: CheapIVPercentile, Group: GroupStrategy, Kind: KindShare, Description: "IV Percentile below which options count as cheap, if the IV Rank agrees", Default: "0.3"},
 		{Key: CheapIVRank, Group: GroupStrategy, Kind: KindShare, Description: "IV Rank below which options count as cheap, if the IV Percentile agrees, and are suggested to buy", Default: "0.25"},
 		{Key: DebitMinSessions, Group: GroupStrategy, Kind: KindWhole, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30"},
+		{Key: BoxFee, Group: GroupStrategy, Kind: KindShare, Description: "Fees of B3 for an individual on the premiums of a box of four legs, instead of those of options; its exercise at the expiry is free: 0.00039 is 0.039%", Default: "0.00039"},
+		{Key: OptionFee, Group: GroupStrategy, Kind: KindShare, Description: "Fees of B3 for an individual on the premium of each option traded, that the returns of an idea are net of: 0.00134 is 0.134%", Default: "0.00134"},
+		{Key: StockFee, Group: GroupStrategy, Kind: KindShare, Description: "Fees of B3 for an individual on the value of shares traded, and on the strike of an option exercised: 0.0003 is 0.03%", Default: "0.0003"},
 		{Key: MarginShock, Group: GroupStrategy, Kind: KindShare, Description: "Move of the price, down or up, that the margin estimate of an idea stands: 0.15 is 15%. An estimate, not the margin of B3", Default: "0.15"},
 		{Key: MaxDebitShare, Group: GroupStrategy, Kind: KindShare, Description: "Most a suggested debit spread may cost, as a share of the distance between its strikes: 0.25 leaves 3 to gain for 1 to lose", Default: "0.25"},
 		{Key: MeshStep, Group: GroupStrategy, Kind: KindShare, Description: "Rise of the price past the last lot of a mesh of fences that calls for the next lot: 0.03 is 3%", Default: "0.03"},
@@ -179,6 +185,7 @@ var definitions = func() []Definition {
 		QuotesInterval: {5, 120}, RealtimeRetention: {1, 90}, HistoryYears: {0, jobs.MaxHistoryYears}, OptionYears: {0, jobs.MaxHistoryYears},
 		DebitMinSessions: {10, 60}, MaxDebitShare: {0.1, 0.5}, MarginShock: {0.05, 0.5},
 		MeshStep: {0.01, 0.2}, RollExtrinsic: {0, 5}, RollReduction: {0, 0.5}, RateMinYield: {0.005, 0.1},
+		OptionFee: {0, 0.01}, StockFee: {0, 0.01}, BoxFee: {0, 0.01},
 		// Cheap stays below rich, so that no reading is both.
 		CheapIVRank: {0.05, 0.5}, CheapIVPercentile: {0.05, 0.5}, RichIVRank: {0.5, 0.95}, RichIVPercentile: {0.5, 0.95},
 		ScreenMinLiquidity: {0, 1e10}, SignalsMinLiquidity: {0, 1e10}, ScreenSessions: {5, 252}, ScreenMinDividendYield: {0, 0.5}, ScreenMinPE: {0, 100},

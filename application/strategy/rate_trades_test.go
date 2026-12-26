@@ -31,7 +31,7 @@ func (d *deepCalls) OptionsOn(ctx context.Context, ticker string, date time.Time
 
 func TestRateTradesAreSortedAndFiltered(t *testing.T) {
 	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
-	uc := appstrategy.NewRateTrades(&transactor{}, analyser{}, &deepCalls{}, clock{})
+	uc := appstrategy.NewRateTrades(&transactor{}, analyser{}, &deepCalls{}, settingsStub{}, clock{})
 	got, err := uc.Execute(context.Background(), appstrategy.RateTradesInput{User: user, Ticker: "ABCD4"})
 	if err != nil || got.Spot != 40 || !got.Date.Equal(session) || got.Selic != 0.15 || len(got.Candidates) != 3 {
 		t.Fatalf("rate trades = %+v, %v", got, err)
@@ -68,7 +68,7 @@ func TestRateTradesAreSortedAndFiltered(t *testing.T) {
 	if got := tickers(appstrategy.RateTradesInput{MinReturn: new(0.01)}); len(got) != 2 || got[0] == "ABCDA35" || got[1] == "ABCDA35" {
 		t.Errorf("at least 1%% = %v", got)
 	}
-	if _, err := appstrategy.NewRateTrades(&transactor{}, analyser{outdated: true}, &deepCalls{}, clock{}).
+	if _, err := appstrategy.NewRateTrades(&transactor{}, analyser{outdated: true}, &deepCalls{}, settingsStub{}, clock{}).
 		Execute(context.Background(), appstrategy.RateTradesInput{User: user, Ticker: "ABCD4"}); !errors.Is(err, market.ErrOutdatedPrices) {
 		t.Errorf("outdated: %v", err)
 	}

@@ -22,7 +22,7 @@ func (f fakeFarPuts) Execute(_ context.Context, in appstrategy.FarPutsInput) (ap
 		{Ticker: "PETRM360", Expiry: january, Kind: pricing.Put, Strike: 36, Close: 0.12, Bid: new(0.11), Trades: 40, Volume: 12000},
 		{Ticker: "PETRM370", Expiry: january, Kind: pricing.Put, Strike: 37, Close: 0.25, Trades: 9, Volume: 4000},
 		{Ticker: "PETRM380", Expiry: january, Kind: pricing.Put, Strike: 38, Close: 0.45, Trades: 3, Volume: 1000},
-	}, 0.15, 0, 1)
+	}, 0.15, 0, 1, strategy.Fees{})
 	return appstrategy.FarPutList{Ticker: in.Ticker, Date: friday, Spot: 41.04, Selic: 0.15, Candidates: candidates}, f.err
 }
 

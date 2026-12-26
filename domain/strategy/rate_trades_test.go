@@ -27,7 +27,7 @@ func TestEveryCallInTheMoneyIsARateTrade(t *testing.T) {
 		{Ticker: "PETRM300", Expiry: jan, Kind: pricing.Put, Strike: 30, Close: 0.1},
 		itmCall("PETRA350", day, 35, 6.04), // expires today
 	}
-	got := strategy.RateTrades(41.04, day, options, 0.15)
+	got := strategy.RateTrades(41.04, day, options, 0.15, strategy.Fees{})
 	if len(got) != 3 {
 		t.Fatalf("candidates = %+v", got)
 	}

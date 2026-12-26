@@ -245,18 +245,43 @@ func (m menu) box() (Position, bool) {
 	if !ok3 || !ok4 {
 		return nil, false
 	}
-	p := Position{leg(Buy, low), leg(Sell, high), leg(Buy, highPut), leg(Sell, lowPut)}
-	rate, ok := boxRate(p, m.years())
+	var p Position
+	for _, l := range []struct {
+		side Side
+		o    market.OptionQuote
+	}{{Buy, low}, {Sell, high}, {Buy, highPut}, {Sell, lowPut}} {
+		booked, ok := atBook(l.side, l.o)
+		if !ok {
+			return nil, false
+		}
+		p = append(p, booked)
+	}
+	rate, ok := boxRate(p, m.years(), m.fees.For(Box))
 	return p, ok && rate >= boxShare*(math.Exp(m.riskFree)-1)
 }
 
-// boxRate is the yearly rate at which a box lends: its cost grows to the
-// distance between its strikes at the expiry.
-func boxRate(p Position, years float64) (float64, bool) {
+// atBook prices a leg at the offers left at the close: an option bought at
+// the lowest ask, one sold at the highest bid. False without them.
+func atBook(side Side, o market.OptionQuote) (Leg, bool) {
+	price := o.Ask
+	if side == Sell {
+		price = o.Bid
+	}
+	if price == nil || *price <= 0 {
+		return Leg{}, false
+	}
+	l := leg(side, o)
+	l.Price = *price
+	return l, true
+}
+
+// boxRate is the yearly rate at which a box lends: its cost and the fees of
+// its entry grow to the distance between its strikes at the expiry.
+func boxRate(p Position, years float64, charges Charges) (float64, bool) {
 	if len(p) != 4 || years <= 0 {
 		return 0, false
 	}
-	width, cost := p[1].Strike-p[0].Strike, p.Cost()
+	width, cost := p[1].Strike-p[0].Strike, p.Cost()+charges.Entry(p)
 	if cost <= 0 || cost >= width {
 		return 0, false
 	}

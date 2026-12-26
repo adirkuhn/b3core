@@ -57,7 +57,7 @@ func TestSaveStrategy(t *testing.T) {
 	store, recorded := &suggestions{}, &recorder{}
 	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
 	origin := originOf(user)
-	uc := appstrategy.NewSave(&transactor{}, analyser{volatility: &volatility, chart: found}, &marketData{}, store, recorded, clock{})
+	uc := appstrategy.NewSave(&transactor{}, analyser{volatility: &volatility, chart: found}, &marketData{}, store, settingsStub{}, recorded, clock{})
 	orders := []strategy.Order{{Side: strategy.Buy, Ticker: "ABCDA40", Quantity: 200}, {Side: strategy.Sell, Ticker: "ABCDA44", Quantity: 100}}
 
 	saved, err := uc.Execute(context.Background(), appstrategy.SaveInput{User: user, Ticker: "ABCD4", Orders: orders, Origin: origin})
@@ -75,7 +75,7 @@ func TestSaveStrategy(t *testing.T) {
 		t.Errorf("events = %+v", recorded.events)
 	}
 
-	noChart := appstrategy.NewSave(&transactor{}, analyser{}, &marketData{}, store, recorded, clock{})
+	noChart := appstrategy.NewSave(&transactor{}, analyser{}, &marketData{}, store, settingsStub{}, recorded, clock{})
 	if _, err := noChart.Execute(context.Background(), appstrategy.SaveInput{User: user, Ticker: "ABCD4", Orders: orders, Origin: origin}); !errors.Is(err, strategy.ErrNoChart) {
 		t.Errorf("without a chart: %v", err)
 	}

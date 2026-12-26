@@ -24,6 +24,20 @@ func everyIdea() []strategy.Idea {
 		}
 		return s
 	}
+	// A box trades at the book, here at the closes, and lends above the Selic
+	// net of its fees when the put above the price trades cheap.
+	cheapBox := func(s strategy.Situation) strategy.Situation {
+		for i, o := range s.Options {
+			if o.Kind == pricing.Put && o.Strike == 41 {
+				s.Options[i].Close -= 0.01
+			}
+		}
+		for i := range s.Options {
+			bid, ask := s.Options[i].Close, s.Options[i].Close
+			s.Options[i].Bid, s.Options[i].Ask = &bid, &ask
+		}
+		return s
+	}
 	farMove := func(s strategy.Situation) strategy.Situation {
 		s.Chart.Indicators.ATR = new(5.0)
 		return s
@@ -44,7 +58,7 @@ func everyIdea() []strategy.Idea {
 	}
 	variants := []func(strategy.Situation) strategy.Situation{
 		func(s strategy.Situation) strategy.Situation { return s },
-		skewed, cheaperPut, farMove, goodCompany, badCompany, beforeCopom, withLong, withLongBoth, nearFloor, nearCeiling,
+		skewed, cheaperPut, cheapBox, farMove, goodCompany, badCompany, beforeCopom, withLong, withLongBoth, nearFloor, nearCeiling,
 		func(s strategy.Situation) strategy.Situation { return nearFloor(withLongBoth(s)) },
 		func(s strategy.Situation) strategy.Situation { return nearCeiling(withLongBoth(s)) },
 		func(s strategy.Situation) strategy.Situation { return skewed(farMove(s)) },

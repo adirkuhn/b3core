@@ -29,7 +29,7 @@ func TestFarPutsAreThePutsOfASmallDeltaOfEveryExpiry(t *testing.T) {
 		{Ticker: "ABCDM300", Expiry: jan, Kind: pricing.Put, Strike: 30, Close: 0}, // no trade
 		put("ABCDX350", day, 35), // expires today
 	}
-	got := strategy.FarPuts(spot, day, options, selic, 0.03, 0.12)
+	got := strategy.FarPuts(spot, day, options, selic, 0.03, 0.12, strategy.Fees{})
 	if len(got) == 0 {
 		t.Fatal("no far put")
 	}

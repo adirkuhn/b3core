@@ -31,11 +31,15 @@ type Rules struct {
 	// Premium turns on the puts and calls sold about 45 days away by the
 	// quality of the company. A backtest over the history runs them anyway.
 	Premium bool
+	// Fees are the rates of B3 that the returns of an idea are net of.
+	Fees Fees
 }
 
 // DefaultRules apply while no admin has changed them.
 var DefaultRules = Rules{MaxDebitShare: 0.25, DebitMinSessions: 30, RateMinYield: 0.02,
-	CheapRank: 0.25, CheapPercentile: 0.30, RichRank: 0.50, RichPercentile: 0.50, MarginShock: 0.15}
+	CheapRank: 0.25, CheapPercentile: 0.30, RichRank: 0.50, RichPercentile: 0.50, MarginShock: 0.15,
+	// The fees of B3 for an individual.
+	Fees: Fees{Option: 0.00134, Stock: 0.0003, Box: 0.00039}}
 
 // Plan says how to manage a position. Prices are per unit of the structure.
 type Plan struct {
@@ -125,22 +129,40 @@ type Returns struct {
 	CDIPeriod float64
 	// CDIShare is Max as a multiple of CDIPeriod.
 	CDIShare float64
+	// Fees are the charges of B3 at the price of the largest profit.
+	Fees float64
+	// MinProfit is the least the position earns at the expiry, net of the
+	// fees, when it earns at every price, as a box does.
+	MinProfit *float64
 }
 
 // ReturnsOf returns false when the profit has no limit, nothing can be earned
-// or nothing is tied up.
+// or nothing is tied up. Profits are net of the charges, and the capital
+// includes the fees of the entry.
 // The yearly rate stands in for the CDI, which follows it closely.
-func ReturnsOf(p Position, sessions int, selic float64) (Returns, bool) {
-	profit, limited := p.MaxProfit()
+func ReturnsOf(p Position, sessions int, selic float64, charges Charges) (Returns, bool) {
+	_, limited := p.MaxProfit()
 	loss, bounded := p.MaxLoss()
-	if !limited || !bounded || profit <= 0 || sessions <= 0 {
+	if !limited || !bounded || sessions <= 0 {
 		return Returns{}, false
 	}
-	capital := math.Max(p.Cost(), loss)
-	if capital <= 0 {
+	profit, worst, fees := math.Inf(-1), math.Inf(1), 0.0
+	for _, at := range p.samples() {
+		charged := charges.Around(p, at)
+		net := p.ProfitAt(at) - charged
+		if net > profit {
+			profit, fees = net, charged
+		}
+		worst = math.Min(worst, net)
+	}
+	capital := math.Max(p.Cost()+charges.Entry(p), loss)
+	if profit <= 0 || capital <= 0 {
 		return Returns{}, false
 	}
-	r := Returns{Capital: capital, Max: profit / capital}
+	r := Returns{Capital: capital, Max: profit / capital, Fees: fees}
+	if worst > 0 {
+		r.MinProfit = &worst
+	}
 	years := float64(sessions) / pricing.SessionsPerYear
 	if perYear := math.Pow(1+r.Max, 1/years) - 1; !math.IsInf(perYear, 0) {
 		r.PerYear = &perYear

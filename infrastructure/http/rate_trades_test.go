@@ -23,7 +23,7 @@ func (f fakeRateTrades) Execute(_ context.Context, in appstrategy.RateTradesInpu
 		{Ticker: "PETRA370", Expiry: january, Kind: pricing.Call, Strike: 29.44, Close: 12.31, Bid: new(12.2), Trades: 30, Volume: 9e5},
 		{Ticker: "PETRA380", Expiry: january, Kind: pricing.Call, Strike: 38, Close: 3.1, Trades: 2, Volume: 1e4},
 		{Ticker: "PETRA360", Expiry: january, Kind: pricing.Call, Strike: 36, Close: 5.5, Trades: 5, Volume: 3e4},
-	}, 0.15)
+	}, 0.15, strategy.Fees{})
 	return appstrategy.RateTradeList{Ticker: in.Ticker, Date: day, Spot: 41.04, Selic: 0.15, Candidates: candidates}, f.err
 }
 

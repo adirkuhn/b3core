@@ -29,7 +29,7 @@ type RateCandidate struct {
 // RateTrades lists every call in the money whose premium pays more than its
 // intrinsic value, of every expiry after the day. Nothing is left out for
 // its yield; the caller filters.
-func RateTrades(spot float64, day time.Time, options []market.OptionQuote, selic float64) []RateCandidate {
+func RateTrades(spot float64, day time.Time, options []market.OptionQuote, selic float64, fees Fees) []RateCandidate {
 	stock := Leg{Side: Buy, Instrument: Stock, Price: spot, Quantity: 1}
 	var out []RateCandidate
 	for _, o := range options {
@@ -38,7 +38,7 @@ func RateTrades(spot float64, day time.Time, options []market.OptionQuote, selic
 		}
 		sessions := calendar.SessionsBetween(day, o.Expiry)
 		legs := Position{stock, leg(Sell, o)}
-		returns, ok := ReturnsOf(legs, sessions, selic)
+		returns, ok := ReturnsOf(legs, sessions, selic, fees.For(RateTrade))
 		if !ok {
 			continue
 		}

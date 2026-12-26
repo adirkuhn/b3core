@@ -5189,7 +5189,7 @@
 			},
 			"Returns": {
 				"type": "object",
-				"description": "The largest profit against the capital the position ties up, and against the CDI over the same sessions to the expiry. The capital is the net price paid or, when more, the most that can be lost, as the margin of a credit spread",
+				"description": "The largest profit against the capital the position ties up, and against the CDI over the same sessions to the expiry, net of the fees of B3 for an individual (strategy.fee_option, strategy.fee_stock, strategy.fee_box), brokerage apart. The capital is the net price paid with the fees of the entry or, when more, the most that can be lost, as the margin of a credit spread",
 				"additionalProperties": false,
 				"required": [
 					"capital",
@@ -5223,15 +5223,37 @@
 						"type": "number",
 						"minimum": 0,
 						"description": "max as a multiple of cdi_period: 2 is 200% of the CDI"
+					},
+					"fees": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The fees of B3 per unit at the price of the largest profit: the entry and the exercise of the options in the money. Absent in suggestions made before them"
+					},
+					"min_profit": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"description": "The least profit per unit at the expiry, net of the fees, of a position that earns at every price, as a box"
 					}
 				},
-				"example": {
-					"capital": 37.13,
-					"max": 0.0236,
-					"per_year": 0.307,
-					"cdi_period": 0.0112,
-					"cdi_share": 2.11
-				}
+				"examples": [
+					{
+						"capital": 37.13,
+						"max": 0.0236,
+						"per_year": 0.307,
+						"cdi_period": 0.0112,
+						"cdi_share": 2.11,
+						"fees": 0.027
+					},
+					{
+						"capital": 49.02,
+						"max": 0.02,
+						"per_year": 0.37,
+						"cdi_period": 0.0089,
+						"cdi_share": 2.24,
+						"fees": 0.0004,
+						"min_profit": 0.0096
+					}
+				]
 			},
 			"Outlook": {
 				"type": "object",
@@ -5251,9 +5273,10 @@
 							"down",
 							"fast_down",
 							"sideways",
-							"move"
+							"move",
+							"any"
 						],
-						"description": "fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side"
+						"description": "fast_ needs the move before it expires: it paid and loses at an unchanged price. move wants a strong move to either side. any pays the same at every price, as a box"
 					},
 					"fit": {
 						"type": "string",
@@ -5804,7 +5827,9 @@
 					},
 					"return": {
 						"type": "number",
-						"description": "The profit over the cost"
+						"description": "The profit over the cost",
+						"net of the fees of B3 of the share": null,
+						"the call and its exercise": null
 					},
 					"per_year": {
 						"type": "number",

@@ -171,7 +171,8 @@ func (p Position) MaxLoss() (float64, bool) {
 	for _, corner := range p.samples() {
 		worst = math.Min(worst, p.ProfitAt(corner))
 	}
-	return -worst, p.slopeAbove() >= 0
+	// A position that gains at every price loses nothing.
+	return math.Max(-worst, 0), p.slopeAbove() >= 0
 }
 
 // Breakevens returns the prices at which the result changes sign.

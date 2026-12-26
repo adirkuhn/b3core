@@ -77,8 +77,12 @@ func TestRateTrade(t *testing.T) {
 		call.Instrument != strategy.Call || call.Side != strategy.Sell || call.Strike >= 40 {
 		t.Fatalf("legs = %+v", idea.Legs)
 	}
-	yield := (call.Strike + call.Price - 40) / (40 - call.Price)
-	if idea.Returns == nil || !near(idea.Returns.Max, yield) || yield < strategy.DefaultRules.RateMinYield {
+	gross := (call.Strike + call.Price - 40) / (40 - call.Price)
+	// Net of the fees of B3: the share bought, the call sold and exercised.
+	fees := strategy.DefaultRules.Fees
+	entry := 40*fees.Stock + call.Price*fees.Option
+	yield := (call.Strike + call.Price - 40 - entry - call.Strike*fees.Stock) / (40 - call.Price + entry)
+	if idea.Returns == nil || !near(idea.Returns.Max, yield) || gross < strategy.DefaultRules.RateMinYield {
 		t.Errorf("returns = %+v, want a yield of %v", idea.Returns, yield)
 	}
 	if idea.Plan.Protection == nil || !near(*idea.Plan.Protection, call.Price/40) {
@@ -199,24 +203,24 @@ func TestReturns(t *testing.T) {
 		{"covered call", strategy.Position{{Side: strategy.Buy, Instrument: strategy.Stock, Price: 40, Quantity: 1},
 			option(strategy.Sell, strategy.Call, 42, 1)}, 39, 3.0 / 39},
 	} {
-		got, ok := strategy.ReturnsOf(tt.legs, sessions, selic)
+		got, ok := strategy.ReturnsOf(tt.legs, sessions, selic, strategy.Charges{})
 		if !ok || !near(got.Capital, tt.capital) || !near(got.Max, tt.max) || !near(got.CDIPeriod, cdi) ||
 			!near(got.CDIShare, tt.max/cdi) || got.PerYear == nil || !near(*got.PerYear, math.Pow(1+tt.max, 252.0/sessions)-1) {
 			t.Errorf("%s: %+v, %v", tt.name, got, ok)
 		}
 	}
 	unlimited := strategy.Position{option(strategy.Buy, strategy.Call, 40, 1)}
-	if _, ok := strategy.ReturnsOf(unlimited, sessions, selic); ok {
+	if _, ok := strategy.ReturnsOf(unlimited, sessions, selic, strategy.Charges{}); ok {
 		t.Error("returns of an unlimited profit")
 	}
 	// A cheap spread a session before its expiry earns too much to compound
 	// over a year: the yearly figure is left out rather than infinite.
 	cheap := strategy.Position{option(strategy.Buy, strategy.Call, 40, 0.06), option(strategy.Sell, strategy.Call, 42, 0.01)}
-	if got, ok := strategy.ReturnsOf(cheap, 1, selic); !ok || got.PerYear != nil || math.IsInf(got.CDIShare, 0) || math.IsNaN(got.CDIShare) {
+	if got, ok := strategy.ReturnsOf(cheap, 1, selic, strategy.Charges{}); !ok || got.PerYear != nil || math.IsInf(got.CDIShare, 0) || math.IsNaN(got.CDIShare) {
 		t.Errorf("cheap spread: %+v, %v", got, ok)
 	}
 	losing := strategy.Position{option(strategy.Buy, strategy.Call, 40, 1.5), option(strategy.Sell, strategy.Call, 41, 0.2)}
-	if _, ok := strategy.ReturnsOf(losing, sessions, selic); ok {
+	if _, ok := strategy.ReturnsOf(losing, sessions, selic, strategy.Charges{}); ok {
 		t.Error("returns of a position that cannot earn")
 	}
 }

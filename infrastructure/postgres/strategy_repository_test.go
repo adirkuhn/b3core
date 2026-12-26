@@ -215,7 +215,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 	}
 
 	// Strategies built by hand: any number a day, apart from the engine's.
-	save := appstrategy.NewSave(app, analyse, prices, suggestions, recorder, clock)
+	save := appstrategy.NewSave(app, analyse, prices, suggestions, plain, recorder, clock)
 	orders := make([]strategy.Order, len(first.Legs))
 	for i, l := range first.Legs {
 		orders[i] = strategy.Order{Side: l.Side, Ticker: l.Ticker, Quantity: 200 * (i + 1)}

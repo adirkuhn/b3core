@@ -29,6 +29,12 @@ func TestTheAimOfAPositionComesFromItsResultAtExpiry(t *testing.T) {
 				option(sell, strategy.Call, 42, 0.6), option(buy, strategy.Call, 44, 0.2)}, strategy.AimSideways},
 		"a straddle wants a strong move to either side": {
 			strategy.Position{option(buy, strategy.Call, 40, 1), option(buy, strategy.Put, 40, 1)}, strategy.AimMove},
+		"a box pays the same at every price": {
+			strategy.Position{option(buy, strategy.Call, 38, 2.4), option(sell, strategy.Call, 42, 0.5),
+				option(buy, strategy.Put, 42, 2.5), option(sell, strategy.Put, 38, 0.5)}, strategy.AimAny},
+		"a wide condor flat near the price still wants it to stay": {
+			strategy.Position{option(sell, strategy.Put, 30, 0.6), option(buy, strategy.Put, 28, 0.2),
+				option(sell, strategy.Call, 50, 0.6), option(buy, strategy.Call, 52, 0.2)}, strategy.AimSideways},
 	}
 	for name, c := range cases {
 		if got := strategy.AimOf(c.legs, spot, move); got != c.want {
@@ -66,6 +72,14 @@ func TestTheOutlookSaysWhetherTheChartAgreesAndWhenToEnter(t *testing.T) {
 	got = strategy.OutlookOf(rise, spot, move, none, nil)
 	if got.Fit != strategy.FitNeutral || got.Now || got.Trigger != nil {
 		t.Errorf("a rise without a direction of the chart: %+v", got)
+	}
+	box := strategy.Position{option(strategy.Buy, strategy.Call, 38, 2.4), option(strategy.Sell, strategy.Call, 42, 0.5),
+		option(strategy.Buy, strategy.Put, 42, 2.5), option(strategy.Sell, strategy.Put, 38, 0.5)}
+	for _, d := range []chart.Decision{enter, fall, none} {
+		got = strategy.OutlookOf(box, spot, move, d, watch)
+		if got.Aim != strategy.AimAny || got.Fit != strategy.FitNeutral || !got.Now || got.Trigger != nil {
+			t.Errorf("a box whatever the chart (%s): %+v", d.Direction, got)
+		}
 	}
 	got = strategy.OutlookOf(stay, spot, move, none, nil)
 	if got.Aim != strategy.AimSideways || got.Fit != strategy.FitFor || !got.Now {

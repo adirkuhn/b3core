@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
@@ -124,27 +125,70 @@ func TestNoGutWithoutACreditLargerThanTheWing(t *testing.T) {
 }
 
 // TestABoxLendsAtTheRate: the box pays its width at the expiry whatever the
-// price, so its cost tells a rate. It is an idea only above the Selic.
+// price, so its cost tells a rate. It is an idea only above the Selic, net of
+// the fees, at the prices of the book: the closes of four options traded at
+// different times tell a rate nobody could lend at.
 func TestABoxLendsAtTheRate(t *testing.T) {
 	s := situation(chart.Range, fair)
+	s.Rules.Fees = strategy.Fees{Option: 0.00134, Stock: 0.0003, Box: 0.00039}
+	book := func(spread float64) {
+		for i, o := range s.Options {
+			bid, ask := o.Close-spread, o.Close+spread
+			s.Options[i].Bid, s.Options[i].Ask = &bid, &ask
+		}
+	}
+	book(0.0002)
 	if got := structures(strategy.Suggest(s)); slices.Contains(got, strategy.Box) {
 		t.Errorf("a box at the Selic: %v", got)
 	}
 	// The put bought above the price trades cheap: the box lends above it.
 	for i, o := range s.Options {
 		if o.Kind == pricing.Put && o.Strike == 41 {
-			s.Options[i].Close -= 0.002
+			s.Options[i].Close -= 0.01
 		}
 	}
+	book(0.0002)
 	idea := find(t, strategy.Suggest(s), strategy.Box)
 	l := idea.Legs
 	want := shape{{buy, call, 1}, {sell, call, 1}, {buy, put, 1}, {sell, put, 1}}
 	if !want.matches(l) || l[0].Strike != l[3].Strike || l[1].Strike != l[2].Strike || l[1].Strike <= l[0].Strike {
 		t.Fatalf("legs %+v", l)
 	}
+	for _, leg := range l {
+		o := quoteOf(t, s, leg, idea.Expiry)
+		if want := *o.Ask; leg.Side == buy && leg.Price != want || leg.Side == sell && leg.Price != *o.Bid {
+			t.Errorf("%s %s at %v, not at the book %v/%v", leg.Side, leg.Ticker, leg.Price, *o.Bid, *o.Ask)
+		}
+	}
 	if idea.Plan.AnnualRate == nil || *idea.Plan.AnnualRate < 0.1365*1.02 || *idea.Plan.AnnualRate > 0.3 {
 		t.Errorf("annual rate %v", idea.Plan.AnnualRate)
 	}
+	if idea.Returns == nil || idea.Returns.MinProfit == nil || idea.Returns.Fees <= 0 {
+		t.Errorf("returns %+v: a box earns at every price, net of its fees", idea.Returns)
+	}
+	// The spread of the book eats the rate.
+	book(0.01)
+	if got := structures(strategy.Suggest(s)); slices.Contains(got, strategy.Box) {
+		t.Errorf("a box across a wide book: %v", got)
+	}
+	// Without a book there is no price to lend at.
+	for i := range s.Options {
+		s.Options[i].Bid, s.Options[i].Ask = nil, nil
+	}
+	if got := structures(strategy.Suggest(s)); slices.Contains(got, strategy.Box) {
+		t.Errorf("a box on the closes: %v", got)
+	}
+}
+
+func quoteOf(t *testing.T, s strategy.Situation, l strategy.Leg, expiry time.Time) market.OptionQuote {
+	t.Helper()
+	for _, o := range s.Options {
+		if o.Ticker == l.Ticker && o.Strike == l.Strike && (o.Kind == pricing.Put) == (l.Instrument == put) && o.Expiry.Equal(expiry) {
+			return o
+		}
+	}
+	t.Fatalf("no option %s", l.Ticker)
+	return market.OptionQuote{}
 }
 
 func TestTheChatStructuresHaveLevels(t *testing.T) {

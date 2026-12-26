@@ -11,6 +11,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -57,12 +58,14 @@ type FarPuts struct {
 	transactor application.Transactor
 	analyser   Analyser
 	market     MarketData
+	settings   settings.Repository
 	clock      application.Clock
 }
 
 // NewFarPuts wires the use case.
-func NewFarPuts(transactor application.Transactor, analyser Analyser, market MarketData, clock application.Clock) *FarPuts {
-	return &FarPuts{transactor, analyser, market, clock}
+func NewFarPuts(transactor application.Transactor, analyser Analyser, market MarketData, settings settings.Repository,
+	clock application.Clock) *FarPuts {
+	return &FarPuts{transactor, analyser, market, settings, clock}
 }
 
 // Execute refuses prices of a session long gone with market.ErrOutdatedPrices.
@@ -88,8 +91,12 @@ func (uc *FarPuts) Execute(ctx context.Context, in FarPutsInput) (FarPutList, er
 	if err != nil {
 		return FarPutList{}, err
 	}
+	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	if err != nil {
+		return FarPutList{}, fmt.Errorf("far puts: settings: %w", err)
+	}
 	out := FarPutList{Ticker: analysis.Ticker, Date: analysis.Date, Spot: analysis.Close, Selic: rate.Selic}
-	for _, c := range strategy.FarPuts(analysis.Close, analysis.Date, options, rate.Selic, farLeastDelta, farMostDelta) {
+	for _, c := range strategy.FarPuts(analysis.Close, analysis.Date, options, rate.Selic, farLeastDelta, farMostDelta, rules.Fees) {
 		if in.Expiry != nil && !c.Option.Expiry.Equal(*in.Expiry) || in.MinReturn != nil && c.Returns.Max < *in.MinReturn {
 			continue
 		}

@@ -224,7 +224,7 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 		idea.Plan.Margin = new(math.Round(legs.StressLoss(s.Spot, s.Rules.MarginShock)*100) / 100)
 	}
 	if structure == Box {
-		rate, _ := boxRate(legs, m.years())
+		rate, _ := boxRate(legs, m.years(), s.Rules.Fees.For(Box))
 		idea.Plan.AnnualRate = new(rate)
 	}
 	if trigger != nil && slices.Contains(triggerStructures(*trigger, BracketOf(s.Rank, s.Rules)), structure) {
@@ -256,7 +256,7 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 		}
 		idea.Plan.Roll = true
 	}
-	if r, ok := ReturnsOf(legs, m.sessions, s.Selic); ok {
+	if r, ok := ReturnsOf(legs, m.sessions, s.Selic, s.Rules.Fees.For(structure)); ok {
 		idea.Returns = &r
 	}
 	return idea, "", true
@@ -496,6 +496,7 @@ type menu struct {
 	later *menu
 	// long is the menu of an expiry four to six months away, for the THLs.
 	long *menu
+	fees Fees
 }
 
 // newMenus returns the menus of up to maxExpiries expiries from nearest to
@@ -517,7 +518,7 @@ func newMenus(s Situation, nearest, typical, farthest int) []menu {
 // newMenu takes the expiry from nearest to farthest sessions away that is
 // closest to typical.
 func newMenu(s Situation, nearest, typical, farthest int) (menu, bool) {
-	m := menu{spot: s.Spot, riskFree: pricing.ContinuousRate(s.Selic), volatility: s.Volatility}
+	m := menu{spot: s.Spot, riskFree: pricing.ContinuousRate(s.Selic), volatility: s.Volatility, fees: s.Rules.Fees}
 	distance := math.MaxInt
 	for _, o := range s.Options {
 		if o.Valuation == nil || o.Trades < minTrades {

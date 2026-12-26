@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"math"
+	"slices"
 
 	"github.com/adirkuhn/b3core/domain/chart"
 )
@@ -17,6 +18,8 @@ const (
 	AimSideways Aim = "sideways"
 	// AimMove wants a strong move to either side.
 	AimMove Aim = "move"
+	// AimAny pays the same at every price, as a box does.
+	AimAny Aim = "any"
 )
 
 // Fit tells whether the reading of the chart agrees with the aim.
@@ -68,6 +71,10 @@ type Outlook struct {
 func AimOf(p Position, spot, move float64) Aim {
 	base := p.ProfitAt(spot)
 	eps := 1e-9 * math.Max(1, spot)
+	if !slices.ContainsFunc(p.samples(), func(at float64) bool { return math.Abs(p.ProfitAt(at)-base) > eps }) &&
+		math.Abs(p.slopeAbove()) < eps {
+		return AimAny
+	}
 	var gainsUp, gainsDown, losesUp, losesDown bool
 	for _, n := range []float64{1, 2} {
 		up, down := p.ProfitAt(spot+n*move), p.ProfitAt(spot-n*move)
@@ -112,7 +119,7 @@ func OutlookOf(p Position, spot, move float64, d chart.Decision, w *chart.Watch)
 	o := Outlook{Aim: AimOf(p, spot, move), Reason: d.Reason}
 	want := directionOf(o.Aim)
 	switch {
-	case o.Aim == AimMove:
+	case o.Aim == AimMove || o.Aim == AimAny:
 		o.Fit, o.Now = FitNeutral, true
 	case o.Aim == AimSideways:
 		switch {

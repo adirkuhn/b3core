@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -35,14 +37,15 @@ type Save struct {
 	analyser    Analyser
 	market      MarketData
 	suggestions strategy.Suggestions
+	settings    settings.Repository
 	recorder    events.Recorder
 	clock       application.Clock
 }
 
 // NewSave wires the use case.
 func NewSave(transactor application.Transactor, analyser Analyser, market MarketData, suggestions strategy.Suggestions,
-	recorder events.Recorder, clock application.Clock) *Save {
-	return &Save{transactor, analyser, market, suggestions, recorder, clock}
+	settings settings.Repository, recorder events.Recorder, clock application.Clock) *Save {
+	return &Save{transactor, analyser, market, suggestions, settings, recorder, clock}
 }
 
 // Execute prices the legs at the last session and records them.
@@ -59,9 +62,13 @@ func (uc *Save) Execute(ctx context.Context, input SaveInput) (Saved, error) {
 	if analysis.Chart == nil {
 		return Saved{}, strategy.ErrNoChart
 	}
+	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	if err != nil {
+		return Saved{}, fmt.Errorf("save strategy: settings: %w", err)
+	}
 	var saved Saved
 	err = uc.transactor.WithTenant(ctx, input.User.TenantID, func(ctx context.Context) error {
-		e, err := price(ctx, uc.market, analysis, input.Orders)
+		e, err := price(ctx, uc.market, analysis, input.Orders, rules.Fees)
 		if err != nil {
 			return err
 		}
