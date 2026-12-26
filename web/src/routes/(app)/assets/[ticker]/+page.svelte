@@ -8,9 +8,11 @@
 	import { formatChange, formatDay, formatMarketMoment, formatPrice, formatTime } from '#lib/i18n/format.ts';
 	import { decisionText } from '#lib/market/explain.ts';
 	import WatchPlan from '#lib/market/WatchPlan.svelte';
+	import { watchLine } from '#lib/market/watchLine.ts';
 	import Distances from '#lib/market/Distances.svelte';
 	import MarketChart from '#lib/market/MarketChart.svelte';
 	import SuggestionCard from '#lib/market/SuggestionCard.svelte';
+	import IdeaStrip from '#lib/market/IdeaStrip.svelte';
 	import { freshQuote } from '#lib/market/today.ts';
 	import { headline, strikeInterest, summary } from '#lib/market/workspace.ts';
 	import Backtest from '#lib/backtest/Backtest.svelte';
@@ -47,7 +49,16 @@
 	const action = new Action();
 	let suggestions = $state<Schemas['Suggestion'][]>();
 	let chosen = $state<string>();
-	const idea = $derived(suggestions?.find((s) => s.id === chosen)?.levels);
+	const picked = $derived(suggestions?.find((s) => s.id === chosen));
+	const idea = $derived(picked?.levels);
+	let drawing = $state<HTMLElement>();
+
+	// The chart draws the idea; it is brought into view, with the idea below it.
+	function show(id: string) {
+		chosen = id;
+		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		drawing?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+	}
 
 	type Tab = 'ideas' | 'build' | 'options' | 'rates' | 'backtest' | 'details';
 	let tab = $state<Tab>('ideas');
@@ -87,7 +98,7 @@
 		action.run(async () => {
 			const path = { ticker: asset.ticker };
 			suggestions = (await call(api.POST('/api/v1/assets/{ticker}/suggestions', { params: { path } }))).items;
-			chosen = suggestions[0]?.id;
+			chosen = undefined;
 		});
 </script>
 
@@ -152,13 +163,36 @@
 				<p class="sentence">{summary(data.analysis)}</p>
 			{/if}
 		</div>
-		{#if chart && decision}
-			<div
-				class={['decision', chart.decision.action, chart.decision.direction]}
-				role="status"
-				aria-label={t('page.decision')}
-			>
-				<h2>{decision.title}</h2>
+	</section>
+
+	<div class="drawing" bind:this={drawing}>
+		<MarketChart
+			ticker={asset.ticker}
+			daily={data.bars}
+			analysis={shown}
+			{strikes}
+			expiry={data.chain.expiry}
+			{idea}
+			quote={fresh}
+			gamma={outdated ? undefined : data.gamma.levels}
+		/>
+		{#if picked}<IdeaStrip suggestion={picked} onclose={() => (chosen = undefined)} />{/if}
+	</div>
+
+	{#if chart && decision}
+		<div
+			class={['decision', chart.decision.action, chart.decision.direction]}
+			role="status"
+			aria-label={t('page.decision')}
+		>
+			<p class="headline">
+				<strong>{decision.title}</strong>
+				{#if data.analysis.watch && chart.decision.direction}
+					<span>{watchLine(data.analysis.watch, chart.decision.direction)}</span>
+				{/if}
+			</p>
+			<details>
+				<summary>{t('decision.more')}</summary>
 				<p>{decision.reason}</p>
 				{#if data.analysis.watch && chart.decision.direction}
 					<WatchPlan
@@ -179,27 +213,8 @@
 						]}
 					/>
 				{/if}
-			</div>
-		{/if}
-	</section>
-
-	<MarketChart
-		ticker={asset.ticker}
-		daily={data.bars}
-		analysis={shown}
-		{strikes}
-		expiry={data.chain.expiry}
-		{idea}
-		quote={fresh}
-		gamma={outdated ? undefined : data.gamma.levels}
-	/>
-
-	{#if data.fundamentals}<Fundamentals fundamentals={data.fundamentals} />{/if}
-
-	{#if !outdated}
-		<Horizons analysis={data.analysis} />
-		{#if chart}<Ranges analysis={data.analysis} ranges={chart.ranges} />{/if}
-		<Gamma reading={data.gamma} {close} />
+			</details>
+		</div>
 	{/if}
 
 	<div class="tabs" role="tablist" aria-label={asset.ticker}>
@@ -234,7 +249,7 @@
 							{suggestion}
 							quote={fresh}
 							chosen={chosen === suggestion.id}
-							onchoose={() => (chosen = suggestion.id)}
+							onchoose={() => show(suggestion.id)}
 						/>
 					{/each}
 				</div>
@@ -274,6 +289,14 @@
 			<Details analysis={data.analysis} bars={data.bars} {close} />
 		{/if}
 	</div>
+
+	{#if data.fundamentals}<Fundamentals fundamentals={data.fundamentals} />{/if}
+
+	{#if !outdated}
+		<Horizons analysis={data.analysis} />
+		{#if chart}<Ranges analysis={data.analysis} ranges={chart.ranges} />{/if}
+		<Gamma reading={data.gamma} {close} />
+	{/if}
 </div>
 
 <style>
@@ -292,6 +315,11 @@
 	.outdated p {
 		margin: 0.25rem 0 0;
 		max-width: 60rem;
+	}
+	.drawing {
+		display: grid;
+		gap: 0.75rem;
+		scroll-margin-top: 1rem;
 	}
 	.sector {
 		margin-left: 0.5rem;
@@ -313,9 +341,7 @@
 	}
 	.asset {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(18rem, 30rem);
-		gap: 1.5rem 3rem;
-		align-items: start;
+		gap: 1rem;
 	}
 	.who {
 		display: grid;
@@ -362,7 +388,7 @@
 	.decision {
 		display: grid;
 		gap: 0.4rem;
-		padding: 1rem 1.2rem;
+		padding: 0.6rem 1rem;
 		border: 1px solid var(--warn);
 		border-left-width: 6px;
 		border-radius: 6px;
@@ -376,8 +402,23 @@
 		border-color: var(--fall);
 		background: var(--bad-tint);
 	}
-	.decision h2 {
-		font-size: 1.25rem;
+	.headline {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 0.75rem;
+		align-items: baseline;
+		margin: 0;
+	}
+	.headline strong {
+		font-size: 1.1rem;
+	}
+	.decision summary {
+		cursor: pointer;
+		color: var(--muted);
+	}
+	.decision details[open] {
+		display: grid;
+		gap: 0.4rem;
 	}
 	.against {
 		color: var(--muted);
@@ -418,9 +459,6 @@
 	@media (max-width: 62rem) {
 		.page {
 			padding: 1rem 1rem 3rem;
-		}
-		.asset {
-			grid-template-columns: 1fr;
 		}
 	}
 </style>

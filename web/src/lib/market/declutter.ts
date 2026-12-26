@@ -46,15 +46,17 @@ export function recentSignals(
 		.slice(0, most);
 }
 
-type Labelled = { value: number; text: string; note?: string };
+type Labelled = { value: number; text: string; note?: string; pinned?: boolean | undefined };
 
 /**
  * Joins the levels less than gap apart into one name, then keeps the most
- * nearest the close, from the lowest up.
+ * nearest the close, from the lowest up. Pinned levels, those of the idea
+ * chosen, are never joined nor dropped.
  */
 export function mergeLevels<T extends Labelled>(levels: T[], gap: number, most: number, close: number): T[] {
+	const pinned = levels.filter((l) => l.pinned);
 	const joined: T[] = [];
-	for (const l of levels.toSorted((a, b) => a.value - b.value)) {
+	for (const l of levels.filter((l) => !l.pinned).toSorted((a, b) => a.value - b.value)) {
 		const last = joined.at(-1);
 		if (last && l.value - last.value < gap) {
 			joined[joined.length - 1] = {
@@ -69,6 +71,7 @@ export function mergeLevels<T extends Labelled>(levels: T[], gap: number, most: 
 	return joined
 		.toSorted((a, b) => Math.abs(a.value - close) - Math.abs(b.value - close))
 		.slice(0, most)
+		.concat(pinned)
 		.toSorted((a, b) => a.value - b.value);
 }
 

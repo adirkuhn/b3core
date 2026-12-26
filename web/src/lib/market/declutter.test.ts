@@ -61,6 +61,34 @@ it('joins the levels closer than the gap and keeps those nearest the close', () 
 	]);
 });
 
+it('keeps every pinned level apart and named, beyond the most', () => {
+	const level = (value: number, text: string, pinned?: boolean) => ({
+		y: 0,
+		value,
+		text,
+		color: 'c',
+		pinned
+	});
+	const got = mergeLevels(
+		[
+			level(38.7, 'Support'),
+			level(38.8, 'Stop', true),
+			level(41.6, 'Today'),
+			level(41.7, 'Entry', true),
+			level(60, 'Target', true)
+		],
+		0.5,
+		1,
+		41.57
+	);
+	expect(got.map((l) => [l.value, l.text])).toEqual([
+		[38.8, 'Stop'],
+		[41.6, 'Today'],
+		[41.7, 'Entry'],
+		[60, 'Target']
+	]);
+});
+
 it('zooms around the point under the mouse and never below ten bars', () => {
 	expect(zoomRange({ from: 0, to: 100 }, 50, 0.5)).toEqual({ from: 25, to: 75 });
 	expect(zoomRange({ from: 0, to: 100 }, 100, 2)).toEqual({ from: -100, to: 100 });

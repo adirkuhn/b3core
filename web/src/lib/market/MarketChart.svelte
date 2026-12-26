@@ -241,7 +241,7 @@
 		return value;
 	}
 
-	type Label = { y: number; text: string; note?: string; value: number; color: string };
+	type Label = { y: number; text: string; note?: string; value: number; color: string; pinned?: boolean };
 	type Band = { top: number; height: number; color: string };
 	let labels = $state<(Label & { ly: number })[]>([]);
 	let bands = $state<Band[]>([]);
@@ -438,7 +438,8 @@
 			candles.createPriceLine({
 				price: l.price,
 				color: c,
-				lineWidth: l.shared ? 3 : 2,
+				// With an idea chosen, its own lines stand out over the levels.
+				lineWidth: idea ? 1 : l.shared ? 3 : 2,
 				lineStyle: LineStyle.Solid,
 				axisLabelVisible: narrow,
 				title: ''
@@ -508,16 +509,18 @@
 				candles.createPriceLine({
 					price,
 					color: c,
-					lineWidth: 2,
+					lineWidth: 3,
 					lineStyle: style,
-					axisLabelVisible: narrow,
+					axisLabelVisible: true,
 					title: ''
 				});
-				drawn.push({ y: 0, text, value: price, color: c });
+				drawn.push({ y: 0, text, value: price, color: c, pinned: true });
 			};
 			add(idea.entry, t('chart.entry'), '--accent', LineStyle.Solid);
-			add(idea.stop_lower ?? idea.stop_upper, t('chart.stop'), '--bad', LineStyle.Dashed);
-			add(idea.target_lower ?? idea.target_upper, t('chart.target'), '--rise', LineStyle.Dashed);
+			add(idea.stop_lower, t('chart.stop'), '--bad', LineStyle.Dashed);
+			add(idea.stop_upper, t('chart.stop'), '--bad', LineStyle.Dashed);
+			add(idea.target_lower, t('chart.target'), '--rise', LineStyle.Dashed);
+			add(idea.target_upper, t('chart.target'), '--rise', LineStyle.Dashed);
 		}
 
 		// Trend lines and the figure belong to the bars of their horizon.
@@ -860,7 +863,11 @@
 		<div class="names" aria-hidden="true">
 			{#each labels as label, i (i)}
 				<span class="tick" style:top="{label.y}px" style:--c={label.color}></span>
-				<span class="label" style:top="{label.ly}px" style:--c={label.color}>
+				<span
+					class={['label', { pinned: label.pinned, quiet: idea && !label.pinned }]}
+					style:top="{label.ly}px"
+					style:--c={label.color}
+				>
 					<b>{label.text} {formatPrice(label.value)}</b>
 					{#if label.note}<small>{label.note}</small>{/if}
 				</span>
@@ -1182,6 +1189,13 @@
 	.label b {
 		display: block;
 		font-weight: 600;
+	}
+	.label.pinned {
+		border-left-width: 6px;
+		font-size: 1.05rem;
+	}
+	.label.quiet {
+		opacity: 0.45;
 	}
 	.label small {
 		color: var(--muted);
