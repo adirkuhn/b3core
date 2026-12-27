@@ -445,13 +445,19 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 	}
 	// The sessions with a new distribution and a far open since the last
 	// count of the company: the ten days before give the close to compare.
-	err = tx.Raw(`SELECT cnpj, ticker, date, before, after FROM (
+	// The last count is found once per ticker, and the bars of each ticker
+	// since it are read through the key (ticker, date), not by a scan of
+	// every bar.
+	err = tx.Raw(`WITH t AS MATERIALIZED (
+			SELECT ct.ticker, ct.cnpj, max(k.end_date) AS since
+			FROM (SELECT ticker, cnpj FROM company_tickers `+where+`) ct JOIN company_capital k ON k.cnpj = ct.cnpj
+			GROUP BY ct.ticker, ct.cnpj)
+		SELECT cnpj, ticker, date, before, after FROM (
 			SELECT t.cnpj, b.ticker, b.date, b.open AS after, b.distribution, t.since,
 				lag(b.close) OVER w AS before, lag(b.distribution) OVER w AS prior
-			FROM daily_bars b
-			JOIN (SELECT ticker, cnpj, (SELECT max(end_date) FROM company_capital k WHERE k.cnpj = ct.cnpj) AS since
-				FROM company_tickers ct `+where+`) t ON t.ticker = b.ticker
-			WHERE b.date >= t.since - 10
+			FROM t CROSS JOIN LATERAL (
+				SELECT d.ticker, d.date, d.open, d.close, d.distribution FROM daily_bars d
+				WHERE d.ticker = t.ticker AND d.date >= t.since - 10 OFFSET 0) b
 			WINDOW w AS (PARTITION BY b.ticker ORDER BY b.date)) x
 		WHERE date > since AND distribution <> prior AND abs(after / before - 1) > ?
 		ORDER BY ticker, date`, append(slices.Clone(args), chart.CorporateActionGap)...).Scan(&gaps).Error

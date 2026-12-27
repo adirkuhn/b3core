@@ -175,10 +175,19 @@ type Screen struct {
 	settings Settings
 
 	// The market changes once a session, so it is read once per version of
-	// the data and shared by every screen. It holds only public data.
-	mu     sync.Mutex
-	market *listed
+	// the data and shared by every screen. It holds only public data. When
+	// the version changes, the screens keep the market already read while
+	// the new one is read in the background: an import changes the version
+	// at every archive it saves.
+	mu         sync.Mutex
+	market     *listed
+	refreshing bool
+	// reading lets one read of the market run at a time.
+	reading sync.Mutex
 }
+
+// refreshTimeout bounds a read of the market in the background.
+const refreshTimeout = 5 * time.Minute
 
 // listed is what every screen reads: the companies, their quotes and the
 // closes of the shares that trade.
@@ -206,27 +215,67 @@ func (uc *Screen) Warm(ctx context.Context) error {
 		return err
 	}
 	_, _, sessions := settings.Values(values).Screen()
-	_, err = uc.marketOf(ctx, settings.SystemTenant, sessions)
+	_, err = uc.read(ctx, sessions, true)
 	return err
 }
 
-// marketOf returns the market of the current version of the data, reading it
-// when the version or the sessions of liquidity changed. The data has no
-// tenant; the tenant only opens the transaction.
+// marketOf returns the market of the sessions of liquidity. Without one it
+// reads it; with one of an older version of the data it returns it and reads
+// the new one in the background, once.
 func (uc *Screen) marketOf(ctx context.Context, tenant uuid.UUID, sessions int) (*listed, error) {
+	var version string
+	err := uc.tx.WithTenant(ctx, tenant, func(ctx context.Context) (err error) {
+		version, err = uc.reader.Version(ctx)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the market: %w", err)
+	}
 	uc.mu.Lock()
-	defer uc.mu.Unlock()
-	var m *listed
-	err := uc.tx.WithTenant(ctx, tenant, func(ctx context.Context) error {
-		version, err := uc.reader.Version(ctx)
-		if err != nil {
+	m := uc.market
+	if m != nil && m.sessions == sessions {
+		if m.version != version && !uc.refreshing {
+			uc.refreshing = true
+			go uc.refresh(context.WithoutCancel(ctx), sessions)
+		}
+		uc.mu.Unlock()
+		return m, nil
+	}
+	uc.mu.Unlock()
+	return uc.read(ctx, sessions, false)
+}
+
+// refresh reads the market in the background. A failed read keeps the
+// market already read, and the next screen tries again.
+func (uc *Screen) refresh(ctx context.Context, sessions int) {
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	_, _ = uc.read(ctx, sessions, true)
+	uc.mu.Lock()
+	uc.refreshing = false
+	uc.mu.Unlock()
+}
+
+// read reads the market of the current version of the data and keeps it.
+// Unless asked again, a market of the sessions read while waiting is
+// returned. The data has no tenant; the system tenant only opens the
+// transaction.
+func (uc *Screen) read(ctx context.Context, sessions int, again bool) (*listed, error) {
+	uc.reading.Lock()
+	defer uc.reading.Unlock()
+	if !again {
+		uc.mu.Lock()
+		m := uc.market
+		uc.mu.Unlock()
+		if m != nil && m.sessions == sessions {
+			return m, nil
+		}
+	}
+	fresh := &listed{sessions: sessions}
+	err := uc.tx.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
+		if fresh.version, err = uc.reader.Version(ctx); err != nil {
 			return err
 		}
-		if c := uc.market; c != nil && c.version == version && c.sessions == sessions {
-			m = c
-			return nil
-		}
-		fresh := &listed{version: version, sessions: sessions}
 		if fresh.companies, err = uc.reader.Companies(ctx); err != nil {
 			return err
 		}
@@ -238,17 +287,16 @@ func (uc *Screen) marketOf(ctx context.Context, tenant uuid.UUID, sessions int) 
 			tickers = append(tickers, t)
 		}
 		slices.Sort(tickers)
-		if fresh.closes, err = uc.reader.Closes(ctx, tickers, trendSessions); err != nil {
-			return err
-		}
-		m = fresh
-		return nil
+		fresh.closes, err = uc.reader.Closes(ctx, tickers, trendSessions)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read the market: %w", err)
 	}
-	uc.market = m
-	return m, nil
+	uc.mu.Lock()
+	uc.market = fresh
+	uc.mu.Unlock()
+	return fresh, nil
 }
 
 // Execute returns the shares that trade at least the least traded value, in

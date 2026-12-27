@@ -120,6 +120,27 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	if g := detail.Gaps["ABCD4"]; len(g) != 1 || g[0].Before/g[0].After < 1.9 || g[0].Before/g[0].After > 2.1 {
 		t.Errorf("gaps = %+v", detail.Gaps)
 	}
+	// Every company reads the same gaps: the other ticker has none.
+	err = app.WithTenant(t.Context(), user.TenantID, func(ctx context.Context) error {
+		all, err := repo.Companies(ctx)
+		if err != nil {
+			return err
+		}
+		for _, c := range all {
+			if c.Company.CNPJ != detail.Company.CNPJ {
+				continue
+			}
+			if g := c.Gaps["ABCD4"]; len(g) != 1 || !g[0].Date.Equal(detail.Gaps["ABCD4"][0].Date) || len(c.Gaps) != 1 {
+				t.Errorf("gaps of every company = %+v", c.Gaps)
+			}
+			return nil
+		}
+		t.Error("the company is not among every company")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if q, ok := detail.Quotes["ABCD4"]; !ok || q.Close <= 0 {
 		t.Errorf("quotes = %+v", detail.Quotes)
 	}

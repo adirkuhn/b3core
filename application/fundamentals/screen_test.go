@@ -3,8 +3,10 @@ package fundamentals_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +23,13 @@ type settingsStub struct{}
 func (settingsStub) All(context.Context) (map[string]string, error) { return map[string]string{}, nil }
 
 type reader struct {
+	// mu guards the fields below against the reads of the market in the
+	// background.
+	mu sync.Mutex
+	// gate, when set, holds every read of the companies until it is closed;
+	// fail fails them.
+	gate      chan struct{}
+	fail      error
 	companies []appfundamentals.CompanyData
 	quotes    map[string]appfundamentals.Quote
 	sessions  int
@@ -30,14 +39,31 @@ type reader struct {
 	loads     int
 }
 
+// set changes the data while the market may be read in the background.
+func (r *reader) set(change func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	change()
+}
+
+func (r *reader) loaded() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.loads
+}
+
 func (r *reader) Version(ctx context.Context) (string, error) {
 	if ctx.Value(inTx{}) == nil {
 		return "", errors.New("outside a transaction")
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	return r.version, nil
 }
 
 func (r *reader) Closes(_ context.Context, tickers []string, sessions int) (map[string][]float64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.asked = append(r.asked, tickers...)
 	if sessions != 63 {
 		return nil, errors.New("not three months")
@@ -46,9 +72,20 @@ func (r *reader) Closes(_ context.Context, tickers []string, sessions int) (map[
 }
 
 func (r *reader) Companies(ctx context.Context) ([]appfundamentals.CompanyData, error) {
+	r.mu.Lock()
+	gate := r.gate
+	r.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.loads++
 	if ctx.Value(inTx{}) == nil {
 		return nil, errors.New("outside a transaction")
+	}
+	if r.fail != nil {
+		return nil, r.fail
 	}
 	return r.companies, nil
 }
@@ -65,8 +102,10 @@ func (r *reader) Company(_ context.Context, ticker string) (appfundamentals.Comp
 }
 
 func (r *reader) Quotes(_ context.Context, sessions int) (map[string]appfundamentals.Quote, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.sessions = sessions
-	return r.quotes, nil
+	return maps.Clone(r.quotes), nil
 }
 
 // perShare gives each year the profit per share of a count, so that the
@@ -389,15 +428,108 @@ func TestScreenReadsTheMarketOncePerVersionOfTheData(t *testing.T) {
 	if r.loads != 1 || len(r.asked) != 1 {
 		t.Errorf("loads = %d, closes asked %v", r.loads, r.asked)
 	}
-	// A new session or a new import reads the market again.
-	r.version, r.quotes["GOOD3"] = "2026-12-23", appfundamentals.Quote{Close: 3, Day: calendar.Date(2026, 12, 23), Liquidity: 3e6}
-	got, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user})
-	if err != nil || r.loads != 2 || got.Rows[0].Quote.Close != 3 {
-		t.Errorf("after a new version: loads %d, %+v, %v", r.loads, got.Rows, err)
+	// A new session or a new import reads the market again, in the
+	// background: the screens meanwhile get the market already read.
+	gate := make(chan struct{})
+	r.set(func() {
+		r.version, r.gate = "2026-12-23", gate
+		r.quotes["GOOD3"] = appfundamentals.Quote{Close: 3, Day: calendar.Date(2026, 12, 23), Liquidity: 3e6}
+	})
+	for range 3 {
+		got, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user})
+		if err != nil || got.Rows[0].Quote.Close != 2 {
+			t.Fatalf("while reading again: %+v, %v", got.Rows, err)
+		}
 	}
+	close(gate)
+	waitForClose(t, uc, user, 3)
+	if loads := r.loaded(); loads != 2 {
+		t.Errorf("the new version was read %d times, want once", loads-1)
+	}
+	r.set(func() { r.gate = nil })
 	// Warm reads it ahead of the first screen.
-	r.version = "2026-12-24"
-	if err := uc.Warm(context.Background()); err != nil || r.loads != 3 {
-		t.Errorf("warm: %v, loads %d", err, r.loads)
+	r.set(func() { r.version = "2026-12-24" })
+	if err := uc.Warm(context.Background()); err != nil || r.loaded() != 3 {
+		t.Errorf("warm: %v, loads %d", err, r.loaded())
+	}
+}
+
+// waitForClose screens until the share is priced at a close, read in the
+// background.
+func waitForClose(t *testing.T, uc *appfundamentals.Screen, user identity.Identity, want float64) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user})
+		if err == nil && len(got.Rows) == 1 && got.Rows[0].Quote.Close == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("close never became %v: %+v, %v", want, got.Rows, err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestScreenKeepsTheMarketWhenReadingItAgainFails(t *testing.T) {
+	end := calendar.Date(2025, 12, 31)
+	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3"), Flows: perShare(years(1, 1, 1, 1, 1, 2), 5),
+		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 5}}}
+	r := &reader{version: "1", companies: []appfundamentals.CompanyData{c},
+		quotes: map[string]appfundamentals.Quote{"GOOD3": {Close: 2, Day: calendar.Date(2026, 12, 22), Liquidity: 3e6}}}
+	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
+	user := identity.Identity{TenantID: uuid.New()}
+	if err := uc.Warm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.set(func() { r.version, r.fail = "2", errors.New("database down") })
+	deadline := time.Now().Add(5 * time.Second)
+	for r.loaded() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("the new version was never read")
+		}
+		if _, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user}); err != nil {
+			t.Fatalf("a failed read in the background failed the screen: %v", err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// The next screen tries again and gets the new market.
+	r.set(func() {
+		r.fail = nil
+		r.quotes["GOOD3"] = appfundamentals.Quote{Close: 3, Day: calendar.Date(2026, 12, 23), Liquidity: 3e6}
+	})
+	waitForClose(t, uc, user, 3)
+}
+
+func TestScreenWithoutAMarketFailsWhenItCannotReadIt(t *testing.T) {
+	r := &reader{version: "1", fail: errors.New("database down")}
+	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
+	if _, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: identity.Identity{TenantID: uuid.New()}}); err == nil {
+		t.Fatal("screened without a market")
+	}
+}
+
+func TestScreensWaitingForTheFirstMarketReadItOnce(t *testing.T) {
+	end := calendar.Date(2025, 12, 31)
+	c := appfundamentals.CompanyData{Company: company("good", "x", "GOOD3"), Flows: perShare(years(1, 1, 1, 1, 1, 2), 5),
+		Balance: &fundamentals.Balance{End: end, Equity: 5}, Capitals: []fundamentals.Capital{{End: end, Ordinary: 5}}}
+	gate := make(chan struct{})
+	r := &reader{version: "1", gate: gate, companies: []appfundamentals.CompanyData{c},
+		quotes: map[string]appfundamentals.Quote{"GOOD3": {Close: 2, Day: calendar.Date(2026, 12, 22), Liquidity: 3e6}}}
+	uc := appfundamentals.NewScreen(transactor{}, r, settingsStub{})
+	user := identity.Identity{TenantID: uuid.New()}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, err := uc.Execute(context.Background(), appfundamentals.ScreenInput{User: user}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	time.Sleep(20 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+	if loads := r.loaded(); loads != 1 {
+		t.Errorf("the market was read %d times, want once", loads)
 	}
 }
