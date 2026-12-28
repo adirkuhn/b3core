@@ -685,6 +685,45 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/strategies/custom:
+    get:
+      tags: [strategy]
+      operationId: listCustomStrategyNames
+      summary: The names of the strategies admins built, for the ideas that carry their keys
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Those that exist, on or off
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrategyNameList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/strategies/preview:
+    post:
+      tags: [strategy]
+      operationId: previewCustomStrategy
+      summary: Try a template on the last session of an asset without saving it
+      description: Platform admins only. The engine builds the template alone, with the rules in force
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StrategyPreviewRequest" }
+      responses:
+        "200":
+          description: What the template gives
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrategyPreview" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/ideas:
     get:
       tags: [strategy]
@@ -1474,7 +1513,7 @@ paths:
     get:
       tags: [admin]
       operationId: listCatalogStrategies
-      summary: List every strategy of the engine with what an admin chose for it
+      summary: List every strategy of the engine with what an admin chose for it, then those admins built
       security: [{ session: [] }]
       responses:
         "200":
@@ -1484,6 +1523,30 @@ paths:
               schema: { $ref: "#/components/schemas/CatalogStrategyList" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [admin]
+      operationId: createCustomStrategy
+      summary: Build a strategy from leg templates
+      description: >-
+        At most 50. A field that breaks a rule of the template is named, such as template.legs.1.ratio. The engine
+        suggests it from its next run while it is on
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomStrategyBody" }
+      responses:
+        "201":
+          description: The strategy built
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogStrategy" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/admin/strategies/{strategy}:
     get:
@@ -1502,6 +1565,46 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [admin]
+      operationId: changeCustomStrategy
+      summary: Change a strategy an admin built
+      description: Ideas already saved keep their legs. A strategy of the engine is tuned through its config instead, 409
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CatalogStrategyID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomStrategyBody" }
+      responses:
+        "200":
+          description: The strategy changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogStrategy" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [admin]
+      operationId: deleteCustomStrategy
+      summary: Delete a strategy an admin built
+      description: Ideas, trades and scenarios already made keep their legs. A strategy of the engine is only turned off, 409
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CatalogStrategyID"
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/admin/strategies/{strategy}/config:
     put:
@@ -2021,7 +2124,7 @@ components:
       name: strategy
       in: path
       required: true
-      description: A strategy of the engine, such as short_strangle
+      description: A strategy of the engine, such as short_strangle, or one an admin built, such as custom_abcdefgh
       schema: { type: string, maxLength: 64, pattern: "^[a-z][a-z0-9_]*$" }
     EventTypeFilter:
       name: type
@@ -2926,8 +3029,10 @@ components:
       type: string
       enum: [open, executed, ignored]
     Structure:
-      type: string
-      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call, itm_gut, covered_gut, leveraged_seagull, locked_seagull, tlad, atlas, strangle_long_put, box, pmcc, pmcp, short_strangle, short_straddle, long_strangle, custom]
+      anyOf:
+        - type: string
+          enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call, itm_gut, covered_gut, leveraged_seagull, locked_seagull, tlad, atlas, strangle_long_put, box, pmcc, pmcp, short_strangle, short_straddle, long_strangle, custom]
+        - $ref: "#/components/schemas/CustomStrategyKey"
       description: >-
         custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate
         to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two
@@ -3284,9 +3389,13 @@ components:
         cases: { type: integer, minimum: 20 }
         scope: { type: string, enum: [same_situation, any_season, any_asset], description: Which cases are counted }
     EngineStructure:
-      type: string
-      description: A structure the engine suggests, that is, any but one built by hand
-      enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call, itm_gut, covered_gut, leveraged_seagull, locked_seagull, tlad, atlas, strangle_long_put, box, pmcc, pmcp, short_strangle, short_straddle, long_strangle]
+      description: >-
+        A structure the engine suggests, that is, any but one built by hand in the journal. The strategies admins
+        built from leg templates have keys such as custom_abcdefgh
+      anyOf:
+        - type: string
+          enum: [bull_call_spread, bull_put_spread, bear_put_spread, bear_call_spread, iron_condor, covered_call, collar, long_straddle, rate_trade, call_backspread, sigo, broken_wing_put, equity_butterfly, covered_strangle, covered_straddle, slide, monster_slide, leveraged_fence, hexabox, booster_vertical, booster_reverse, diagonal_booster, horizontal_call_booster, horizontal_put_booster, reverse_diagonal_booster, time_slide, slide_leao, put_backspread, fence, thl, thl_mesh, thl_straddle, thl_strangle, short_put, protected_short_call, itm_gut, covered_gut, leveraged_seagull, locked_seagull, tlad, atlas, strangle_long_put, box, pmcc, pmcp, short_strangle, short_straddle, long_strangle]
+        - $ref: "#/components/schemas/CustomStrategyKey"
     MarketIdea:
       type: object
       description: A suggestion of the engine for an asset after the latest session, which belongs to nobody. For information only
@@ -3657,6 +3766,8 @@ components:
         annual_rate:
           type: number
           description: box only, the yearly rate its cost lends at to the expiry, as 0.14 for 14%. It is suggested only above the Selic
+        profit_target: { type: number, minimum: 0, description: "Strategies admins built: the profit per unit to take out, a share of the most it earns" }
+        stop_loss: { type: number, minimum: 0, description: "Strategies admins built: the loss per unit to stand, a share of the most it loses" }
         margin:
           type: number
           minimum: 0
@@ -4319,8 +4430,8 @@ components:
         structure: { $ref: "#/components/schemas/EngineStructure" }
         family:
           type: string
-          enum: [directional, income, volatility, rate, lines, calendars]
-          description: The group of the page. The order of the enum is the order of the page
+          enum: [directional, income, volatility, rate, lines, calendars, custom]
+          description: The group of the page. The order of the enum is the order of the page; custom are those admins built
         unlimited_loss: { type: boolean, description: It sells a call alone, so its loss has no limit }
         enabled: { type: boolean, description: Whether the engine suggests it }
         configured: { type: boolean, description: An admin changed it from its defaults }
@@ -4328,6 +4439,116 @@ components:
           type: array
           maxItems: 32
           items: { $ref: "#/components/schemas/StrategyParameter" }
+        custom: { $ref: "#/components/schemas/CustomStrategy" }
+    CustomStrategyKey:
+      type: string
+      pattern: "^custom_[a-z]{8}$"
+      description: The key of a strategy an admin built
+    CustomStrategy:
+      type: object
+      description: A strategy an admin built from leg templates. Present only on those
+      additionalProperties: false
+      required: [id, uri, name, description, template, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        uri: { type: string, description: "urn:b3lab:strategy:custom:<id>" }
+        name: { type: string, minLength: 3, maxLength: 60 }
+        description: { type: string, maxLength: 500, description: Plain text }
+        template: { $ref: "#/components/schemas/StrategyTemplate" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CustomStrategyBody:
+      type: object
+      description: What an admin builds or changes. The key is chosen by the server and never changes
+      additionalProperties: false
+      required: [name, enabled, template]
+      properties:
+        name: { type: string, minLength: 3, maxLength: 60 }
+        description: { type: string, maxLength: 500, description: Plain text }
+        enabled: { type: boolean }
+        template: { $ref: "#/components/schemas/StrategyTemplate" }
+    StrategyWindow:
+      type: object
+      description: A span of expiries in sessions of B3 from the session of the idea; the one closest to typical is tried first
+      additionalProperties: false
+      required: [nearest, typical, farthest]
+      properties:
+        nearest: { type: integer, minimum: 1, maximum: 250 }
+        typical: { type: integer, minimum: 1, maximum: 250 }
+        farthest: { type: integer, minimum: 1, maximum: 250 }
+    LegTemplate:
+      type: object
+      additionalProperties: false
+      required: [side, instrument, ratio]
+      properties:
+        side: { type: string, enum: [buy, sell] }
+        instrument: { type: string, enum: [call, put, stock] }
+        ratio: { type: integer, minimum: 1, maximum: 10, description: Its quantity against the other legs }
+        strike:
+          type: string
+          enum: [delta, distance, atm, from_leg]
+          description: >-
+            Options only. delta takes the option whose delta is nearest value (0.01 to 0.99); distance the strike
+            nearest the spot moved by value (-0.5 to 0.5, a share); atm the strike nearest the spot; from_leg the
+            strike nearest that of the leg from moved by value
+        value: { type: number, minimum: -0.5, maximum: 0.99 }
+        from: { type: integer, minimum: 0, maximum: 3, description: An earlier leg, counted from 0 }
+        later: { type: boolean, description: The option is of the later expiry }
+    StrategyTemplate:
+      type: object
+      description: >-
+        The legs of a strategy an admin built, when the engine suggests it and how it is managed. Its loss may have
+        no limit, as when a call is sold alone: then it is suggested only if it earns on its margin
+      additionalProperties: false
+      required: [legs, expiry]
+      properties:
+        legs: { type: array, minItems: 1, maxItems: 4, items: { $ref: "#/components/schemas/LegTemplate" } }
+        regimes: { type: array, maxItems: 5, uniqueItems: true, items: { $ref: "#/components/schemas/Regime" }, description: Empty for any }
+        iv_brackets: { type: array, maxItems: 3, uniqueItems: true, items: { type: string, enum: [low, middle, high] }, description: Empty for any }
+        direction: { type: string, enum: [bullish, bearish], description: A setup of the chart in this direction is asked }
+        before_results: { type: boolean, description: Only with the results of the company within a week, on an expiry after them }
+        expiry: { $ref: "#/components/schemas/StrategyWindow" }
+        later_expiry: { $ref: "#/components/schemas/StrategyWindow" }
+        take_profit: { type: number, minimum: 0, maximum: 1, description: Share of the most it earns to take out. 0 for none }
+        stop_loss: { type: number, minimum: 0, maximum: 1, description: Share of the most it loses to stand. 0 for none }
+        exit_sessions: { type: integer, minimum: 0, maximum: 60, description: Sessions before the expiry to unwind it }
+    StrategyPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [ticker, template]
+      properties:
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        template: { $ref: "#/components/schemas/StrategyTemplate" }
+    StrategyPreview:
+      type: object
+      description: What a template gives on the last session of an asset. For information only
+      additionalProperties: false
+      required: [underlying, date, called, reasons, ideas]
+      properties:
+        underlying: { $ref: "#/components/schemas/Ticker" }
+        date: { type: string, format: date }
+        regime: { $ref: "#/components/schemas/Regime" }
+        iv_bracket: { type: string, enum: [low, middle, high, unknown] }
+        called: { type: boolean, description: The regime, volatility, direction and results asked are those of the asset }
+        reasons:
+          type: array
+          maxItems: 20
+          items: { type: string, enum: [no_expiry, no_strikes, implausible, expiry_before_results] }
+        ideas: { type: array, maxItems: 1, items: { $ref: "#/components/schemas/MarketIdea" } }
+    StrategyName:
+      type: object
+      additionalProperties: false
+      required: [structure, name, description]
+      properties:
+        structure: { $ref: "#/components/schemas/CustomStrategyKey" }
+        name: { type: string, maxLength: 60 }
+        description: { type: string, maxLength: 500 }
+    StrategyNameList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/StrategyName" } }
     StrategyParameter:
       type: object
       additionalProperties: false

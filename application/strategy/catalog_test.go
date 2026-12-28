@@ -56,7 +56,7 @@ func TestTheCatalogListsEveryStrategyWithItsConfig(t *testing.T) {
 		"gone": {Structure: "gone", Enabled: true},
 	}}
 	tx := &transactor{}
-	uc := appstrategy.NewListStrategies(tx, stored)
+	uc := appstrategy.NewListStrategies(tx, stored, &customs{})
 	all, err := uc.List(context.Background())
 	if err != nil {
 		t.Fatal(err)

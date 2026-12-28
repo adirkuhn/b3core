@@ -36,6 +36,8 @@ type Rules struct {
 	// Strategies are what an admin chose for each strategy; one left out is
 	// on, with its defaults.
 	Strategies map[Structure]Config
+	// Customs are the strategies admins built that are on.
+	Customs []CustomStrategy
 }
 
 // DefaultRules apply while no admin has changed them.
@@ -80,6 +82,10 @@ type Plan struct {
 	// PricedMove the one the straddle at the money prices, both as shares of
 	// the price; set on what is bought before the results.
 	TypicalMove, PricedMove *float64
+	// ProfitTarget and StopLoss are what a strategy an admin built takes out
+	// as a profit and stands as a loss, per unit; nil when its template sets
+	// none.
+	ProfitTarget, StopLoss *float64
 }
 
 const (
@@ -95,6 +101,17 @@ const (
 
 func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) Plan {
 	p := Plan{ExitBy: calendar.SessionsBefore(expiry, 1)}
+	if c, ok := rules.custom(structure); ok {
+		t := c.Template
+		p.ExitBy = calendar.SessionsBefore(expiry, max(1, t.ExitSessions))
+		if profit, limited := legs.MaxProfit(); t.TakeProfit > 0 && limited && profit > 0 {
+			p.ProfitTarget = new(t.TakeProfit * profit)
+		}
+		if loss, limited := legs.MaxLoss(); t.StopLoss > 0 && limited && loss > 0 {
+			p.StopLoss = new(t.StopLoss * loss)
+		}
+		return p
+	}
 	tune := rules.tuning(structure)
 	switch structure {
 	case BullCallSpread, BearPutSpread:

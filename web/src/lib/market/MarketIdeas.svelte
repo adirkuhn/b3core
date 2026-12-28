@@ -5,6 +5,7 @@
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatDay, formatNet, formatPrice, formatShare, structureName } from './format.ts';
 	import { engineStructures, isEngineStructure } from './ideas.ts';
+	import { customKeys } from './strategies.svelte.ts';
 
 	type Props = {
 		page: Schemas['MarketIdeaPage'];
@@ -15,7 +16,9 @@
 
 	const day = $derived(page.items[0]?.date);
 	const sorted = $derived(
-		engineStructures.toSorted((a, b) => structureName(a).localeCompare(structureName(b)))
+		[...engineStructures, ...customKeys()].toSorted((a, b) =>
+			structureName(a).localeCompare(structureName(b))
+		)
 	);
 </script>
 

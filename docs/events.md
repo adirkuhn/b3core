@@ -517,6 +517,48 @@ A platform admin brought a strategy of the engine back to its defaults.
 | `enabled` | boolean | Whether the engine suggests it |
 | `parameters` | array of string | The keys of the parameters set apart from their defaults |
 
+## `strategy.custom.changed`
+
+A platform admin changed a strategy they built.
+
+- Subject: `b3lab.events.strategy.custom.changed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `id` | uuid | The custom strategy |
+| `structure` | string | Its key in the ideas, such as custom_abcdefgh |
+| `enabled` | boolean | Whether the engine suggests it |
+| `legs` | integer | How many legs its template has |
+
+## `strategy.custom.created`
+
+A platform admin built a strategy from leg templates.
+
+- Subject: `b3lab.events.strategy.custom.created`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `id` | uuid | The custom strategy |
+| `structure` | string | Its key in the ideas, such as custom_abcdefgh |
+| `enabled` | boolean | Whether the engine suggests it |
+| `legs` | integer | How many legs its template has |
+
+## `strategy.custom.deleted`
+
+A platform admin deleted a strategy they built. Ideas already saved keep their legs.
+
+- Subject: `b3lab.events.strategy.custom.deleted`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `id` | uuid | The custom strategy |
+| `structure` | string | Its key in the ideas, such as custom_abcdefgh |
+| `enabled` | boolean | Whether the engine suggests it |
+| `legs` | integer | How many legs its template has |
+
 ## `strategy.scenarios.updated`
 
 Past scenarios were created or settled.

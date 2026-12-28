@@ -151,3 +151,45 @@ func NewStrategyConfigChanged(tenantID uuid.UUID, p StrategyConfigPayload, origi
 func NewStrategyConfigReset(tenantID uuid.UUID, p StrategyConfigPayload, origin Origin, at time.Time) (Event, error) {
 	return newEvent(strategyConfigReset, tenantID, StrategyURI(p.Structure), origin, at, p)
 }
+
+// CustomStrategyPayload tells a strategy a platform admin built. Its legs,
+// name and description stay in the catalog: the event names it.
+type CustomStrategyPayload struct {
+	ID        uuid.UUID `json:"id" doc:"The custom strategy"`
+	Structure string    `json:"structure" doc:"Its key in the ideas, such as custom_abcdefgh"`
+	Enabled   bool      `json:"enabled" doc:"Whether the engine suggests it"`
+	Legs      int       `json:"legs" doc:"How many legs its template has"`
+}
+
+var (
+	customStrategyCreated = define(Definition{
+		Type: "strategy.custom.created", SchemaVersion: 1,
+		Description: "A platform admin built a strategy from leg templates.", Payload: CustomStrategyPayload{},
+	})
+	customStrategyChanged = define(Definition{
+		Type: "strategy.custom.changed", SchemaVersion: 1,
+		Description: "A platform admin changed a strategy they built.", Payload: CustomStrategyPayload{},
+	})
+	customStrategyDeleted = define(Definition{
+		Type: "strategy.custom.deleted", SchemaVersion: 1,
+		Description: "A platform admin deleted a strategy they built. Ideas already saved keep their legs.", Payload: CustomStrategyPayload{},
+	})
+)
+
+// CustomStrategyURI names a strategy a platform admin built.
+func CustomStrategyURI(id uuid.UUID) string { return urn.Prefix + "strategy:custom:" + id.String() }
+
+// NewCustomStrategyCreated reports a new custom strategy.
+func NewCustomStrategyCreated(tenantID uuid.UUID, p CustomStrategyPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(customStrategyCreated, tenantID, CustomStrategyURI(p.ID), origin, at, p)
+}
+
+// NewCustomStrategyChanged reports a change of a custom strategy.
+func NewCustomStrategyChanged(tenantID uuid.UUID, p CustomStrategyPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(customStrategyChanged, tenantID, CustomStrategyURI(p.ID), origin, at, p)
+}
+
+// NewCustomStrategyDeleted reports that a custom strategy is gone.
+func NewCustomStrategyDeleted(tenantID uuid.UUID, p CustomStrategyPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(customStrategyDeleted, tenantID, CustomStrategyURI(p.ID), origin, at, p)
+}

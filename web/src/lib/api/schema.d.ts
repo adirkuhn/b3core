@@ -435,6 +435,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategies/custom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The names of the strategies admins built, for the ideas that carry their keys */
+        get: operations["listCustomStrategyNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategies/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try a template on the last session of an asset without saving it
+         * @description Platform admins only. The engine builds the template alone, with the rules in force
+         */
+        post: operations["previewCustomStrategy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ideas": {
         parameters: {
             query?: never;
@@ -990,10 +1027,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List every strategy of the engine with what an admin chose for it */
+        /** List every strategy of the engine with what an admin chose for it, then those admins built */
         get: operations["listCatalogStrategies"];
         put?: never;
-        post?: never;
+        /**
+         * Build a strategy from leg templates
+         * @description At most 50. A field that breaks a rule of the template is named, such as template.legs.1.ratio. The engine suggests it from its next run while it is on
+         */
+        post: operations["createCustomStrategy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1009,9 +1050,17 @@ export interface paths {
         };
         /** One strategy of the catalog */
         get: operations["getCatalogStrategy"];
-        put?: never;
+        /**
+         * Change a strategy an admin built
+         * @description Ideas already saved keep their legs. A strategy of the engine is tuned through its config instead, 409
+         */
+        put: operations["changeCustomStrategy"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a strategy an admin built
+         * @description Ideas, trades and scenarios already made keep their legs. A strategy of the engine is only turned off, 409
+         */
+        delete: operations["deleteCustomStrategy"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2346,11 +2395,8 @@ export interface components {
         };
         /** @enum {string} */
         SuggestionStatus: "open" | "executed" | "ignored";
-        /**
-         * @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria; protected_short_call sells a call of delta 0.16 with a call of delta 0.05 bought, on one that passes a third or fewer. thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. itm_gut sells a call and a put in the money, the call below the put; covered_gut also buys a put at the strike of the call. leveraged_seagull sells a put in the money for ten bull call spreads; locked_seagull also buys a cheap put far below. tlad sells two calls and two puts at the money and buys one of each in the next expiry; atlas adds its wings. strangle_long_put sells calls of the month for 1.8 puts months away each. box lends at the rate of its cost. pmcc and pmcp buy a deep option months away and sell one of the month. The legs of every structure are described in docs/design/strategy-rules.md and docs/design/chat-ideas.md
-         * @enum {string}
-         */
-        Structure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "short_strangle" | "short_straddle" | "long_strangle" | "custom";
+        /** @description custom is a strategy built by hand. rate_trade buys the share and sells a call in the money, to earn a rate to the expiry (operação de taxa). short_put sells a put of delta 0.16 about 45 days away on a company that passes two thirds of the screener's criteria; protected_short_call sells a call of delta 0.16 with a call of delta 0.05 bought, on one that passes a third or fewer. thl buys a call four to six months away and sells the call of the month at the same strike, again each month; thl_mesh is three of them across the band; thl_straddle and thl_strangle also sell a put, to pay for part of the long call. put_backspread sells one put near the money and buys two below, for a strong fall. fence holds the share, buys a put and sells a lower put and a call to pay for it. call_backspread (Boi) sells one call near the money and buys two above, for a credit or a debit, and gains without limit on a strong rise. itm_gut sells a call and a put in the money, the call below the put; covered_gut also buys a put at the strike of the call. leveraged_seagull sells a put in the money for ten bull call spreads; locked_seagull also buys a cheap put far below. tlad sells two calls and two puts at the money and buys one of each in the next expiry; atlas adds its wings. strangle_long_put sells calls of the month for 1.8 puts months away each. box lends at the rate of its cost. pmcc and pmcp buy a deep option months away and sell one of the month. The legs of every structure are described in docs/design/strategy-rules.md and docs/design/chat-ideas.md */
+        Structure: ("bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "short_strangle" | "short_straddle" | "long_strangle" | "custom") | components["schemas"]["CustomStrategyKey"];
         Leg: {
             /** @enum {string} */
             side: "buy" | "sell";
@@ -2859,11 +2905,8 @@ export interface components {
              */
             scope: "same_situation" | "any_season" | "any_asset";
         };
-        /**
-         * @description A structure the engine suggests, that is, any but one built by hand
-         * @enum {string}
-         */
-        EngineStructure: "bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "short_strangle" | "short_straddle" | "long_strangle";
+        /** @description A structure the engine suggests, that is, any but one built by hand in the journal. The strategies admins built from leg templates have keys such as custom_abcdefgh */
+        EngineStructure: ("bull_call_spread" | "bull_put_spread" | "bear_put_spread" | "bear_call_spread" | "iron_condor" | "covered_call" | "collar" | "long_straddle" | "rate_trade" | "call_backspread" | "sigo" | "broken_wing_put" | "equity_butterfly" | "covered_strangle" | "covered_straddle" | "slide" | "monster_slide" | "leveraged_fence" | "hexabox" | "booster_vertical" | "booster_reverse" | "diagonal_booster" | "horizontal_call_booster" | "horizontal_put_booster" | "reverse_diagonal_booster" | "time_slide" | "slide_leao" | "put_backspread" | "fence" | "thl" | "thl_mesh" | "thl_straddle" | "thl_strangle" | "short_put" | "protected_short_call" | "itm_gut" | "covered_gut" | "leveraged_seagull" | "locked_seagull" | "tlad" | "atlas" | "strangle_long_put" | "box" | "pmcc" | "pmcp" | "short_strangle" | "short_straddle" | "long_strangle") | components["schemas"]["CustomStrategyKey"];
         /** @description A suggestion of the engine for an asset after the latest session, which belongs to nobody. For information only */
         MarketIdea: {
             underlying: components["schemas"]["Ticker"];
@@ -3351,6 +3394,10 @@ export interface components {
             buy_back?: number;
             /** @description box only, the yearly rate its cost lends at to the expiry, as 0.14 for 14%. It is suggested only above the Selic */
             annual_rate?: number;
+            /** @description Strategies admins built: the profit per unit to take out, a share of the most it earns */
+            profit_target?: number;
+            /** @description Strategies admins built: the loss per unit to stand, a share of the most it loses */
+            stop_loss?: number;
             /** @description The worst loss per unit at the expiry for a move of the price within strategy.margin_shock, down or up: an estimate of the margin to keep, not the margin that B3 computes */
             margin?: number;
             /** @description What is bought before the results only: the median move of the share on its last results, from the close before to the close after, as 0.08 for 8% */
@@ -4108,10 +4155,10 @@ export interface components {
         CatalogStrategy: {
             structure: components["schemas"]["EngineStructure"];
             /**
-             * @description The group of the page. The order of the enum is the order of the page
+             * @description The group of the page. The order of the enum is the order of the page; custom are those admins built
              * @enum {string}
              */
-            family: "directional" | "income" | "volatility" | "rate" | "lines" | "calendars";
+            family: "directional" | "income" | "volatility" | "rate" | "lines" | "calendars" | "custom";
             /** @description It sells a call alone */
             unlimited_loss: boolean;
             /** @description Whether the engine suggests it */
@@ -4119,6 +4166,104 @@ export interface components {
             /** @description An admin changed it from its defaults */
             configured: boolean;
             parameters: components["schemas"]["StrategyParameter"][];
+            custom?: components["schemas"]["CustomStrategy"];
+        };
+        /** @description The key of a strategy an admin built */
+        CustomStrategyKey: string;
+        /** @description A strategy an admin built from leg templates. Present only on those */
+        CustomStrategy: {
+            /** Format: uuid */
+            id: string;
+            /** @description urn:b3lab:strategy:custom:<id> */
+            uri: string;
+            name: string;
+            /** @description Plain text */
+            description: string;
+            template: components["schemas"]["StrategyTemplate"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description What an admin builds or changes. The key is chosen by the server and never changes */
+        CustomStrategyBody: {
+            name: string;
+            /** @description Plain text */
+            description?: string;
+            enabled: boolean;
+            template: components["schemas"]["StrategyTemplate"];
+        };
+        /** @description A span of expiries in sessions of B3 from the session of the idea; the one closest to typical is tried first */
+        StrategyWindow: {
+            nearest: number;
+            typical: number;
+            farthest: number;
+        };
+        LegTemplate: {
+            /** @enum {string} */
+            side: "buy" | "sell";
+            /** @enum {string} */
+            instrument: "call" | "put" | "stock";
+            /** @description Its quantity against the other legs */
+            ratio: number;
+            /**
+             * @description Options only. delta takes the option whose delta is nearest value (0.01 to 0.99); distance the strike nearest the spot moved by value (-0.5 to 0.5, a share); atm the strike nearest the spot; from_leg the strike nearest that of the leg from moved by value
+             * @enum {string}
+             */
+            strike?: "delta" | "distance" | "atm" | "from_leg";
+            value?: number;
+            /** @description An earlier leg */
+            from?: number;
+            /** @description The option is of the later expiry */
+            later?: boolean;
+        };
+        /** @description The legs of a strategy an admin built, when the engine suggests it and how it is managed. Its loss may have no limit, as when a call is sold alone: then it is suggested only if it earns on its margin */
+        StrategyTemplate: {
+            legs: components["schemas"]["LegTemplate"][];
+            /** @description Empty for any */
+            regimes?: components["schemas"]["Regime"][];
+            /** @description Empty for any */
+            iv_brackets?: ("low" | "middle" | "high")[];
+            /**
+             * @description A setup of the chart in this direction is asked
+             * @enum {string}
+             */
+            direction?: "bullish" | "bearish";
+            /** @description Only with the results of the company within a week */
+            before_results?: boolean;
+            expiry: components["schemas"]["StrategyWindow"];
+            later_expiry?: components["schemas"]["StrategyWindow"];
+            /** @description Share of the most it earns to take out. 0 for none */
+            take_profit?: number;
+            /** @description Share of the most it loses to stand. 0 for none */
+            stop_loss?: number;
+            /** @description Sessions before the expiry to unwind it */
+            exit_sessions?: number;
+        };
+        StrategyPreviewRequest: {
+            ticker: components["schemas"]["Ticker"];
+            template: components["schemas"]["StrategyTemplate"];
+        };
+        /** @description What a template gives on the last session of an asset. For information only */
+        StrategyPreview: {
+            underlying: components["schemas"]["Ticker"];
+            /** Format: date */
+            date: string;
+            regime?: components["schemas"]["Regime"];
+            /** @enum {string} */
+            iv_bracket?: "low" | "middle" | "high" | "unknown";
+            /** @description The regime */
+            called: boolean;
+            reasons: ("no_expiry" | "no_strikes" | "implausible" | "expiry_before_results")[];
+            ideas: components["schemas"]["MarketIdea"][];
+        };
+        StrategyName: {
+            structure: components["schemas"]["CustomStrategyKey"];
+            name: string;
+            description: string;
+        };
+        StrategyNameList: {
+            items: components["schemas"]["StrategyName"][];
         };
         StrategyParameter: {
             key: string;
@@ -4379,7 +4524,7 @@ export interface components {
         Date: string;
         Job: string;
         SettingKey: string;
-        /** @description A strategy of the engine, such as short_strangle */
+        /** @description A strategy of the engine, such as short_strangle, or one an admin built, such as custom_abcdefgh */
         CatalogStrategyID: string;
         EventTypeFilter: string;
         TenantFilter: string;
@@ -5095,6 +5240,59 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCustomStrategyNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Those that exist, on or off */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyNameList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewCustomStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrategyPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description What the template gives */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyPreview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -6168,12 +6366,41 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createCustomStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomStrategyBody"];
+            };
+        };
+        responses: {
+            /** @description The strategy built */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogStrategy"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getCatalogStrategy: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description A strategy of the engine, such as short_strangle */
+                /** @description A strategy of the engine, such as short_strangle, or one an admin built, such as custom_abcdefgh */
                 strategy: components["parameters"]["CatalogStrategyID"];
             };
             cookie?: never;
@@ -6195,12 +6422,71 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    changeCustomStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A strategy of the engine, such as short_strangle, or one an admin built, such as custom_abcdefgh */
+                strategy: components["parameters"]["CatalogStrategyID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomStrategyBody"];
+            };
+        };
+        responses: {
+            /** @description The strategy changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogStrategy"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteCustomStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A strategy of the engine, such as short_strangle, or one an admin built, such as custom_abcdefgh */
+                strategy: components["parameters"]["CatalogStrategyID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     configureStrategy: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description A strategy of the engine, such as short_strangle */
+                /** @description A strategy of the engine, such as short_strangle, or one an admin built, such as custom_abcdefgh */
                 strategy: components["parameters"]["CatalogStrategyID"];
             };
             cookie?: never;
@@ -6232,7 +6518,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A strategy of the engine, such as short_strangle */
+                /** @description A strategy of the engine, such as short_strangle, or one an admin built, such as custom_abcdefgh */
                 strategy: components["parameters"]["CatalogStrategyID"];
             };
             cookie?: never;

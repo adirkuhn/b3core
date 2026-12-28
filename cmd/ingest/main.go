@@ -79,7 +79,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 			postgres.SignalRepository{}, settings, recorder, now, chart.Setups)),
 		domain.Watch: work(appwatch.NewReady(transactor, postgres.JobRepository{}, recorder, now)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
-			strategy.RuleSource{Settings: settings, Strategies: postgres.StrategyConfigRepository{}}, recorder, now, fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, settings))),
+			strategy.RuleSource{Settings: settings, Strategies: postgres.StrategyConfigRepository{}, Customs: postgres.CustomStrategyRepository{}}, recorder, now, fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, settings))),
 	})
 	log.Info("ingest started")
 	for ctx.Err() == nil {

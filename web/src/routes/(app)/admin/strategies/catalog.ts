@@ -1,11 +1,12 @@
 import type { Schemas } from '#lib/api/client.ts';
 import { isKey, t } from '#lib/i18n/i18n.svelte.ts';
+import { structureName } from '#lib/market/strategies.svelte.ts';
 
 type Strategy = Schemas['CatalogStrategy'];
 type Family = Strategy['family'];
 
 /** The order of the page, as the contract lists the families. */
-const order: Family[] = ['directional', 'income', 'volatility', 'rate', 'lines', 'calendars'];
+const order: Family[] = ['directional', 'income', 'volatility', 'rate', 'lines', 'calendars', 'custom'];
 
 /** Groups the strategies by family, keeping the order of each family. */
 export function familiesOf(strategies: Strategy[]): { family: Family; strategies: Strategy[] }[] {
@@ -15,7 +16,7 @@ export function familiesOf(strategies: Strategy[]): { family: Family; strategies
 }
 
 /** The name of a strategy in the language of the page. */
-export const nameOf = (s: Strategy) => t(`structure.${s.structure}`);
+export const nameOf = (s: Strategy) => s.custom?.name ?? structureName(s.structure);
 
 /** Tells a strategy whose name or key contains the search. */
 export function matches(s: Strategy, search: string): boolean {

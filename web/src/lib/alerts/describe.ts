@@ -1,6 +1,7 @@
 import type { Schemas } from '#lib/api/client.ts';
 import { formatDay, formatMoney, formatPrice, formatTime } from '#lib/i18n/format.ts';
 import { t } from '#lib/i18n/i18n.svelte.ts';
+import { structureName } from '#lib/market/strategies.svelte.ts';
 
 /** A net price in words: money received is a credit. */
 export function netPrice(cost: number): string {
@@ -17,7 +18,7 @@ export function notificationLink(n: Schemas['Notification']): string {
 }
 
 function describeTrade(n: Schemas['Notification'], day: string): string {
-	const structure = n.structure ? t(`structure.${n.structure}`) : '';
+	const structure = n.structure ? structureName(n.structure) : '';
 	const values = { ticker: n.ticker, structure, day };
 	switch (n.kind) {
 		case 'stop_reached':
@@ -83,7 +84,7 @@ export function describeNotification(n: Schemas['Notification']): string {
 		case 'entry_reached': {
 			const values = {
 				ticker: n.ticker,
-				structure: n.structure ? t(`structure.${n.structure}`) : '',
+				structure: n.structure ? structureName(n.structure) : '',
 				expiry: n.expiry ? formatDay(n.expiry) : '',
 				cost: netPrice(n.cost ?? 0),
 				day

@@ -83,7 +83,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		return current, err
 	}
 	analyse := market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values)
-	rules := strategy.RuleSource{Settings: values, Strategies: postgres.StrategyConfigRepository{}}
+	rules := strategy.RuleSource{Settings: values, Strategies: postgres.StrategyConfigRepository{}, Customs: postgres.CustomStrategyRepository{}}
 	screener := fundamentals.NewScreen(transactor, postgres.TimedFundamentals{Reader: postgres.FundamentalsRepository{Log: log}, Log: log}, values)
 	// The first screen should not pay for reading the whole market.
 	go func() {
@@ -121,6 +121,8 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		ReadGamma:    market.NewReadGamma(transactor, postgres.MarketRepository{}, postgres.MarketRepository{}),
 
 		MarketIdeas:       strategy.NewBrowseIdeas(transactor, postgres.ScenarioRepository{}),
+		StrategyCatalog:   strategy.NewListStrategies(transactor, postgres.StrategyConfigRepository{}, postgres.CustomStrategyRepository{}),
+		PreviewStrategy:   strategy.NewPreviewCustomStrategy(transactor, analyse, postgres.MarketRepository{}, rules, now, screener),
 		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, rules, recorder, now, screener),
 		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, rules, now),
 		RateTrades:        strategy.NewRateTrades(transactor, analyse, postgres.MarketRepository{}, rules, now),

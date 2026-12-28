@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"errors"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,7 @@ type fakes struct {
 	alerts      fakeAlerts
 	watch       fakeWatchlist
 	realtime    fakeRealtime
+	previewed   appstrategy.PreviewInput
 }
 
 func newFakes() *fakes {
@@ -95,7 +97,8 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		AdjustTrade: fakeAdjust{&f.desk}, PlanTrade: fakePlan{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk}, BacktestHistory: fakeBacktestHistory{&f.desk},
 		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}, Screener: fakeScreener{f},
 		Signals: f.alertFakes(), AlertRules: f.alertFakes(), Notifications: fakeInbox{f.alertFakes()}, Telegram: fakeTelegram{f.alertFakes()},
-		Watchlist: f.watchFakes(), RealtimePush: &f.realtime, RealtimeTickers: realtimeTickers{&f.realtime}, RealtimeBars: realtimeBars{&f.realtime}})
+		Watchlist: f.watchFakes(), RealtimePush: &f.realtime, RealtimeTickers: realtimeTickers{&f.realtime}, RealtimeBars: realtimeBars{&f.realtime},
+		StrategyCatalog: fakeCatalog{&adminFakes{}}, PreviewStrategy: fakePreview{f}})
 	if err != nil {
 		t.Fatal(err)
 	}

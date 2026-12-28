@@ -6,7 +6,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatMoney, formatPercent, formatWhole } from '#lib/i18n/format.ts';
-	import { formatDay, formatPrice, formatShare, scopeName, structureName } from './format.ts';
+	import { formatDay, formatPrice, formatShare, scopeName, structureHelp, structureName } from './format.ts';
 	import Distances from './Distances.svelte';
 	import Payoff from './Payoff.svelte';
 	import { isEngineStructure } from './ideas.ts';
@@ -114,7 +114,7 @@
 			<h3>
 				{#if named}<a href="/assets/{suggestion.underlying}">{suggestion.underlying}</a>{/if}
 				{structureName(suggestion.structure)}
-				<Info label={structureName(suggestion.structure)}>{t(`structure.${suggestion.structure}.help`)}</Info>
+				<Info label={structureName(suggestion.structure)}>{structureHelp(suggestion.structure)}</Info>
 			</h3>
 			<p class="when">
 				{#if named}{t('ideas.after', { day: formatDay(suggestion.date) })},{/if}

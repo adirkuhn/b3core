@@ -5,7 +5,9 @@ or off, tunes its parameters and builds new strategies from leg templates.
 The configuration is global: one for the whole platform, owned by the system
 tenant like the settings.
 
-Status: catalog, on/off and parameters built; custom strategies next.
+Status: built: catalog, on/off, parameters and custom strategies with preview.
+The ideas in the last session and the backtest win rate per strategy on the
+list are still to do.
 
 The ideas of the Ideas page and the past scenarios follow the configuration
 too, from their next run: a strategy turned off has no new scenario, and a
@@ -88,7 +90,17 @@ Limits: 50 custom strategies. Names are 3 to 60 characters, descriptions up
 to 500, plain text only.
 
 A strategy whose loss is unlimited is allowed, and its ideas say so, as the
-short strangle does today.
+short strangle does today: like the calls sold alone, it is suggested only if
+it earns something, with the margin of the rules in its plan.
+
+As built:
+
+- the stop is a share of the most it loses; a stop at the break-evens is not
+  offered, since the levels of every idea already carry a stop by the chart;
+- a later leg takes its option from a later window of the whole template
+  (`later_expiry`), not one per leg;
+- names and descriptions refuse control characters and invisible formatting
+  ones, such as a right-to-left override.
 
 ## 3. API
 
@@ -107,9 +119,20 @@ settings.
 | DELETE | `/api/v1/admin/strategies/{id}` | Deletes a custom strategy; its saved ideas stay in the journal |
 | POST | `/api/v1/admin/strategies/preview` | `{template, ticker}`: the legs, payoff curve and returns on the last session, without saving |
 
-`{id}` is the name of a built-in structure (`short_strangle`) or `custom:<uuid>`.
-The `structure` enums of the ideas accept `custom`, with the id and name of
-the custom strategy next to it.
+As built, `{id}` is the name of a built-in structure (`short_strangle`) or the
+key of a custom one (`custom_abcdefgh`, eight random letters chosen by the
+server, never changed). The key fits every column that holds a structure, so
+ideas, scenarios, watchlist entries and backtests carry it unchanged; the
+`structure` schemas accept it. Its name comes from `GET
+/api/v1/strategies/custom`, readable by any user. Validation errors answer 400
+`VALIDATION_FAILED` with the field, as the rest of the API does; a built-in
+strategy answers 409 `BUILT_IN_STRATEGY` to a change or a delete, and the 51st
+custom one 409 `TOO_MANY_CUSTOM_STRATEGIES`.
+
+The preview needs the market, which the admin process does not read, so it is
+`POST /api/v1/strategies/preview` on the API process: a session of a platform
+admin only, never an API key, 20 a minute. It builds the template alone and
+answers the best idea, or why there is none.
 
 ## 4. Storage
 
@@ -133,7 +156,8 @@ Through the outbox, in the transaction of the change:
   changed parameter keys;
 - `strategy.config.reset`;
 - `strategy.custom.created`, `strategy.custom.changed`, `strategy.custom.deleted`
-  (`urn:b3lab:strategy:custom:<uuid>`): id, name.
+  (`urn:b3lab:strategy:custom:<uuid>`): id, key, enabled and the number of
+  legs; the name stays out of the events.
 
 `docs/events.md` is regenerated.
 

@@ -26,6 +26,7 @@ type catalogStrategyView struct {
 	Enabled       bool                    `json:"enabled"`
 	Configured    bool                    `json:"configured"`
 	Parameters    []strategyParameterView `json:"parameters"`
+	Custom        *customStrategyView     `json:"custom,omitempty"`
 }
 
 type strategyConfigBody struct {
@@ -35,7 +36,7 @@ type strategyConfigBody struct {
 
 func viewCatalogStrategy(e appstrategy.CatalogEntry) catalogStrategyView {
 	v := catalogStrategyView{Structure: string(e.Structure), Family: string(e.Family), UnlimitedLoss: e.UnlimitedLoss,
-		Enabled: e.Config.Enabled, Configured: e.Configured, Parameters: []strategyParameterView{}}
+		Enabled: e.Config.Enabled, Configured: e.Configured, Parameters: []strategyParameterView{}, Custom: viewCustomStrategy(e.Custom)}
 	for _, p := range e.Parameters {
 		pv := strategyParameterView{Key: p.Key, Kind: string(p.Kind), Default: p.Default, Min: p.Min, Max: p.Max}
 		if value, ok := e.Config.Parameters[p.Key]; ok {

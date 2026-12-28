@@ -156,7 +156,7 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 	trigger := located(s, walls, setupsOf(s))
 	var ideas []Idea
 	var rejected []Rejection
-	for _, structure := range structuresFor(s, sessions, trigger, walls) {
+	for _, structure := range append(structuresFor(s, sessions, trigger, walls), customsFor(s, trigger)...) {
 		menus := menusOf(structure)
 		if (lineStructures(structure) || chatLines(structure)) && !slices.ContainsFunc(menus, func(m menu) bool { return m.long != nil }) {
 			rejected = append(rejected, Rejection{structure, NoExpiry})
@@ -209,6 +209,13 @@ type expiriesOf struct{ own, later, long window }
 func menusOf(s Situation) func(Structure) []menu {
 	read := map[expiriesOf][]menu{}
 	return func(structure Structure) []menu {
+		if c, ok := s.Rules.custom(structure); ok {
+			w := expiriesOf{own: windowFrom(c.Template.Expiry), later: laterWindow, long: longWindow}
+			if c.Template.laterLegs() {
+				w.later = windowFrom(c.Template.LaterExpiry)
+			}
+			return readMenus(s, read, w, true)
+		}
 		tune := s.Rules.tuning(structure)
 		w := expiriesOf{own: tune.window("")}
 		if longer(structure) {
@@ -229,18 +236,42 @@ func menusOf(s Situation) func(Structure) []menu {
 				w.long = tune.window("long_")
 			}
 		}
-		if menus, ok := read[w]; ok {
-			return menus
-		}
-		menus := newMenus(s, int(w.own.nearest), int(w.own.typical), int(w.own.farthest))
-		if usual {
-			for i := range menus {
-				menus[i] = menus[i].withLater(s, w.later).withLong(s, w.long)
-			}
-		}
-		read[w] = menus
+		return readMenus(s, read, w, usual)
+	}
+}
+
+// readMenus returns the menus of a set of windows, read once.
+func readMenus(s Situation, read map[expiriesOf][]menu, w expiriesOf, others bool) []menu {
+	key := w
+	if !others {
+		key.later, key.long = window{}, window{}
+	}
+	if menus, ok := read[key]; ok {
 		return menus
 	}
+	menus := newMenus(s, int(w.own.nearest), int(w.own.typical), int(w.own.farthest))
+	if others {
+		for i := range menus {
+			menus[i] = menus[i].withLater(s, w.later).withLong(s, w.long)
+		}
+	}
+	read[key] = menus
+	return menus
+}
+
+func windowFrom(w Window) window {
+	return window{float64(w.Nearest), float64(w.Typical), float64(w.Farthest)}
+}
+
+// customsFor are the strategies admins built that the situation calls for.
+func customsFor(s Situation, trigger *chart.Setup) []Structure {
+	var out []Structure
+	for _, c := range s.Rules.Customs {
+		if c.Enabled && c.Template.fits(s, trigger) {
+			out = append(out, c.Key)
+		}
+	}
+	return out
 }
 
 // ideaOf builds a structure on the expiry of a menu.
@@ -251,15 +282,22 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 	if why, against := againstMoves(structure, s, m); against {
 		return Idea{}, why, false
 	}
+	custom, isCustom := s.Rules.custom(structure)
+	if isCustom && custom.Template.BeforeResults && (s.Release == nil || !m.expiry.After(*s.Release)) {
+		return Idea{}, ExpiryBeforeResults, false
+	}
 	legs, ok := m.build(structure, s)
 	if !ok {
 		return Idea{}, NoStrikes, false
 	}
 	// A box loses nothing anywhere: its risk is the rate it lends at. A call
-	// sold alone loses without a limit, but it must earn something.
+	// sold alone loses without a limit, but it must earn something, and so
+	// must a strategy built by an admin whose loss has no limit.
+	_, limitedLoss := legs.MaxLoss()
+	unlimited := SellsAlone(structure) || isCustom && !limitedLoss
 	switch {
 	case structure == Box:
-	case SellsAlone(structure):
+	case unlimited:
 		if profit, _ := legs.MaxProfit(); profit <= 0 {
 			return Idea{}, Implausible, false
 		}
@@ -313,7 +351,7 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 		idea.Plan.Roll = true
 	}
 	returns, ok := ReturnsOf(legs, m.sessions, s.Selic, s.Rules.Fees.For(structure))
-	if SellsAlone(structure) && idea.Plan.Margin != nil {
+	if unlimited && idea.Plan.Margin != nil {
 		returns, ok = ReturnsOnMargin(legs, m.sessions, s.Selic, s.Rules.Fees.For(structure), *idea.Plan.Margin)
 	}
 	if ok {
@@ -630,6 +668,9 @@ func leg(side Side, o market.OptionQuote) Leg {
 
 func (m menu) build(structure Structure, s Situation) (Position, bool) {
 	rules := s.Rules
+	if c, ok := rules.custom(structure); ok {
+		return m.fromTemplate(c.Template)
+	}
 	m.tune = rules.tuning(structure)
 	// The other expiries are shared by the strategies: each gets its copy.
 	if m.later != nil {

@@ -227,6 +227,22 @@ type (
 	ResetStrategy interface {
 		Execute(ctx context.Context, input appstrategy.ResetStrategyInput) error
 	}
+	// CreateCustomStrategy builds a strategy from leg templates.
+	CreateCustomStrategy interface {
+		Execute(ctx context.Context, input appstrategy.CustomStrategyInput) (strategy.CustomStrategy, error)
+	}
+	// ChangeCustomStrategy rewrites a strategy an admin built.
+	ChangeCustomStrategy interface {
+		Execute(ctx context.Context, key strategy.Structure, input appstrategy.CustomStrategyInput) (strategy.CustomStrategy, error)
+	}
+	// DeleteCustomStrategy removes a strategy an admin built.
+	DeleteCustomStrategy interface {
+		Execute(ctx context.Context, key strategy.Structure, origin events.Origin) error
+	}
+	// PreviewStrategy tries a template on an asset without saving it.
+	PreviewStrategy interface {
+		Execute(ctx context.Context, input appstrategy.PreviewInput) (appstrategy.Preview, error)
+	}
 	// Signals lists the signals of the recent scans.
 	Signals interface {
 		List(ctx context.Context, f chart.SignalFilter) ([]chart.ListedSignal, int, error)
@@ -323,6 +339,8 @@ type API struct {
 	ReadGamma    ReadGamma
 
 	SuggestStrategies SuggestStrategies
+	StrategyCatalog   Strategies
+	PreviewStrategy   PreviewStrategy
 	MarketIdeas       MarketIdeas
 	EvaluateStrategy  EvaluateStrategy
 	RateTrades        RateTrades
@@ -369,9 +387,12 @@ type Admin struct {
 	ChangeSetting ChangeSetting
 	ResetSetting  ResetSetting
 
-	Strategies        Strategies
-	ConfigureStrategy ConfigureStrategy
-	ResetStrategy     ResetStrategy
+	Strategies           Strategies
+	ConfigureStrategy    ConfigureStrategy
+	ResetStrategy        ResetStrategy
+	CreateCustomStrategy CreateCustomStrategy
+	ChangeCustomStrategy ChangeCustomStrategy
+	DeleteCustomStrategy DeleteCustomStrategy
 
 	Queries           observability.Queries
 	RetryDeadLetter   ResolveDeadLetter
@@ -406,6 +427,8 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	account.GET("/users", d.listUsers)
 	account.POST("/users", d.createMember)
 	account.DELETE("/users/:id", d.removeMember)
+	// A preview runs the engine for a platform admin, never for an API key.
+	account.POST("/strategies/preview", requireMarketData, requirePlatformAdmin, d.previewCustomStrategy)
 
 	private := v1.Group("", d.requireUser)
 	prices := private.Group("", requireMarketData)
@@ -429,6 +452,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.POST("/assets/:ticker/strategies", d.saveStrategy)
 	prices.GET("/suggestions", d.listSuggestions)
 	prices.GET("/ideas", d.listMarketIdeas)
+	private.GET("/strategies/custom", d.listCustomStrategyNames)
 	prices.GET("/suggestions/:id", d.getSuggestion)
 	private.POST("/suggestions/:id/ignore", d.ignoreSuggestion)
 	private.POST("/suggestions/:id/trade", d.openTrade)
@@ -480,7 +504,10 @@ func NewAdminRouter(d Admin) (*gin.Engine, error) {
 	admin.PUT("/settings/:key", d.changeSetting)
 	admin.DELETE("/settings/:key", d.resetSetting)
 	admin.GET("/strategies", d.listStrategies)
+	admin.POST("/strategies", d.createCustomStrategy)
 	admin.GET("/strategies/:strategy", d.getStrategy)
+	admin.PUT("/strategies/:strategy", d.changeCustomStrategy)
+	admin.DELETE("/strategies/:strategy", d.deleteCustomStrategy)
 	admin.PUT("/strategies/:strategy/config", d.configureStrategy)
 	admin.DELETE("/strategies/:strategy/config", d.resetStrategy)
 	admin.GET("/jobs", d.listJobs)

@@ -48,7 +48,10 @@ const en = {
 		'The last prices of this asset are older than the previous session, so no position is built on them yet.',
 	'error.TOO_LITTLE_HISTORY':
 		'The asset has too little history to read its chart, so the strategy cannot be saved.',
-	'error.TOO_MANY_STRATEGIES': 'You saved 50 strategies on this asset today, the most a day allows.'
+	'error.TOO_MANY_STRATEGIES': 'You saved 50 strategies on this asset today, the most a day allows.',
+	'error.TOO_MANY_CUSTOM_STRATEGIES':
+		'The platform has 50 strategies built by admins, the most it allows. Delete one first.',
+	'error.BUILT_IN_STRATEGY': 'A strategy of the engine is tuned or turned off, not rewritten or deleted.'
 } as const;
 
 const pt: Record<keyof typeof en, string> = {
@@ -98,7 +101,10 @@ const pt: Record<keyof typeof en, string> = {
 		'Os últimos preços deste ativo são anteriores ao pregão passado, então ainda não se monta posição sobre eles.',
 	'error.TOO_LITTLE_HISTORY':
 		'O ativo tem pouco histórico para ler o gráfico, então a estratégia não pode ser salva.',
-	'error.TOO_MANY_STRATEGIES': 'Você salvou 50 estratégias neste ativo hoje, o máximo por dia.'
+	'error.TOO_MANY_STRATEGIES': 'Você salvou 50 estratégias neste ativo hoje, o máximo por dia.',
+	'error.TOO_MANY_CUSTOM_STRATEGIES':
+		'A plataforma já tem 50 estratégias montadas por admins, o máximo. Apague uma antes.',
+	'error.BUILT_IN_STRATEGY': 'Uma estratégia do motor é ajustada ou desligada, não reescrita nem apagada.'
 };
 
 export default { en, pt };

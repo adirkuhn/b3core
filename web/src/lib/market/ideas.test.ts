@@ -8,6 +8,7 @@ describe('engine structures', () => {
 		expect(engineStructures).not.toContain('custom');
 		expect(isEngineStructure('time_slide')).toBe(true);
 		expect(isEngineStructure('custom')).toBe(false);
+		expect(isEngineStructure('custom_abcdefgh')).toBe(true);
 		expect(isEngineStructure('toString')).toBe(false);
 		expect(isEngineStructure(null)).toBe(false);
 	});

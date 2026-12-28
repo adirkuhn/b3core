@@ -15,6 +15,7 @@
 <h1>{t('admin.strategies')}</h1>
 <p class="intro">{t('strategies.intro')}</p>
 <p class="count">{t('strategies.count', { n: data.strategies.length, off })}</p>
+<p><a class="button" href="/admin/strategies/new">{t('strategies.new')}</a></p>
 
 <label class="search">
 	<span>{t('strategies.search')}</span>

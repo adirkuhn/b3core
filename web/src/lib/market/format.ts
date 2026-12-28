@@ -15,6 +15,6 @@ export {
 export const formatNet = (n: number) =>
 	t(n < 0 ? 'common.received' : 'common.paid', { amount: formatPrice(Math.abs(n)) });
 
-export const structureName = (s: Schemas['Structure']) => t(`structure.${s}`);
+export { structureHelp, structureName } from './strategies.svelte.ts';
 
 export const scopeName = (s: Schemas['HistoricalRate']['scope']) => t(`scope.${s}`);

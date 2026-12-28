@@ -1,4 +1,5 @@
 import type { Schemas } from '#lib/api/client.ts';
+import { isCustom } from './strategies.svelte.ts';
 
 type EngineStructure = Schemas['EngineStructure'];
 
@@ -59,7 +60,7 @@ export const engineStructures = Object.keys(listed) as EngineStructure[];
 
 /** isEngineStructure tells whether a query value names one of them. */
 export function isEngineStructure(value: string | null): value is EngineStructure {
-	return value !== null && Object.hasOwn(listed, value);
+	return value !== null && (Object.hasOwn(listed, value) || isCustom(value));
 }
 
 /** The chance by which ideas are listed, the highest first. */

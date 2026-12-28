@@ -37,6 +37,9 @@ type adminFakes struct {
 	deadLetter observability.DeadLetterFilter
 	configured appstrategy.ConfigureStrategyInput
 	resetOne   appstrategy.ResetStrategyInput
+	built      appstrategy.CustomStrategyInput
+	builtKey   strategy.Structure
+	deleted    strategy.Structure
 }
 
 type (
@@ -99,6 +102,7 @@ func adminRouter(t *testing.T, user *fakes, f *adminFakes) http.Handler {
 		Base: base(), SetUp: fakeSetUp{user}, Authenticate: fakeAuthenticate{user}, Queries: f,
 		ListSettings: fakeList{f}, ChangeSetting: fakeChange{f}, ResetSetting: fakeReset{f},
 		Strategies: fakeCatalog{f}, ConfigureStrategy: fakeConfigure{f}, ResetStrategy: fakeResetStrategy{f},
+		CreateCustomStrategy: fakeCreateCustom{f}, ChangeCustomStrategy: fakeChangeCustom{f}, DeleteCustomStrategy: fakeDeleteCustom{f},
 		RetryDeadLetter: fakeRetry{f}, ArchiveDeadLetter: fakeArchive{f},
 		Jobs: &f.jobs, RequestRun: fakeRequestRun{&f.jobs},
 		Consumers: map[string][]string{"observability.dead_letter.retried": {"dead_letter_retrier"}},
@@ -126,6 +130,9 @@ var adminRoutes = []struct {
 	{"GET", "/api/v1/admin/strategies/short_strangle", "", 200},
 	{"PUT", "/api/v1/admin/strategies/short_strangle/config", `{"enabled":false,"parameters":{"sold_delta":0.25}}`, 200},
 	{"DELETE", "/api/v1/admin/strategies/short_strangle/config", "", 204},
+	{"POST", "/api/v1/admin/strategies", customBody, 201},
+	{"PUT", "/api/v1/admin/strategies/custom_abcdefgh", customBody, 200},
+	{"DELETE", "/api/v1/admin/strategies/custom_abcdefgh", "", 204},
 	{"GET", "/api/v1/admin/event-types", "", 200},
 	{"GET", "/api/v1/admin/events", "", 200},
 	{"GET", "/api/v1/admin/events/" + adminID, "", 200},

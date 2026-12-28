@@ -7,6 +7,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { formatChange, formatDay, formatPercent, formatPrice, formatTime } from '#lib/i18n/format.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
+	import { structureName } from '#lib/market/strategies.svelte.ts';
 	import { distance, fromTarget, parsePrice, reached, toTarget, type Side } from '#lib/watch/watch.ts';
 
 	// live is the last bar that the MetaTrader 5 of the user sent today.
@@ -151,7 +152,7 @@
 		<ul class="entries">
 			{#each item.entries as e (e.structure)}
 				<li>
-					<strong>{t(`structure.${e.structure}`)}</strong>
+					<strong>{structureName(e.structure)}</strong>
 					{t('watch.entry_at', { target: netPrice(e.target) })}
 					{#if e.idea}
 						· {t('watch.entry_now', { cost: netPrice(e.idea.cost) })}
@@ -185,7 +186,7 @@
 				<tbody>
 					{#each item.ideas as idea (idea.structure)}
 						<tr>
-							<th scope="row">{t(`structure.${idea.structure}`)}</th>
+							<th scope="row">{structureName(idea.structure)}</th>
 							<td>{formatDay(idea.expiry)}</td>
 							<td class="number">{netPrice(idea.cost)}</td>
 							<td class="number">{formatPercent(idea.prob_chart)}</td>
@@ -206,7 +207,7 @@
 
 	{#if following}
 		<form class="entry" onsubmit={saveEntry}>
-			<p>{t('watch.follow_intro', { structure: t(`structure.${following}`) })}</p>
+			<p>{t('watch.follow_intro', { structure: structureName(following) })}</p>
 			<label>
 				{t('watch.target')}
 				<input bind:value inputmode="decimal" autocomplete="off" required />

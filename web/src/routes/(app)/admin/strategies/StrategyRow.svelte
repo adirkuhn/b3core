@@ -10,13 +10,26 @@
 	const name = $derived(nameOf(strategy));
 	const id = $derived(`strategy-${strategy.structure}`);
 
+	// A strategy an admin built is turned on or off with the rest of it.
 	const toggle = () =>
 		action.run(async () => {
+			const params = { path: { strategy: strategy.structure } };
+			const c = strategy.custom;
 			await call(
-				api.PUT('/api/v1/admin/strategies/{strategy}/config', {
-					params: { path: { strategy: strategy.structure } },
-					body: { enabled: !strategy.enabled, parameters: chosen(strategy) }
-				})
+				c
+					? api.PUT('/api/v1/admin/strategies/{strategy}', {
+							params,
+							body: {
+								name: c.name,
+								description: c.description,
+								enabled: !strategy.enabled,
+								template: c.template
+							}
+						})
+					: api.PUT('/api/v1/admin/strategies/{strategy}/config', {
+							params,
+							body: { enabled: !strategy.enabled, parameters: chosen(strategy) }
+						})
 			);
 			await invalidateAll();
 		});

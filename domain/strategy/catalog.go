@@ -47,6 +47,8 @@ const (
 	Lines Family = "lines"
 	// Calendars mix expiries.
 	Calendars Family = "calendars"
+	// Built are the strategies admins built from leg templates.
+	Built Family = "custom"
 )
 
 // ParameterKind tells how a parameter is read and shown.

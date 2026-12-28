@@ -14,6 +14,8 @@ import (
 type RuleSource struct {
 	Settings   settings.Repository
 	Strategies strategy.Configs
+	// Customs are the strategies admins built; without it there are none.
+	Customs strategy.CustomStrategies
 }
 
 // Rules reads the rules of the engine. A configuration that no longer fits
@@ -44,7 +46,26 @@ func (r RuleSource) read(ctx context.Context) (settings.Values, strategy.Rules, 
 	}
 	rules := settings.Values(values).Rules()
 	rules.Strategies = valid(configs)
+	if r.Customs != nil {
+		customs, err := r.Customs.List(ctx)
+		if err != nil {
+			return nil, strategy.Rules{}, err
+		}
+		rules.Customs = usable(customs)
+	}
 	return values, rules, nil
+}
+
+// usable keeps the strategies admins built that are on and still pass the
+// checks of their template.
+func usable(customs []strategy.CustomStrategy) []strategy.CustomStrategy {
+	var out []strategy.CustomStrategy
+	for _, c := range customs {
+		if c.Enabled && c.Check() == nil {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // valid keeps the configurations of strategies of the catalog that pass its
