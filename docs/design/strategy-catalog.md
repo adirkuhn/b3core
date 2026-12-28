@@ -7,9 +7,10 @@ tenant like the settings.
 
 Status: catalog, on/off and parameters built; custom strategies next.
 
-The past scenarios, which feed the statistics of the backtest, keep the
-defaults of every strategy, so that they stay comparable from one session to
-the next.
+The ideas of the Ideas page and the past scenarios follow the configuration
+too, from their next run: a strategy turned off has no new scenario, and a
+tuned one is built with its values. Scenarios made before keep the values of
+their day.
 
 ## 1. Catalog
 

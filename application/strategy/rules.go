@@ -19,22 +19,32 @@ type RuleSource struct {
 // Rules reads the rules of the engine. A configuration that no longer fits
 // its strategy, after an upgrade, is ignored.
 func (r RuleSource) Rules(ctx context.Context, transactor application.Transactor) (strategy.Rules, error) {
-	var values map[string]string
-	var configs map[strategy.Structure]strategy.Config
+	var rules strategy.Rules
 	err := transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
-		if r.Settings != nil {
-			if values, err = r.Settings.All(ctx); err != nil {
-				return err
-			}
-		}
-		if r.Strategies != nil {
-			configs, err = r.Strategies.All(ctx)
-		}
+		_, rules, err = r.read(ctx)
 		return err
 	})
+	return rules, err
+}
+
+// read reads the settings and the rules in the transaction of the context.
+func (r RuleSource) read(ctx context.Context) (settings.Values, strategy.Rules, error) {
+	var values map[string]string
+	var configs map[strategy.Structure]strategy.Config
+	var err error
+	if r.Settings != nil {
+		if values, err = r.Settings.All(ctx); err != nil {
+			return nil, strategy.Rules{}, err
+		}
+	}
+	if r.Strategies != nil {
+		if configs, err = r.Strategies.All(ctx); err != nil {
+			return nil, strategy.Rules{}, err
+		}
+	}
 	rules := settings.Values(values).Rules()
 	rules.Strategies = valid(configs)
-	return rules, err
+	return values, rules, nil
 }
 
 // valid keeps the configurations of strategies of the catalog that pass its

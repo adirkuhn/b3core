@@ -106,7 +106,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	update := appstrategy.NewUpdateScenarios(ingest, prices, scenarios, plain, recorder, clock, nil)
+	update := appstrategy.NewUpdateScenarios(ingest, prices, scenarios, appstrategy.RuleSource{Settings: plain}, recorder, clock, nil)
 	n, err := update.Execute(t.Context(), appmarket.ImportInput{Date: today, Origin: system})
 	if err != nil || n < 61 {
 		t.Fatalf("created and settled %d, %v", n, err)
@@ -460,7 +460,7 @@ func TestSplitMakesScenarioUnknown(t *testing.T) {
 	owner := pgtest.ConnectAsAdmin(t)
 	exec(t, owner, "UPDATE daily_bars SET open = open / 2, high = high / 2, low = low / 2, close = close / 2, distribution = 1 WHERE date >= $1", dates[70])
 	update := appstrategy.NewUpdateScenarios(postgres.NewTransactor(openAs(t, pgtest.IngestRole)), postgres.MarketRepository{}, postgres.ScenarioRepository{},
-		postgres.NewSettingsRepository(nil), eventrecord.Recorder{}, fixedClock{dates[84]}, nil)
+		appstrategy.RuleSource{Settings: postgres.NewSettingsRepository(nil)}, eventrecord.Recorder{}, fixedClock{dates[84]}, nil)
 	if _, err := update.Execute(t.Context(), appmarket.ImportInput{Date: dates[84], Origin: events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}}); err != nil {
 		t.Fatal(err)
 	}
@@ -593,4 +593,29 @@ func TestTradePlansAndOpenTrades(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestAStrategyTurnedOffHasNoScenarios(t *testing.T) {
+	dates := fillMarket(t, 85)
+	owner := pgtest.ConnectAsAdmin(t)
+	exec(t, owner, "DELETE FROM strategy_scenarios")
+	exec(t, owner, "DELETE FROM strategy_configs")
+	asSystem(t, pgtest.AdminRole)(func(ctx context.Context) error {
+		return postgres.StrategyConfigRepository{}.Save(ctx, strategy.Config{Structure: strategy.BullCallSpread, Enabled: false})
+	})
+	update := appstrategy.NewUpdateScenarios(postgres.NewTransactor(openAs(t, pgtest.IngestRole)), postgres.MarketRepository{}, postgres.ScenarioRepository{},
+		appstrategy.RuleSource{Settings: postgres.NewSettingsRepository(nil), Strategies: postgres.StrategyConfigRepository{}},
+		eventrecord.Recorder{}, fixedClock{dates[84]}, nil)
+	if _, err := update.Execute(t.Context(), appmarket.ImportInput{Date: dates[84], Origin: events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}}); err != nil {
+		t.Fatal(err)
+	}
+	var off, others int
+	if err := owner.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE structure = 'bull_call_spread'), count(*) FILTER (WHERE structure <> 'bull_call_spread')
+		FROM strategy_scenarios`).Scan(&off, &others); err != nil {
+		t.Fatal(err)
+	}
+	if off != 0 || others == 0 {
+		t.Errorf("bull call spreads %d, others %d", off, others)
+	}
+	exec(t, owner, "DELETE FROM strategy_configs")
 }

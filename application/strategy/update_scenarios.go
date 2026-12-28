@@ -35,16 +35,17 @@ type UpdateScenarios struct {
 	transactor application.Transactor
 	market     PastMarket
 	scenarios  strategy.Scenarios
-	settings   settings.Repository
+	rules      RuleSource
 	recorder   events.Recorder
 	clock      application.Clock
 	ratings    Ratings
 }
 
 // NewUpdateScenarios wires the use case. Ratings may be nil.
-func NewUpdateScenarios(transactor application.Transactor, market PastMarket, scenarios strategy.Scenarios, settings settings.Repository,
+// The scenarios follow what an admin chose for each strategy, as the ideas do.
+func NewUpdateScenarios(transactor application.Transactor, market PastMarket, scenarios strategy.Scenarios, rules RuleSource,
 	recorder events.Recorder, clock application.Clock, ratings Ratings) *UpdateScenarios {
-	return &UpdateScenarios{transactor, market, scenarios, settings, recorder, clock, ratings}
+	return &UpdateScenarios{transactor, market, scenarios, rules, recorder, clock, ratings}
 }
 
 // Execute returns the number of created and settled scenarios. It does not
@@ -54,11 +55,11 @@ func (uc *UpdateScenarios) Execute(ctx context.Context, input appmarket.ImportIn
 	var thresholds chart.Thresholds
 	var rules strategy.Rules
 	err := uc.inSystem(ctx, func(ctx context.Context) error {
-		values, err := uc.settings.All(ctx)
+		values, read, err := uc.rules.read(ctx)
 		if err != nil {
 			return err
 		}
-		thresholds, rules = settings.Values(values).Thresholds(), settings.Values(values).Rules()
+		thresholds, rules = values.Thresholds(), read
 		sessions, err = uc.scenarios.MissingSessions(ctx, earlierSessions, sessionsPerRun)
 		return err
 	})
