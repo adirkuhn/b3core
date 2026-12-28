@@ -541,7 +541,7 @@ export interface paths {
         };
         /**
          * List the shares and options whose prices your MetaTrader 5 or Profit sends
-         * @description The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its next two monthly expiries. At most 1000 tickers in all. A key of the realtime kind may read this and send bars and quotes, nothing else.
+         * @description The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its next two monthly expiries, twice a minute at most. At most 1000 tickers in all. A key of the realtime kind may read this and send bars and quotes, nothing else.
          */
         get: operations["listRealtimeTickers"];
         put?: never;

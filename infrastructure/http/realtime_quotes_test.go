@@ -170,3 +170,22 @@ func TestTheLatestQuotesAreReadForTheUser(t *testing.T) {
 		t.Errorf("got %d %s, asked %v", w.Code, w.Body, f.quotes.asked)
 	}
 }
+
+func TestTheChainIsListedTwiceAMinuteAtMost(t *testing.T) {
+	f := newFakes()
+	f.account.grant = app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
+	api := f.api(t)
+	for i, want := range []int{200, 200, 429} {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, withKey(jsonRequest("GET", "/api/v1/realtime/tickers?chain=true", "")))
+		if w.Code != want {
+			t.Errorf("call %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	// Without the chain the list stays cheap and unbounded but by the key.
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, withKey(jsonRequest("GET", "/api/v1/realtime/tickers", "")))
+	if w.Code != 200 {
+		t.Errorf("without the chain: %d", w.Code)
+	}
+}

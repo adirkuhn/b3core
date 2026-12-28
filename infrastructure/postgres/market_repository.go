@@ -381,6 +381,28 @@ func (MarketRepository) DelayedQuotes(ctx context.Context, tickers []string) (ma
 	return out, nil
 }
 
+// ListedOptions returns which of some tickers are options that expire on a
+// day or later.
+func (MarketRepository) ListedOptions(ctx context.Context, tickers []string, on time.Time) (map[string]bool, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	if len(tickers) == 0 {
+		return out, nil
+	}
+	var found []string
+	if err := tx.Raw(`SELECT DISTINCT ticker FROM options WHERE ticker IN (SELECT json_array_elements_text(?::json)) AND expiry >= ?`,
+		*tickerList(tickers), on).Scan(&found).Error; err != nil {
+		return nil, fmt.Errorf("read listed options: %w", err)
+	}
+	for _, t := range found {
+		out[t] = true
+	}
+	return out, nil
+}
+
 // RateOn implements market.Writer.
 func (MarketRepository) RateOn(ctx context.Context, date time.Time) (market.Rate, error) {
 	tx, err := txctx.FromContext(ctx)

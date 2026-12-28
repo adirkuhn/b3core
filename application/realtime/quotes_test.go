@@ -32,6 +32,18 @@ type board struct {
 	expiries []time.Time
 	chains   map[time.Time][]market.OptionQuote
 	read     []time.Time
+	listed   map[string]bool
+	stored   int
+}
+
+func (b *board) ListedOptions(ctx context.Context, tickers []string, _ time.Time) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, t := range tickers {
+		if b.listed == nil || b.listed[t] {
+			out[t] = true
+		}
+	}
+	return out, in(ctx)
 }
 
 type sink struct{ b *board }
@@ -60,6 +72,8 @@ func (q quotes) History(ctx context.Context, _ uuid.UUID, ticker string, _ time.
 	}
 	return out[:min(len(out), limit)], in(ctx)
 }
+
+func (q quotes) Count(ctx context.Context, _ uuid.UUID) (int, error) { return q.b.stored, in(ctx) }
 
 func (q quotes) Prune(ctx context.Context, _ uuid.UUID, before time.Time) error {
 	q.b.pruned = before
@@ -95,7 +109,7 @@ func (w watched) List(ctx context.Context, _ uuid.UUID) ([]watch.Item, error) {
 
 func quoteDeps(b *board) apprealtime.Deps {
 	return apprealtime.Deps{Transactor: b, Watchlist: watched{b.items}, Settings: settingsOf{&b.desk}, Recorder: b, Clock: clock{},
-		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b}
+		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b, Listed: b}
 }
 
 func openTrade(legs ...journal.Leg) journal.Trade { return journal.Trade{ID: uuid.New(), Legs: legs} }
@@ -202,5 +216,28 @@ func TestTheLatestQuotesOfAUserAreRead(t *testing.T) {
 	history, err := apprealtime.NewReadQuotes(quoteDeps(b)).History(t.Context(), user, "PETR4")
 	if err != nil || len(history) != 1 {
 		t.Errorf("History() = %+v, %v", history, err)
+	}
+}
+
+func TestAPushKeepsOnlyListedOptionsAndAThousandTickersAUser(t *testing.T) {
+	b := &board{listed: map[string]bool{"PETRA359": true, "PETRA360": true}, stored: realtime.MaxTickers - 1,
+		latest: map[string]realtime.Quote{"PETRA360": {Ticker: "PETRA360"}}}
+	b.items = []watch.Item{{Ticker: "PETR4"}}
+	push := []realtime.Quote{
+		{Ticker: "PETRA1", Bid: new(1.0), QuotedAt: now},   // no such option
+		{Ticker: "PETRA359", Bid: new(1.0), QuotedAt: now}, // new, the last room
+		{Ticker: "PETRA360", Bid: new(1.0), QuotedAt: now}, // stored already
+		{Ticker: "PETR4", Last: new(41.0), QuotedAt: now},  // new, no room left
+	}
+	got, err := apprealtime.NewPushQuotes(quoteDeps(b)).Execute(t.Context(), apprealtime.PushQuotesInput{User: user, Quotes: push, Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved []string
+	for _, q := range b.saved {
+		saved = append(saved, q.Ticker)
+	}
+	if got.Kept != 2 || got.Ignored != 2 || !slices.Equal(saved, []string{"PETRA359", "PETRA360"}) {
+		t.Errorf("Execute() = %+v, saved %v", got, saved)
 	}
 }

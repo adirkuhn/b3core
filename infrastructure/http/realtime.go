@@ -10,8 +10,12 @@ import (
 	"github.com/adirkuhn/b3core/domain/realtime"
 )
 
-// maxPushSize holds 500 bars with room to spare.
-const maxPushSize = 256 << 10
+const (
+	// maxPushSize holds 500 bars with room to spare.
+	maxPushSize = 256 << 10
+	// chainLimit is how many lists with the chain a user reads in a minute.
+	chainLimit = 2
+)
 
 type realtimeBarInput struct {
 	Ticker string     `json:"ticker" validate:"required,max=12"`
@@ -94,6 +98,11 @@ func (d API) listRealtimeTickers(c *gin.Context) {
 	case "", "false":
 	case "true":
 		chain = true
+		// The chain reads the options of every share: a few calls a minute.
+		if _, reset, ok := d.Limiter.Take("realtime chain of "+userOf(c).UserID.String(), chainLimit); !ok {
+			refuseBusy(c, reset)
+			return
+		}
 	default:
 		invalidParameter(c, "chain")
 		return

@@ -86,10 +86,17 @@ func (RealtimeQuoteRepository) Save(ctx context.Context, tenant, user uuid.UUID,
 			WHERE realtime_quotes.quoted_at < excluded.quoted_at
 		)
 		INSERT INTO realtime_quote_minutes (tenant_id, user_id, source, received_at, minute, `+quoteColumns+`)
-		SELECT ?, ?, ?, ?, date_trunc('minute', quoted_at), `+quoteColumns+` FROM q
+		SELECT ?, ?, ?, ?, date_trunc('minute', q.quoted_at), q.ticker, q.last, q.bid, q.ask, q.open, q.high, q.low, q.previous_close,
+			q.volume, q.trades, q.traded_at, q.quoted_at
+		FROM q LEFT JOIN realtime_quotes p ON p.user_id = ? AND p.ticker = q.ticker
+		-- The statement reads realtime_quotes as it was before it: a minute is
+		-- kept only when a price changed, not for each resend of the same.
+		WHERE p.ticker IS NULL OR p.quoted_at < q.quoted_at AND (q.last, q.bid, q.ask, q.open, q.high, q.low, q.previous_close,
+			q.volume, q.trades, q.traded_at) IS DISTINCT FROM (p.last, p.bid, p.ask, p.open, p.high, p.low, p.previous_close, p.volume,
+			p.trades, p.traded_at)
 		ON CONFLICT (tenant_id, user_id, ticker, minute) DO UPDATE SET `+set+`
 		WHERE realtime_quote_minutes.quoted_at < excluded.quoted_at`,
-		string(encoded), tenant, user, realtime.Profit, received, tenant, user, realtime.Profit, received).Error
+		string(encoded), tenant, user, realtime.Profit, received, tenant, user, realtime.Profit, received, user).Error
 	if err != nil {
 		return busy("save realtime quotes", err)
 	}
@@ -146,6 +153,19 @@ func (RealtimeQuoteRepository) History(ctx context.Context, user uuid.UUID, tick
 		out[i] = r.toDomain()
 	}
 	return out, nil
+}
+
+// Count implements realtime.Quotes.
+func (RealtimeQuoteRepository) Count(ctx context.Context, user uuid.UUID) (int, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	if err := tx.Raw("SELECT count(*) FROM realtime_quotes WHERE user_id = ?", user).Scan(&n).Error; err != nil {
+		return 0, fmt.Errorf("count realtime quotes: %w", err)
+	}
+	return n, nil
 }
 
 // Prune implements realtime.Quotes.

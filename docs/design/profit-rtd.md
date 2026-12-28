@@ -1,7 +1,7 @@
 # Quotes of the user's Profit, through RTD
 
-Status: proposed. Write path and chain around the money decided; waiting for
-the approval to build.
+Status: built on 2026-12-28. See "As built" at the end for where it differs
+from the proposal.
 
 ## Goal
 
@@ -211,3 +211,39 @@ chain around the money is in, behind a user setting.
 2. `watch_quotes_checker` prefers the Profit quotes; labels in the web.
 3. `tools/profitcollector` with README, build target and tests.
 4. Options around the money in `GET /realtime/tickers`, behind a user setting.
+
+## As built
+
+- **Key:** the existing key of the `realtime` kind sends bars and quotes; no
+  new kind. It reaches `GET /realtime/tickers`, `POST /realtime/bars` and
+  `POST /realtime/quotes` only.
+- **What to follow:** `GET /api/v1/realtime/tickers` adds `options` and takes
+  `chain=true`. The setting of the chain is the collector's `--chain` flag, on
+  by default, not a setting stored in b3core.
+- **What a push keeps:** shares of the watchlist, options whose root (the
+  first four letters) is that of a watched share, and options of open trades.
+  This is checked cheaply on every push instead of rebuilding the list.
+- **History:** at the user's request the last quote of each minute is kept in
+  `realtime_quote_minutes`, pruned with `realtime.retention_days`, and read by
+  `GET /api/v1/realtime/quotes/{ticker}` (two days, at most 600). The newest
+  quote of each ticker is in `realtime_quotes`. Both tables force RLS on the
+  tenant; queries filter on the user, as `realtime_bars` does.
+- **Reads:** `GET /api/v1/realtime/quotes?tickers=` (at most 50) gives the
+  latest quote with its spread. The watchlist and the page of a share show it
+  while fresh, else the bar of MetaTrader 5.
+- **Write path:** `realtime.QuoteSink`, implemented by
+  `postgres.RealtimeQuoteRepository`: one statement for both tables after
+  `pg_advisory_xact_lock` on the user, under a 5-second `statement_timeout`.
+  A timeout, a lock timeout or a deadlock is `realtime.ErrBusy`, answered `503
+  SERVICE_BUSY` with `Retry-After: 15`. An invalid push is `400 INVALID_QUOTES`.
+- **Check:** the worker's `watch_live_checker` handles
+  `realtime.quotes.received` with `watch.CheckLive` for the user of the push,
+  and records `watch.quotes.checked`. A push that kept nothing is skipped.
+- **Collector:** `tools/profitcollector`, Go, in the main module. The book,
+  the client and the loop are tested on Linux; the COM feed and the
+  Credential Manager are Windows-only files, vetted with `GOOS=windows` in
+  `make check`. `make profitcollector` builds the `.exe`. Each quote is stamped
+  with the time of the push, since RTD keeps every value current while
+  Profit is connected; when Profit closes or fails its heartbeat the collector
+  stops pushing and opens the feed again a minute later. Checked end to end on
+  2026-12-28 against the user's Profit and a fake b3core.

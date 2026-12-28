@@ -24,6 +24,15 @@ Two sources tell the watchlist during the session, besides the check after it.
   Notifications carry `source: mt5` and `quoted_at`, shown as
   "tempo real (MT5), HH:MM".
 
+## Quotes of the user's Profit
+
+- `tools/profitcollector` reads the shares and options the user follows from
+  the RTD server of Profit Pro and sends them to `POST /api/v1/realtime/quotes`
+  every 15 seconds. See `docs/design/profit-rtd.md`.
+- On `realtime.quotes.received` the worker's `watch_live_checker` prices the
+  entries and levels of that user with quotes of the last 15 minutes, told as
+  `source: profit`, "tempo real (Profit), HH:MM".
+
 ## Entries from the delayed quotes of B3
 
 - MetaTrader 5 of brokers such as BTG has no options. The `quotes` job also

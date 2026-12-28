@@ -122,3 +122,56 @@ func TestRealtimeQuotesAreIsolated(t *testing.T) {
 		VALUES ($1, $2, 'PETR4', 'profit', now(), now(), '2026-12-22 13:00:10+00')`, a.tenant, a.id)
 	assertCode(t, err, "23514")
 }
+
+func TestTheMinutesKeepOnlyChangesAndTheUserCountsItsTickers(t *testing.T) {
+	a := seedUser(t)
+	tenant, user := uuid.MustParse(a.tenant), uuid.MustParse(a.id)
+	at := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
+	var r postgres.RealtimeQuoteRepository
+	inTenantOf(t, a.tenant)(func(ctx context.Context) error {
+		q := realtime.Quote{Ticker: "PETRA359", Bid: new(7.6), Ask: new(7.65), QuotedAt: at}
+		for i := range 3 { // sent again unchanged every five minutes
+			q.QuotedAt = at.Add(time.Duration(i) * 5 * time.Minute)
+			if err := r.Save(ctx, tenant, user, []realtime.Quote{q, {Ticker: "PETR4", Last: new(41.0), QuotedAt: q.QuotedAt}}, at); err != nil {
+				return err
+			}
+		}
+		q.QuotedAt, q.Bid = at.Add(20*time.Minute), new(7.7)
+		if err := r.Save(ctx, tenant, user, []realtime.Quote{q}, at); err != nil {
+			return err
+		}
+		history, err := r.History(ctx, user, "PETRA359", time.Time{}, 10)
+		if err != nil {
+			return err
+		}
+		if len(history) != 2 || *history[1].Bid != 7.7 {
+			return fmt.Errorf("History() = %+v", history)
+		}
+		latest, _ := r.Latest(ctx, user, []string{"PETR4"})
+		if !latest["PETR4"].QuotedAt.Equal(at.Add(10 * time.Minute)) {
+			t.Errorf("the latest is still refreshed: %+v", latest)
+		}
+		if n, err := r.Count(ctx, user); err != nil || n != 2 {
+			t.Errorf("Count() = %d, %v", n, err)
+		}
+		return nil
+	})
+}
+
+func TestOnlyListedOptionsThatStillTradeCount(t *testing.T) {
+	owner := pgtest.ConnectAsAdmin(t)
+	exec(t, owner, `INSERT INTO assets (ticker, isin, name, class, kind) VALUES ('LSTD4', 'BRLSTD', 'LSTD', 'PN', 'stock') ON CONFLICT DO NOTHING`)
+	exec(t, owner, `INSERT INTO options (ticker, expiry, underlying, kind, style, first_date, last_date) VALUES
+		('LSTDA10', '2099-01-16', 'LSTD4', 'call', 'american', '2098-01-01', '2098-12-30'),
+		('LSTDA11', '2000-01-14', 'LSTD4', 'call', 'american', '1999-01-01', '2000-01-13')
+		ON CONFLICT DO NOTHING`)
+	a := seedUser(t)
+	var got map[string]bool
+	inTenantOf(t, a.tenant)(func(ctx context.Context) (err error) {
+		got, err = postgres.MarketRepository{}.ListedOptions(ctx, []string{"LSTDA10", "LSTDA11", "LSTDA12"}, time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC))
+		return err
+	})
+	if len(got) != 1 || !got["LSTDA10"] {
+		t.Errorf("ListedOptions() = %v", got)
+	}
+}

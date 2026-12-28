@@ -1,4 +1,4 @@
-.PHONY: check fmt-check tidy-check vet test vuln web-install web-check collector-test
+.PHONY: check fmt-check tidy-check vet test vuln web-install web-check collector-test profitcollector
 
 check: fmt-check tidy-check vet test collector-test
 
@@ -10,6 +10,7 @@ tidy-check:
 
 vet:
 	go vet ./...
+	GOOS=windows go vet ./tools/profitcollector/
 
 test:
 	go test -race ./...
@@ -27,6 +28,10 @@ web-install:
 # The MetaTrader 5 collector runs on Windows; its tests need no terminal.
 collector-test:
 	python3 -I -m unittest discover -s tools/mt5collector -t tools/mt5collector
+
+# The Profit collector, built for the Windows computer next to Profit.
+profitcollector:
+	GOOS=windows GOARCH=amd64 go build -trimpath -o bin/profitcollector.exe ./tools/profitcollector
 
 web-check:
 	cd web && npm run check

@@ -46,6 +46,12 @@ type Chains interface {
 	Chain(ctx context.Context, ticker string, expiry time.Time) ([]market.OptionQuote, error)
 }
 
+// Listed tells which of some tickers are options of B3 that expire on a
+// day or later.
+type Listed interface {
+	ListedOptions(ctx context.Context, tickers []string, on time.Time) (map[string]bool, error)
+}
+
 // Followed are the tickers whose quotes a collector sends: the shares of the
 // watchlist and the options around them.
 type Followed struct {
@@ -203,14 +209,14 @@ func (uc *PushQuotes) Execute(ctx context.Context, in PushQuotesInput) (PushedQu
 		if err != nil {
 			return err
 		}
-		var keep []realtime.Quote
+		keep, err := uc.keep(ctx, in.User.UserID, in.Quotes, follows, now)
+		if err != nil {
+			return err
+		}
 		var latest time.Time
-		for _, q := range in.Quotes {
-			if follows(q.Ticker) {
-				keep = append(keep, q)
-				if q.QuotedAt.After(latest) {
-					latest = q.QuotedAt
-				}
+		for _, q := range keep {
+			if q.QuotedAt.After(latest) {
+				latest = q.QuotedAt
 			}
 		}
 		out.Kept, out.Ignored = len(keep), len(in.Quotes)-len(keep)
@@ -234,6 +240,50 @@ func (uc *PushQuotes) Execute(ctx context.Context, in PushQuotesInput) (PushedQu
 		return uc.deps.Recorder.Record(ctx, event)
 	})
 	return out, err
+}
+
+// keep takes, in the order sent, the quotes of the tickers a user follows
+// that exist, and new tickers only while the user has fewer than
+// realtime.MaxTickers stored, so that a key cannot fill the database.
+func (uc *PushQuotes) keep(ctx context.Context, user uuid.UUID, quotes []realtime.Quote, follows func(string) bool,
+	now time.Time) ([]realtime.Quote, error) {
+	var options, tickers []string
+	for _, q := range quotes {
+		tickers = append(tickers, q.Ticker)
+		if realtime.IsOption(q.Ticker) && follows(q.Ticker) {
+			options = append(options, q.Ticker)
+		}
+	}
+	listed := map[string]bool{}
+	if len(options) > 0 {
+		var err error
+		if listed, err = uc.deps.Listed.ListedOptions(ctx, options, calendar.Today(now)); err != nil {
+			return nil, err
+		}
+	}
+	stored, err := uc.deps.Quotes.Latest(ctx, user, tickers)
+	if err != nil {
+		return nil, err
+	}
+	count, err := uc.deps.Quotes.Count(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	room := realtime.MaxTickers - count
+	var out []realtime.Quote
+	for _, q := range quotes {
+		if !follows(q.Ticker) || realtime.IsOption(q.Ticker) && !listed[q.Ticker] {
+			continue
+		}
+		if _, known := stored[q.Ticker]; !known {
+			if room <= 0 {
+				continue
+			}
+			room--
+		}
+		out = append(out, q)
+	}
+	return out, nil
 }
 
 // follows tells the tickers a user follows, cheaply enough for each push:

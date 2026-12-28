@@ -59,6 +59,8 @@ type Deps struct {
 	Trades Trades
 	Ideas  Ideas
 	Chains Chains
+	// Listed tells the options that exist, so that a push stores no other.
+	Listed Listed
 }
 
 // PushInput is a push of bars by an API key of the realtime kind.

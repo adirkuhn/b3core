@@ -12,6 +12,7 @@ CLAUDE.local.md
 
 # Go
 /bin/
+*.exe
 *.test
 *.out
 coverage.*
