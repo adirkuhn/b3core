@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/adirkuhn/b3core/application"
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/realtime"
@@ -75,7 +76,7 @@ func (uc *SuggestLive) Execute(ctx context.Context, user identity.Identity, tick
 		return LiveIdeas{}, realtime.ErrNoLiveQuote
 	}
 	spot := *share.Last
-	analysis, err := uc.analyser.Execute(ctx, ticker, now)
+	analysis, err := uc.analyser.Execute(ctx, ticker, calendar.Today(now))
 	if err != nil {
 		return LiveIdeas{}, err
 	}

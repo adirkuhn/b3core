@@ -14,6 +14,9 @@ const en = {
 		'The quotes must be at most ten minutes old, once each ticker, with positive prices.',
 	'error.SERVICE_BUSY': 'The server is busy. Try again in a few seconds.',
 	'error.NO_LIVE_QUOTE': 'Your Profit has not sent this share in the last 15 minutes.',
+	'error.INVALID_LEGS': 'The legs do not match the position of the trade.',
+	'error.TELEGRAM_NOT_CONFIGURED':
+		'Telegram is not set up on this server yet. Ask an admin to set up the bot.',
 	'error.INVALID_BARS':
 		'The bars must start on a multiple of five minutes, be at most two days old and have consistent prices.',
 	'error.WATCHLIST_FULL': 'The watchlist holds at most 50 shares, and 10 entries on each. Remove one first.',
@@ -72,6 +75,9 @@ const pt: Record<keyof typeof en, string> = {
 		'As cotações devem ter no máximo dez minutos, uma por ticker, com preços positivos.',
 	'error.SERVICE_BUSY': 'O servidor está ocupado. Tente de novo em alguns segundos.',
 	'error.NO_LIVE_QUOTE': 'O teu Profit não enviou esta ação nos últimos 15 minutos.',
+	'error.INVALID_LEGS': 'As pernas não batem com a posição da operação.',
+	'error.TELEGRAM_NOT_CONFIGURED':
+		'O Telegram ainda não está configurado neste servidor. Peça a um admin para configurar o bot.',
 	'error.INVALID_BARS':
 		'As barras devem começar num múltiplo de cinco minutos, ter no máximo dois dias e preços coerentes.',
 	'error.WATCHLIST_FULL': 'O Acompanhar tem no máximo 50 ações, e 10 entradas em cada. Remova uma antes.',

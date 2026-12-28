@@ -120,3 +120,42 @@ func TestLiveIdeasNeedAFreshQuoteOfTheShare(t *testing.T) {
 		t.Errorf("stale: %v", err)
 	}
 }
+
+// freshnessAnalyser applies the rule of the analysis of an asset to its last
+// bar, then stops: the prices are outdated when that bar is older than the
+// session before the day asked.
+type freshnessAnalyser struct{ last time.Time }
+
+var errAnalysed = errors.New("analysed")
+
+func (a freshnessAnalyser) Execute(_ context.Context, _ string, day time.Time) (appmarket.Analysis, error) {
+	if market.Outdated(a.last, day) {
+		return appmarket.Analysis{}, market.ErrOutdatedPrices
+	}
+	return appmarket.Analysis{}, errAnalysed
+}
+
+type clockAt time.Time
+
+func (c clockAt) Now() time.Time { return time.Time(c) }
+
+// During the session, the last bar is the session before until the close is
+// imported: the live ideas read the day of now, not its hour.
+func TestTheLiveIdeasReadTheBarsOfTheDayOfNow(t *testing.T) {
+	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
+	for name, tc := range map[string]struct {
+		now, last time.Time
+		want      error
+	}{
+		"after a holiday":    {time.Date(2026, 12, 28, 18, 47, 0, 0, time.UTC), calendar.Date(2026, 12, 23), errAnalysed},
+		"an ordinary day":    {time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC), calendar.Date(2026, 12, 21), errAnalysed},
+		"a bar truly behind": {time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC), calendar.Date(2026, 12, 18), market.ErrOutdatedPrices},
+	} {
+		live := &liveQuotes{quotes: []realtime.Quote{{Ticker: "ABCD4", Last: new(40.0), QuotedAt: tc.now.Add(-time.Minute)}}}
+		uc := appstrategy.NewSuggestLive(&transactor{}, freshnessAnalyser{last: tc.last}, &fullChain{}, readOnly{},
+			appstrategy.RuleSource{Settings: settingsStub{}}, clockAt(tc.now), nil, live)
+		if _, err := uc.Execute(t.Context(), user, "ABCD4"); !errors.Is(err, tc.want) {
+			t.Errorf("%s: Execute() = %v, want %v", name, err, tc.want)
+		}
+	}
+}
