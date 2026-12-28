@@ -14,7 +14,6 @@ import (
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
-	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -45,7 +44,7 @@ type Suggest struct {
 	analyser    Analyser
 	market      MarketData
 	suggestions strategy.Suggestions
-	settings    settings.Repository
+	settings    RuleSource
 	recorder    events.Recorder
 	clock       application.Clock
 	ratings     Ratings
@@ -54,7 +53,7 @@ type Suggest struct {
 // NewSuggest wires the use case. Ratings may be nil: then no structure needs
 // the quality of the company.
 func NewSuggest(transactor application.Transactor, analyser Analyser, market MarketData, suggestions strategy.Suggestions,
-	settings settings.Repository, recorder events.Recorder, clock application.Clock, ratings Ratings) *Suggest {
+	settings RuleSource, recorder events.Recorder, clock application.Clock, ratings Ratings) *Suggest {
 	return &Suggest{transactor, analyser, market, suggestions, settings, recorder, clock, ratings}
 }
 
@@ -69,7 +68,7 @@ func (uc *Suggest) Execute(ctx context.Context, input SuggestInput) ([]strategy.
 	if analysis.Outdated {
 		return nil, market.ErrOutdatedPrices
 	}
-	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	rules, err := uc.settings.Rules(ctx, uc.transactor)
 	if err != nil {
 		return nil, err
 	}
@@ -116,16 +115,6 @@ func (uc *Suggest) add(ctx context.Context, input SuggestInput, analysis appmark
 		return err
 	}
 	return uc.recorder.Record(ctx, event)
-}
-
-// rulesOf reads the limits that an admin set for the suggestions.
-func rulesOf(ctx context.Context, transactor application.Transactor, repository settings.Repository) (strategy.Rules, error) {
-	var values map[string]string
-	err := transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
-		values, err = repository.All(ctx)
-		return err
-	})
-	return settings.Values(values).Rules(), err
 }
 
 func payloadOf(s strategy.Suggestion) events.SuggestionPayload {

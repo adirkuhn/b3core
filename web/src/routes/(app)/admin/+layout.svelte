@@ -12,6 +12,7 @@
 		{ href: '/admin/jobs', label: t('admin.jobs') },
 		{ href: '/admin/event-types', label: t('admin.routing') },
 		{ href: '/admin/tenants', label: t('admin.tenants') },
+		{ href: '/admin/strategies', label: t('admin.strategies') },
 		{ href: '/admin/settings', label: t('admin.settings') }
 	]);
 	// A page under a section, such as one event, belongs to its tab.

@@ -119,3 +119,35 @@ func NewTradeLegClosed(tenantID uuid.UUID, p TradeLegPayload, origin Origin, at 
 func NewTradeLegReopened(tenantID uuid.UUID, p TradeLegPayload, origin Origin, at time.Time) (Event, error) {
 	return newEvent(tradeLegReopened, tenantID, urn.New("trade", p.TradeID), origin, at, p)
 }
+
+// StrategyConfigPayload tells what an admin chose for a strategy of the
+// engine.
+type StrategyConfigPayload struct {
+	Structure  string   `json:"structure" doc:"The strategy, such as short_strangle"`
+	Enabled    bool     `json:"enabled" doc:"Whether the engine suggests it"`
+	Parameters []string `json:"parameters,omitempty" doc:"The keys of the parameters set apart from their defaults"`
+}
+
+var (
+	strategyConfigChanged = define(Definition{
+		Type: "strategy.config.changed", SchemaVersion: 1,
+		Description: "A platform admin turned a strategy of the engine on or off, or tuned its parameters.", Payload: StrategyConfigPayload{},
+	})
+	strategyConfigReset = define(Definition{
+		Type: "strategy.config.reset", SchemaVersion: 1,
+		Description: "A platform admin brought a strategy of the engine back to its defaults.", Payload: StrategyConfigPayload{},
+	})
+)
+
+// StrategyURI names a strategy of the engine.
+func StrategyURI(structure string) string { return urn.Prefix + "strategy:" + structure }
+
+// NewStrategyConfigChanged reports a new configuration of a strategy.
+func NewStrategyConfigChanged(tenantID uuid.UUID, p StrategyConfigPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(strategyConfigChanged, tenantID, StrategyURI(p.Structure), origin, at, p)
+}
+
+// NewStrategyConfigReset reports that a strategy is back to its defaults.
+func NewStrategyConfigReset(tenantID uuid.UUID, p StrategyConfigPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(strategyConfigReset, tenantID, StrategyURI(p.Structure), origin, at, p)
+}

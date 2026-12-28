@@ -1470,6 +1470,80 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/strategies:
+    get:
+      tags: [admin]
+      operationId: listCatalogStrategies
+      summary: List every strategy of the engine with what an admin chose for it
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The catalog, by family
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogStrategyList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/strategies/{strategy}:
+    get:
+      tags: [admin]
+      operationId: getCatalogStrategy
+      summary: One strategy of the catalog
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CatalogStrategyID"
+      responses:
+        "200":
+          description: The strategy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogStrategy" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/strategies/{strategy}/config:
+    put:
+      tags: [admin]
+      operationId: configureStrategy
+      summary: Turn a strategy on or off and tune its parameters
+      description: >-
+        Replaces the configuration: a parameter left out keeps its default. The engine follows it from its next run.
+        A value out of the limits of its parameter is refused with the field parameters.<key>
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CatalogStrategyID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StrategyConfig" }
+      responses:
+        "200":
+          description: The strategy with its new configuration
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogStrategy" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [admin]
+      operationId: resetStrategy
+      summary: Bring a strategy back to its defaults, on
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CatalogStrategyID"
+      responses:
+        "204":
+          description: Back to the defaults, or already there
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/admin/event-types:
     get:
       tags: [admin]
@@ -1943,6 +2017,12 @@ components:
       in: path
       required: true
       schema: { type: string, maxLength: 100, pattern: "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" }
+    CatalogStrategyID:
+      name: strategy
+      in: path
+      required: true
+      description: A strategy of the engine, such as short_strangle
+      schema: { type: string, maxLength: 64, pattern: "^[a-z][a-z0-9_]*$" }
     EventTypeFilter:
       name: type
       in: query
@@ -4230,6 +4310,58 @@ components:
       required: [value]
       properties:
         value: { type: string, minLength: 1, maxLength: 2000 }
+    CatalogStrategy:
+      type: object
+      description: A strategy of the engine, what may be tuned and what an admin chose
+      additionalProperties: false
+      required: [structure, family, unlimited_loss, enabled, configured, parameters]
+      properties:
+        structure: { $ref: "#/components/schemas/EngineStructure" }
+        family:
+          type: string
+          enum: [directional, income, volatility, rate, lines, calendars]
+          description: The group of the page. The order of the enum is the order of the page
+        unlimited_loss: { type: boolean, description: It sells a call alone, so its loss has no limit }
+        enabled: { type: boolean, description: Whether the engine suggests it }
+        configured: { type: boolean, description: An admin changed it from its defaults }
+        parameters:
+          type: array
+          maxItems: 32
+          items: { $ref: "#/components/schemas/StrategyParameter" }
+    StrategyParameter:
+      type: object
+      additionalProperties: false
+      required: [key, kind, default, min, max]
+      properties:
+        key: { type: string, maxLength: 64 }
+        kind:
+          type: string
+          enum: [delta, share, sessions, days, ratio, switch]
+          description: >-
+            delta is the size of a delta between 0 and 1; share is a fraction such as 0.05 for 5%; sessions are of
+            B3; days are calendar days; ratio multiplies; switch is 1 for on and 0 for off
+        default: { type: number }
+        min: { type: number, description: The lowest value, included }
+        max: { type: number, description: The highest value, included }
+        value: { type: number, description: The value an admin chose. Absent while the default applies }
+    CatalogStrategyList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/CatalogStrategy" } }
+    StrategyConfig:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        parameters:
+          type: object
+          maxProperties: 32
+          propertyNames: { maxLength: 64 }
+          additionalProperties: { type: number }
+          description: The values apart from the defaults, by key
     Setting:
       type: object
       description: >-

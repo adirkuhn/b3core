@@ -83,6 +83,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		return current, err
 	}
 	analyse := market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values)
+	rules := strategy.RuleSource{Settings: values, Strategies: postgres.StrategyConfigRepository{}}
 	screener := fundamentals.NewScreen(transactor, postgres.TimedFundamentals{Reader: postgres.FundamentalsRepository{Log: log}, Log: log}, values)
 	// The first screen should not pay for reading the whole market.
 	go func() {
@@ -120,14 +121,14 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		ReadGamma:    market.NewReadGamma(transactor, postgres.MarketRepository{}, postgres.MarketRepository{}),
 
 		MarketIdeas:       strategy.NewBrowseIdeas(transactor, postgres.ScenarioRepository{}),
-		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, values, recorder, now, screener),
-		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, values, now),
-		RateTrades:        strategy.NewRateTrades(transactor, analyse, postgres.MarketRepository{}, values, now),
-		FarPuts:           strategy.NewFarPuts(transactor, analyse, postgres.MarketRepository{}, values, now),
+		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, rules, recorder, now, screener),
+		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, rules, now),
+		RateTrades:        strategy.NewRateTrades(transactor, analyse, postgres.MarketRepository{}, rules, now),
+		FarPuts:           strategy.NewFarPuts(transactor, analyse, postgres.MarketRepository{}, rules, now),
 		StrategyHistory:   strategy.NewSymbolHistory(transactor, analyse, postgres.MarketRepository{}, now),
-		Backtest:          strategy.NewBacktest(transactor, analyse, postgres.MarketRepository{}, values, now, screener),
-		BacktestHistory:   strategy.NewBacktestHistory(transactor, analyse, postgres.MarketRepository{}, values, now, screener),
-		SaveStrategy:      strategy.NewSave(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, values, recorder, now),
+		Backtest:          strategy.NewBacktest(transactor, analyse, postgres.MarketRepository{}, rules, now, screener),
+		BacktestHistory:   strategy.NewBacktestHistory(transactor, analyse, postgres.MarketRepository{}, rules, now, screener),
+		SaveStrategy:      strategy.NewSave(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, rules, recorder, now),
 		IgnoreSuggestion:  strategy.NewIgnore(transactor, postgres.SuggestionRepository{}, recorder, now),
 		Suggestions:       strategy.NewBrowse(transactor, postgres.SuggestionRepository{}),
 		OpenTrade:         journal.NewOpenTrade(trades),

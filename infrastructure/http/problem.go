@@ -85,6 +85,7 @@ var expected = []struct {
 	{market.ErrOptionNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{market.ErrOutdatedPrices, http.StatusConflict, "OUTDATED_PRICES", nil},
 	{strategy.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
+	{strategy.ErrUnknownStrategy, http.StatusNotFound, "NOT_FOUND", nil},
 	{strategy.ErrNotOpen, http.StatusConflict, "ALREADY_DECIDED", nil},
 	{strategy.ErrInvalidLegs, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"legs", "INVALID_LEGS"}}},
 	{strategy.ErrNoChart, http.StatusConflict, "TOO_LITTLE_HISTORY", nil},

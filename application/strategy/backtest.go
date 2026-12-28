@@ -11,7 +11,6 @@ import (
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
-	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -58,13 +57,13 @@ type Backtest struct {
 	transactor application.Transactor
 	analyser   Analyser
 	market     BacktestData
-	settings   settings.Repository
+	settings   RuleSource
 	clock      application.Clock
 	ratings    Ratings
 }
 
 // NewBacktest wires the use case. Ratings may be nil.
-func NewBacktest(transactor application.Transactor, analyser Analyser, market BacktestData, settings settings.Repository,
+func NewBacktest(transactor application.Transactor, analyser Analyser, market BacktestData, settings RuleSource,
 	clock application.Clock, ratings Ratings) *Backtest {
 	return &Backtest{transactor, analyser, market, settings, clock, ratings}
 }
@@ -80,7 +79,7 @@ func (uc *Backtest) Execute(ctx context.Context, input BacktestInput) (Backteste
 	if err != nil {
 		return Backtested{}, err
 	}
-	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	rules, err := uc.settings.Rules(ctx, uc.transactor)
 	if err != nil {
 		return Backtested{}, err
 	}

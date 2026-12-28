@@ -2,6 +2,7 @@ package settings_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,13 +84,13 @@ func TestDefaultsAreValidAndUsed(t *testing.T) {
 	if got := (settings.Values{settings.OptionYears: "0"}).OptionsSince(today); !got.Equal(today) {
 		t.Errorf("no old options: since %v", got)
 	}
-	if got := none.Rules(); got != strategy.DefaultRules {
+	if got := none.Rules(); !reflect.DeepEqual(got, strategy.DefaultRules) {
 		t.Errorf("rules = %+v, want the defaults", got)
 	}
 	changed := settings.Values{settings.MaxDebitShare: "0.3", settings.DebitMinSessions: "25", settings.RateMinYield: "0.015",
 		settings.CheapIVRank: "0.2", settings.CheapIVPercentile: "0.25", settings.RichIVRank: "0.6", settings.RichIVPercentile: "0.7",
 		settings.ShortPremium: "on", settings.MarginShock: "0.2", settings.OptionFee: "0.001", settings.StockFee: "0.0002", settings.BoxFee: "0"}
-	if got := changed.Rules(); got != (strategy.Rules{MaxDebitShare: 0.3, DebitMinSessions: 25, RateMinYield: 0.015,
+	if got := changed.Rules(); !reflect.DeepEqual(got, strategy.Rules{MaxDebitShare: 0.3, DebitMinSessions: 25, RateMinYield: 0.015,
 		CheapRank: 0.2, CheapPercentile: 0.25, RichRank: 0.6, RichPercentile: 0.7, Premium: true, MarginShock: 0.2,
 		Fees: strategy.Fees{Option: 0.001, Stock: 0.0002}}) {
 		t.Errorf("rules = %+v", got)

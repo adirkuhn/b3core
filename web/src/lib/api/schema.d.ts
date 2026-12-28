@@ -983,6 +983,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List every strategy of the engine with what an admin chose for it */
+        get: operations["listCatalogStrategies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/strategies/{strategy}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One strategy of the catalog */
+        get: operations["getCatalogStrategy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/strategies/{strategy}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn a strategy on or off and tune its parameters
+         * @description Replaces the configuration: a parameter left out keeps its default. The engine follows it from its next run. A value out of the limits of its parameter is refused with the field parameters.<key>
+         */
+        put: operations["configureStrategy"];
+        post?: never;
+        /** Bring a strategy back to its defaults, on */
+        delete: operations["resetStrategy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/event-types": {
         parameters: {
             query?: never;
@@ -4049,6 +4104,47 @@ export interface components {
         SettingValue: {
             value: string;
         };
+        /** @description A strategy of the engine, what may be tuned and what an admin chose */
+        CatalogStrategy: {
+            structure: components["schemas"]["EngineStructure"];
+            /**
+             * @description The group of the page. The order of the enum is the order of the page
+             * @enum {string}
+             */
+            family: "directional" | "income" | "volatility" | "rate" | "lines" | "calendars";
+            /** @description It sells a call alone */
+            unlimited_loss: boolean;
+            /** @description Whether the engine suggests it */
+            enabled: boolean;
+            /** @description An admin changed it from its defaults */
+            configured: boolean;
+            parameters: components["schemas"]["StrategyParameter"][];
+        };
+        StrategyParameter: {
+            key: string;
+            /**
+             * @description delta is the size of a delta between 0 and 1; share is a fraction such as 0.05 for 5%; sessions are of B3; days are calendar days; ratio multiplies; switch is 1 for on and 0 for off
+             * @enum {string}
+             */
+            kind: "delta" | "share" | "sessions" | "days" | "ratio" | "switch";
+            default: number;
+            /** @description The lowest value */
+            min: number;
+            /** @description The highest value */
+            max: number;
+            /** @description The value an admin chose. Absent while the default applies */
+            value?: number;
+        };
+        CatalogStrategyList: {
+            items: components["schemas"]["CatalogStrategy"][];
+        };
+        StrategyConfig: {
+            enabled: boolean;
+            /** @description The values apart from the defaults, by key */
+            parameters?: {
+                [key: string]: number;
+            };
+        };
         /** @description A setting, with what the admin screen needs to group it and to offer the right input. The server checks every value against the same kind and bounds */
         Setting: {
             key: string;
@@ -4283,6 +4379,8 @@ export interface components {
         Date: string;
         Job: string;
         SettingKey: string;
+        /** @description A strategy of the engine, such as short_strangle */
+        CatalogStrategyID: string;
         EventTypeFilter: string;
         TenantFilter: string;
         DeadLetterStatusFilter: components["schemas"]["DeadLetterStatus"];
@@ -6035,6 +6133,113 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Removed or not set */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCatalogStrategies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalog, by family */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogStrategyList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalogStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A strategy of the engine, such as short_strangle */
+                strategy: components["parameters"]["CatalogStrategyID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The strategy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogStrategy"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    configureStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A strategy of the engine, such as short_strangle */
+                strategy: components["parameters"]["CatalogStrategyID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrategyConfig"];
+            };
+        };
+        responses: {
+            /** @description The strategy with its new configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogStrategy"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    resetStrategy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A strategy of the engine, such as short_strangle */
+                strategy: components["parameters"]["CatalogStrategyID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Back to the defaults, or already there */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -173,7 +173,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 
 	ana, rui := seedUser(t), seedUser(t)
 	analyse := appmarket.NewAnalyseAsset(app, prices, plain)
-	suggest := appstrategy.NewSuggest(app, analyse, prices, suggestions, plain, recorder, clock, nil)
+	suggest := appstrategy.NewSuggest(app, analyse, prices, suggestions, appstrategy.RuleSource{Settings: plain}, recorder, clock, nil)
 	origin := events.Origin{ActorURI: identity.URI(ana.identity().UserID), CorrelationID: uuid.New()}
 	found, err := suggest.Execute(t.Context(), appstrategy.SuggestInput{User: ana.identity(), Ticker: "ABCD4", Origin: origin})
 	if err != nil || len(found) == 0 {
@@ -215,7 +215,7 @@ func TestFromScenariosToJournal(t *testing.T) {
 	}
 
 	// Strategies built by hand: any number a day, apart from the engine's.
-	save := appstrategy.NewSave(app, analyse, prices, suggestions, plain, recorder, clock)
+	save := appstrategy.NewSave(app, analyse, prices, suggestions, appstrategy.RuleSource{Settings: plain}, recorder, clock)
 	orders := make([]strategy.Order, len(first.Legs))
 	for i, l := range first.Legs {
 		orders[i] = strategy.Order{Side: l.Side, Ticker: l.Ticker, Quantity: 200 * (i + 1)}
@@ -479,7 +479,7 @@ func TestBacktestFollowsTheIdeasOfAPastSession(t *testing.T) {
 	plain := postgres.NewSettingsRepository(nil)
 	var prices postgres.MarketRepository
 	clock := fixedClock{dates[len(dates)-1].Add(20 * time.Hour)}
-	backtest := appstrategy.NewBacktest(app, appmarket.NewAnalyseAsset(app, prices, plain), prices, plain, clock, nil)
+	backtest := appstrategy.NewBacktest(app, appmarket.NewAnalyseAsset(app, prices, plain), prices, appstrategy.RuleSource{Settings: plain}, clock, nil)
 	user := seedUser(t).identity()
 
 	got, err := backtest.Execute(t.Context(), appstrategy.BacktestInput{User: user, Ticker: "ABCD4", Date: dates[70]})

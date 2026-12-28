@@ -56,7 +56,7 @@ func TestBacktestHistoryEntersOnceAWeek(t *testing.T) {
 	} {
 		a := &datedAnalyser{}
 		data := &listedPrices{sessions: tt.sessions}
-		got, err := appstrategy.NewBacktestHistory(&transactor{}, a, data, settingsStub{}, clock{}, nil).Execute(context.Background(),
+		got, err := appstrategy.NewBacktestHistory(&transactor{}, a, data, appstrategy.RuleSource{Settings: settingsStub{}}, clock{}, nil).Execute(context.Background(),
 			appstrategy.HistoryInput{User: user, Ticker: "ABCD4", Structure: strategy.BullPutSpread})
 		if err != nil {
 			t.Fatal(err)
@@ -95,7 +95,7 @@ func TestBacktestHistoryRatesTheCompany(t *testing.T) {
 		fail bool
 	}{{fundamentals.ErrUnknownCompany, false}, {errors.New("down"), true}} {
 		var asked []string
-		_, err := appstrategy.NewBacktestHistory(&transactor{}, &datedAnalyser{}, &listedPrices{sessions: 10}, settingsStub{}, clock{},
+		_, err := appstrategy.NewBacktestHistory(&transactor{}, &datedAnalyser{}, &listedPrices{sessions: 10}, appstrategy.RuleSource{Settings: settingsStub{}}, clock{},
 			ratingsStub{tt.err, &asked}).Execute(context.Background(), appstrategy.HistoryInput{User: user, Ticker: "ABCD4", Structure: strategy.ShortPut})
 		if (err != nil) != tt.fail || !slices.Equal(asked, []string{"ABCD4"}) {
 			t.Errorf("%v: err %v, asked %v", tt.err, err, asked)
@@ -114,7 +114,7 @@ func (panickingAnalyser) Execute(context.Context, string, time.Time) (appmarket.
 // would end the process: it becomes the error of the backtest.
 func TestBacktestHistoryTurnsAPanicIntoAnError(t *testing.T) {
 	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
-	_, err := appstrategy.NewBacktestHistory(&transactor{}, panickingAnalyser{}, &listedPrices{sessions: 30}, settingsStub{}, clock{}, nil).
+	_, err := appstrategy.NewBacktestHistory(&transactor{}, panickingAnalyser{}, &listedPrices{sessions: 30}, appstrategy.RuleSource{Settings: settingsStub{}}, clock{}, nil).
 		Execute(context.Background(), appstrategy.HistoryInput{User: user, Ticker: "ABCD4", Structure: strategy.BullPutSpread})
 	if err == nil || !strings.Contains(err.Error(), "index out of range") {
 		t.Errorf("err = %v", err)

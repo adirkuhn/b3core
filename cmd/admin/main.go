@@ -14,6 +14,7 @@ import (
 	"github.com/adirkuhn/b3core/application/jobs"
 	"github.com/adirkuhn/b3core/application/observability"
 	"github.com/adirkuhn/b3core/application/settings"
+	"github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/application/tenancy"
 	"github.com/adirkuhn/b3core/infrastructure/clock"
 	"github.com/adirkuhn/b3core/infrastructure/consumers"
@@ -77,6 +78,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		ListSettings:      settings.NewListSettings(transactor, values),
 		ChangeSetting:     settings.NewChangeSetting(transactor, values, recorder, now),
 		ResetSetting:      settings.NewResetSetting(transactor, values, recorder, now),
+		Strategies:        strategy.NewListStrategies(transactor, postgres.StrategyConfigRepository{}),
+		ConfigureStrategy: strategy.NewConfigureStrategy(transactor, postgres.StrategyConfigRepository{}, recorder, now),
+		ResetStrategy:     strategy.NewResetStrategy(transactor, postgres.StrategyConfigRepository{}, recorder, now),
 		Queries:           postgres.NewObservabilityQueries(db),
 		RetryDeadLetter:   observability.NewRetryDeadLetter(transactor, deadLetters, recorder, now),
 		ArchiveDeadLetter: observability.NewArchiveDeadLetter(transactor, deadLetters, recorder, now),

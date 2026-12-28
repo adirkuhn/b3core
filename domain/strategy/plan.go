@@ -33,6 +33,9 @@ type Rules struct {
 	Premium bool
 	// Fees are the rates of B3 that the returns of an idea are net of.
 	Fees Fees
+	// Strategies are what an admin chose for each strategy; one left out is
+	// on, with its defaults.
+	Strategies map[Structure]Config
 }
 
 // DefaultRules apply while no admin has changed them.

@@ -11,7 +11,6 @@ import (
 	"github.com/adirkuhn/b3core/application"
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/identity"
-	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -65,7 +64,7 @@ type BacktestHistory struct {
 }
 
 // NewBacktestHistory wires the use case.
-func NewBacktestHistory(transactor application.Transactor, analyser Analyser, market HistoryData, settings settings.Repository,
+func NewBacktestHistory(transactor application.Transactor, analyser Analyser, market HistoryData, settings RuleSource,
 	clock application.Clock, ratings Ratings) *BacktestHistory {
 	return &BacktestHistory{NewBacktest(transactor, analyser, market, settings, clock, ratings), market}
 }
@@ -88,7 +87,7 @@ func (uc *BacktestHistory) Execute(ctx context.Context, input HistoryInput) (His
 		return result, nil
 	}
 	result.From, result.To = &dates[0], &dates[len(dates)-1]
-	rules, err := rulesOf(ctx, uc.backtest.transactor, uc.backtest.settings)
+	rules, err := uc.backtest.settings.Rules(ctx, uc.backtest.transactor)
 	if err != nil {
 		return History{}, err
 	}

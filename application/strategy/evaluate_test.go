@@ -90,7 +90,7 @@ func TestEvaluate(t *testing.T) {
 	data := &marketData{}
 	tx := &transactor{}
 	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
-	uc := appstrategy.NewEvaluate(tx, analyser{volatility: &volatility}, data, settingsStub{}, clock{})
+	uc := appstrategy.NewEvaluate(tx, analyser{volatility: &volatility}, data, appstrategy.RuleSource{Settings: settingsStub{}}, clock{})
 	orders := []strategy.Order{{Side: strategy.Buy, Ticker: "ABCDA40", Quantity: 100}, {Side: strategy.Sell, Ticker: "ABCDA44", Quantity: 100}}
 
 	got, err := uc.Execute(context.Background(), appstrategy.EvaluateInput{User: user, Ticker: "ABCD4", Orders: orders})
@@ -108,7 +108,7 @@ func TestEvaluate(t *testing.T) {
 	}
 
 	// Without a volatility the probability stays unknown, and the rest is still measured.
-	got, err = appstrategy.NewEvaluate(tx, analyser{}, &marketData{}, settingsStub{}, clock{}).Execute(context.Background(), appstrategy.EvaluateInput{User: user, Ticker: "ABCD4", Orders: orders})
+	got, err = appstrategy.NewEvaluate(tx, analyser{}, &marketData{}, appstrategy.RuleSource{Settings: settingsStub{}}, clock{}).Execute(context.Background(), appstrategy.EvaluateInput{User: user, Ticker: "ABCD4", Orders: orders})
 	if err != nil || got.Probability != nil || got.MaxLoss == nil {
 		t.Errorf("without volatility: %+v, %v", got, err)
 	}
@@ -117,7 +117,7 @@ func TestEvaluate(t *testing.T) {
 	if !errors.Is(err, strategy.ErrInvalidLegs) {
 		t.Errorf("no legs: %v", err)
 	}
-	_, err = appstrategy.NewEvaluate(tx, analyser{err: market.ErrAssetNotFound}, data, settingsStub{}, clock{}).Execute(context.Background(), appstrategy.EvaluateInput{User: user, Ticker: "ZZZZ4", Orders: orders})
+	_, err = appstrategy.NewEvaluate(tx, analyser{err: market.ErrAssetNotFound}, data, appstrategy.RuleSource{Settings: settingsStub{}}, clock{}).Execute(context.Background(), appstrategy.EvaluateInput{User: user, Ticker: "ZZZZ4", Orders: orders})
 	if !errors.Is(err, market.ErrAssetNotFound) {
 		t.Errorf("unknown asset: %v", err)
 	}
@@ -129,11 +129,11 @@ func TestOutdatedPricesBuildNothing(t *testing.T) {
 	old := analyser{volatility: &volatility, chart: &chart.Analysis{Regime: chart.Uptrend}, outdated: true}
 	user := identity.Identity{UserID: uuid.New(), TenantID: uuid.New()}
 	orders := []strategy.Order{{Side: strategy.Buy, Ticker: "ABCDA40", Quantity: 100}}
-	_, evaluated := appstrategy.NewEvaluate(&transactor{}, old, &marketData{}, settingsStub{}, clock{}).
+	_, evaluated := appstrategy.NewEvaluate(&transactor{}, old, &marketData{}, appstrategy.RuleSource{Settings: settingsStub{}}, clock{}).
 		Execute(t.Context(), appstrategy.EvaluateInput{User: user, Ticker: "ABCD4", Orders: orders})
-	_, saved := appstrategy.NewSave(&transactor{}, old, &marketData{}, nil, settingsStub{}, nil, clock{}).
+	_, saved := appstrategy.NewSave(&transactor{}, old, &marketData{}, nil, appstrategy.RuleSource{Settings: settingsStub{}}, nil, clock{}).
 		Execute(t.Context(), appstrategy.SaveInput{User: user, Ticker: "ABCD4", Orders: orders})
-	_, suggested := appstrategy.NewSuggest(&transactor{}, old, &marketData{}, nil, nil, nil, clock{}, nil).
+	_, suggested := appstrategy.NewSuggest(&transactor{}, old, &marketData{}, nil, appstrategy.RuleSource{}, nil, clock{}, nil).
 		Execute(t.Context(), appstrategy.SuggestInput{User: user, Ticker: "ABCD4"})
 	for name, err := range map[string]error{"evaluate": evaluated, "save": saved, "suggest": suggested} {
 		if !errors.Is(err, market.ErrOutdatedPrices) {

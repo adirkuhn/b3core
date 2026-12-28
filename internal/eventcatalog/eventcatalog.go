@@ -51,6 +51,14 @@ func typeName(t reflect.Type) (string, error) {
 		return "integer", nil
 	case reflect.Float64:
 		return "number", nil
+	case reflect.Bool:
+		return "boolean", nil
+	case reflect.Slice:
+		value, err := typeName(t.Elem())
+		if err != nil {
+			return "", fmt.Errorf("unsupported payload type %s", t)
+		}
+		return "array of " + value, nil
 	case reflect.Map:
 		value, err := typeName(t.Elem())
 		if t.Key().Kind() != reflect.String || err != nil {

@@ -491,6 +491,32 @@ A platform admin removed the value of a setting.
 |---|---|---|
 | `key` | string | The setting. Its value is left out on purpose |
 
+## `strategy.config.changed`
+
+A platform admin turned a strategy of the engine on or off, or tuned its parameters.
+
+- Subject: `b3lab.events.strategy.config.changed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `structure` | string | The strategy, such as short_strangle |
+| `enabled` | boolean | Whether the engine suggests it |
+| `parameters` | array of string | The keys of the parameters set apart from their defaults |
+
+## `strategy.config.reset`
+
+A platform admin brought a strategy of the engine back to its defaults.
+
+- Subject: `b3lab.events.strategy.config.reset`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `structure` | string | The strategy, such as short_strangle |
+| `enabled` | boolean | Whether the engine suggests it |
+| `parameters` | array of string | The keys of the parameters set apart from their defaults |
+
 ## `strategy.scenarios.updated`
 
 Past scenarios were created or settled.

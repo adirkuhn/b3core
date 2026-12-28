@@ -11,7 +11,6 @@ import (
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
-	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -51,12 +50,12 @@ type RateTrades struct {
 	transactor application.Transactor
 	analyser   Analyser
 	market     MarketData
-	settings   settings.Repository
+	settings   RuleSource
 	clock      application.Clock
 }
 
 // NewRateTrades wires the use case.
-func NewRateTrades(transactor application.Transactor, analyser Analyser, market MarketData, settings settings.Repository,
+func NewRateTrades(transactor application.Transactor, analyser Analyser, market MarketData, settings RuleSource,
 	clock application.Clock) *RateTrades {
 	return &RateTrades{transactor, analyser, market, settings, clock}
 }
@@ -84,7 +83,7 @@ func (uc *RateTrades) Execute(ctx context.Context, in RateTradesInput) (RateTrad
 	if err != nil {
 		return RateTradeList{}, err
 	}
-	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	rules, err := uc.settings.Rules(ctx, uc.transactor)
 	if err != nil {
 		return RateTradeList{}, fmt.Errorf("rate trades: settings: %w", err)
 	}

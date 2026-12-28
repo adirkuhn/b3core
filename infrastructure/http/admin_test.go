@@ -15,8 +15,10 @@ import (
 
 	"github.com/adirkuhn/b3core/application/observability"
 	appsettings "github.com/adirkuhn/b3core/application/settings"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
 	domain "github.com/adirkuhn/b3core/domain/observability"
 	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
 	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
 )
 
@@ -33,6 +35,8 @@ type adminFakes struct {
 	archived   observability.DeadLetterInput
 	events     observability.EventFilter
 	deadLetter observability.DeadLetterFilter
+	configured appstrategy.ConfigureStrategyInput
+	resetOne   appstrategy.ResetStrategyInput
 }
 
 type (
@@ -94,6 +98,7 @@ func adminRouter(t *testing.T, user *fakes, f *adminFakes) http.Handler {
 	router, err := httpapi.NewAdminRouter(httpapi.Admin{
 		Base: base(), SetUp: fakeSetUp{user}, Authenticate: fakeAuthenticate{user}, Queries: f,
 		ListSettings: fakeList{f}, ChangeSetting: fakeChange{f}, ResetSetting: fakeReset{f},
+		Strategies: fakeCatalog{f}, ConfigureStrategy: fakeConfigure{f}, ResetStrategy: fakeResetStrategy{f},
 		RetryDeadLetter: fakeRetry{f}, ArchiveDeadLetter: fakeArchive{f},
 		Jobs: &f.jobs, RequestRun: fakeRequestRun{&f.jobs},
 		Consumers: map[string][]string{"observability.dead_letter.retried": {"dead_letter_retrier"}},
@@ -117,6 +122,10 @@ var adminRoutes = []struct {
 	{"GET", "/api/v1/admin/settings", "", 200},
 	{"PUT", "/api/v1/admin/settings/google.client_id", `{"value":"id"}`, 204},
 	{"DELETE", "/api/v1/admin/settings/google.client_id", "", 204},
+	{"GET", "/api/v1/admin/strategies", "", 200},
+	{"GET", "/api/v1/admin/strategies/short_strangle", "", 200},
+	{"PUT", "/api/v1/admin/strategies/short_strangle/config", `{"enabled":false,"parameters":{"sold_delta":0.25}}`, 200},
+	{"DELETE", "/api/v1/admin/strategies/short_strangle/config", "", 204},
 	{"GET", "/api/v1/admin/event-types", "", 200},
 	{"GET", "/api/v1/admin/events", "", 200},
 	{"GET", "/api/v1/admin/events/" + adminID, "", 200},
@@ -177,6 +186,10 @@ func TestAdminErrorsAndLimits(t *testing.T) {
 		"unknown setting":  {"PUT", "/api/v1/admin/settings/a.b", `{"value":"x"}`, settings.ErrUnknownKey, 404, "NOT_FOUND"},
 		"invalid setting":  {"PUT", "/api/v1/admin/settings/a.b", `{"value":"x"}`, settings.ErrInvalidValue, 400, "VALIDATION_FAILED"},
 		"empty setting":    {"PUT", "/api/v1/admin/settings/a.b", `{"value":""}`, nil, 400, "VALIDATION_FAILED"},
+		"unknown strategy": {"GET", "/api/v1/admin/strategies/nothing", "", strategy.ErrUnknownStrategy, 404, "NOT_FOUND"},
+		"no enabled":       {"PUT", "/api/v1/admin/strategies/box/config", `{"parameters":{}}`, nil, 400, "VALIDATION_FAILED"},
+		"bad parameter": {"PUT", "/api/v1/admin/strategies/box/config", `{"enabled":true,"parameters":{"x":1}}`,
+			&strategy.InvalidConfigError{Structure: strategy.Box, Parameter: "x"}, 400, "VALIDATION_FAILED"},
 		"unknown event":    {"GET", "/api/v1/admin/events/" + adminID, "", observability.ErrEventNotFound, 404, "NOT_FOUND"},
 		"bad event ID":     {"GET", "/api/v1/admin/events/x", "", nil, 400, "INVALID_PARAMETER"},
 		"bad cursor":       {"GET", "/api/v1/admin/events?cursor=x", "", observability.ErrInvalidCursor, 400, "INVALID_PARAMETER"},

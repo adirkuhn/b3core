@@ -11,7 +11,6 @@ import (
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
 	"github.com/adirkuhn/b3core/domain/pricing"
-	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -40,12 +39,12 @@ type Evaluate struct {
 	transactor application.Transactor
 	analyser   Analyser
 	market     MarketData
-	settings   settings.Repository
+	settings   RuleSource
 	clock      application.Clock
 }
 
 // NewEvaluate wires the use case.
-func NewEvaluate(transactor application.Transactor, analyser Analyser, market MarketData, settings settings.Repository,
+func NewEvaluate(transactor application.Transactor, analyser Analyser, market MarketData, settings RuleSource,
 	clock application.Clock) *Evaluate {
 	return &Evaluate{transactor, analyser, market, settings, clock}
 }
@@ -60,7 +59,7 @@ func (uc *Evaluate) Execute(ctx context.Context, input EvaluateInput) (Evaluatio
 	if analysis.Outdated {
 		return Evaluation{}, market.ErrOutdatedPrices
 	}
-	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	rules, err := uc.settings.Rules(ctx, uc.transactor)
 	if err != nil {
 		return Evaluation{}, fmt.Errorf("price strategy: settings: %w", err)
 	}

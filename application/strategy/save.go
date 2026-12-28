@@ -11,7 +11,6 @@ import (
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
-	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
@@ -37,14 +36,14 @@ type Save struct {
 	analyser    Analyser
 	market      MarketData
 	suggestions strategy.Suggestions
-	settings    settings.Repository
+	settings    RuleSource
 	recorder    events.Recorder
 	clock       application.Clock
 }
 
 // NewSave wires the use case.
 func NewSave(transactor application.Transactor, analyser Analyser, market MarketData, suggestions strategy.Suggestions,
-	settings settings.Repository, recorder events.Recorder, clock application.Clock) *Save {
+	settings RuleSource, recorder events.Recorder, clock application.Clock) *Save {
 	return &Save{transactor, analyser, market, suggestions, settings, recorder, clock}
 }
 
@@ -62,7 +61,7 @@ func (uc *Save) Execute(ctx context.Context, input SaveInput) (Saved, error) {
 	if analysis.Chart == nil {
 		return Saved{}, strategy.ErrNoChart
 	}
-	rules, err := rulesOf(ctx, uc.transactor, uc.settings)
+	rules, err := uc.settings.Rules(ctx, uc.transactor)
 	if err != nil {
 		return Saved{}, fmt.Errorf("save strategy: settings: %w", err)
 	}

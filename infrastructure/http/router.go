@@ -214,6 +214,19 @@ type (
 	ResetSetting interface {
 		Execute(ctx context.Context, input settings.ResetSettingInput) error
 	}
+	// Strategies reads the catalog of the strategies of the engine.
+	Strategies interface {
+		List(ctx context.Context) ([]appstrategy.CatalogEntry, error)
+		Get(ctx context.Context, s strategy.Structure) (appstrategy.CatalogEntry, error)
+	}
+	// ConfigureStrategy turns a strategy on or off and tunes it.
+	ConfigureStrategy interface {
+		Execute(ctx context.Context, input appstrategy.ConfigureStrategyInput) (appstrategy.CatalogEntry, error)
+	}
+	// ResetStrategy brings a strategy back to its defaults.
+	ResetStrategy interface {
+		Execute(ctx context.Context, input appstrategy.ResetStrategyInput) error
+	}
 	// Signals lists the signals of the recent scans.
 	Signals interface {
 		List(ctx context.Context, f chart.SignalFilter) ([]chart.ListedSignal, int, error)
@@ -356,6 +369,10 @@ type Admin struct {
 	ChangeSetting ChangeSetting
 	ResetSetting  ResetSetting
 
+	Strategies        Strategies
+	ConfigureStrategy ConfigureStrategy
+	ResetStrategy     ResetStrategy
+
 	Queries           observability.Queries
 	RetryDeadLetter   ResolveDeadLetter
 	ArchiveDeadLetter ResolveDeadLetter
@@ -462,6 +479,10 @@ func NewAdminRouter(d Admin) (*gin.Engine, error) {
 	admin.GET("/settings", d.listSettings)
 	admin.PUT("/settings/:key", d.changeSetting)
 	admin.DELETE("/settings/:key", d.resetSetting)
+	admin.GET("/strategies", d.listStrategies)
+	admin.GET("/strategies/:strategy", d.getStrategy)
+	admin.PUT("/strategies/:strategy/config", d.configureStrategy)
+	admin.DELETE("/strategies/:strategy/config", d.resetStrategy)
 	admin.GET("/jobs", d.listJobs)
 	admin.GET("/jobs/:job/runs", d.listJobRuns)
 	admin.POST("/jobs/:job/runs", d.requestJobRun)

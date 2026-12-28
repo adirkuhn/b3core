@@ -393,7 +393,8 @@ func structuresFor(s Situation, sessionsToExpiry int, trigger *chart.Setup, wall
 	}
 	add(volatilityStructures(s, bracket)...)
 	out = append(append(first, out...), lineStructuresFor(s, bracket, walls)...)
-	return append(out, premiumStructures(s, bracket)...)
+	out = append(out, premiumStructures(s, bracket)...)
+	return slices.DeleteFunc(out, func(structure Structure) bool { return !s.Rules.On(structure) })
 }
 
 // lineStructuresFor are the THLs, which want a fair or rich volatility: the
