@@ -50,6 +50,13 @@ func (f *fakeQuotes) Underlying(_ context.Context, user identity.Identity, share
 	return []realtime.Quote{{Ticker: share, Last: new(41.0), QuotedAt: at}, {Ticker: "PETRA359", Bid: new(7.66), Ask: new(7.71), QuotedAt: at}}, nil
 }
 
+func (f *fakeQuotes) Stats(_ context.Context, user identity.Identity, share string) (apprealtime.Stats, error) {
+	f.user, f.asked = user, []string{share}
+	median, p90 := 0.04, 0.09
+	return apprealtime.Stats{Volatility: new(0.28), Minutes: 420,
+		Spreads: []realtime.SpreadStat{{Ticker: "PETRA41", Minutes: 300, BothSides: 280, Median: &median, P90: &p90}}}, nil
+}
+
 func (f *fakeQuotes) History(_ context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error) {
 	f.user, f.asked = user, []string{ticker}
 	return []realtime.Quote{{Ticker: ticker, Bid: new(7.66), QuotedAt: time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)}}, nil
@@ -134,6 +141,9 @@ func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
 		"a bad expiry":        {nil, "GET", "/realtime/chain/PETR4?expiry=soon", "", 400, "INVALID_PARAMETER"},
 		"a chain of a key":    {&profit, "GET", "/realtime/chain/PETR4", "", 403, "REALTIME_KEY"},
 		"live ideas":          {nil, "POST", "/realtime/suggestions/PETR4", "", 200, ""},
+		"stats":               {nil, "GET", "/realtime/stats/PETR4", "", 200, ""},
+		"stats of an option":  {nil, "GET", "/realtime/stats/PETRA41", "", 400, "INVALID_PARAMETER"},
+		"stats of a key":      {&profit, "GET", "/realtime/stats/PETR4", "", 403, "REALTIME_KEY"},
 		"no live ideas":       {nil, "POST", "/realtime/suggestions/VALE3", "", 409, "NO_LIVE_QUOTE"},
 		"ideas of an option":  {nil, "POST", "/realtime/suggestions/PETRA41", "", 400, "INVALID_PARAMETER"},
 		"live ideas of a key": {&profit, "POST", "/realtime/suggestions/PETR4", "", 403, "REALTIME_KEY"},

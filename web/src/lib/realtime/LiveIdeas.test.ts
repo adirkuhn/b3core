@@ -50,3 +50,9 @@ it('says when nothing fits', () => {
 	render(LiveIdeas, { props: { ideas: { ...ideas, items: [] } } });
 	expect(screen.getByText('No idea fits at the prices of now.')).toBeTruthy();
 });
+
+it('warns of a leg whose book was thin over the minutes kept', () => {
+	const spreads = new Map([['PETRA44', { ticker: 'PETRA44', minutes: 300, both_sides: 200, median: 0.15 }]]);
+	render(LiveIdeas, { props: { ideas, spreads } });
+	expect(screen.getByText('thin book: median spread 15.0%')).toBeTruthy();
+});

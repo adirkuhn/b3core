@@ -377,3 +377,49 @@ func (uc *ReadQuotes) Underlying(ctx context.Context, user identity.Identity, sh
 	}
 	return out, nil
 }
+
+// MaxStatsMinutes is the most minutes of a share the stats read: two
+// sessions of seven hours.
+const MaxStatsMinutes = 840
+
+// Stats measures the minutes kept of a share and its options.
+type Stats struct {
+	// Volatility is the realized volatility of the share, nil with too few
+	// minutes.
+	Volatility *float64
+	// Minutes is how many minutes of the share were read.
+	Minutes int
+	Spreads []realtime.SpreadStat
+}
+
+// Stats returns the realized volatility of a share over the minutes kept and
+// the spread of each of its options. It returns realtime.ErrInvalid for a
+// ticker that is not a share.
+func (uc *ReadQuotes) Stats(ctx context.Context, user identity.Identity, share string) (Stats, error) {
+	if !realtime.IsTicker(share) || realtime.IsOption(share) {
+		return Stats{}, realtime.ErrInvalid
+	}
+	from := uc.deps.Clock.Now().Add(-realtime.Window)
+	var out Stats
+	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
+		minutes, err := uc.deps.Quotes.History(ctx, user.UserID, share, from, MaxStatsMinutes)
+		if err != nil {
+			return err
+		}
+		out.Minutes = len(minutes)
+		if v, ok := realtime.RealizedVolatility(minutes); ok {
+			out.Volatility = &v
+		}
+		spreads, err := uc.deps.Quotes.SpreadStats(ctx, user.UserID, share[:4], from, realtime.MaxTickers)
+		if err != nil {
+			return err
+		}
+		for _, s := range spreads {
+			if realtime.IsOption(s.Ticker) {
+				out.Spreads = append(out.Spreads, s)
+			}
+		}
+		return nil
+	})
+	return out, err
+}

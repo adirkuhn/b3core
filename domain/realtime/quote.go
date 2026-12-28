@@ -144,6 +144,10 @@ type Quotes interface {
 	// Family returns the latest quotes of the tickers that start with a root,
 	// quoted at a time or later, in the order of the tickers, at most limit.
 	Family(ctx context.Context, user uuid.UUID, root string, since time.Time, limit int) ([]Quote, error)
+	// SpreadStats measures the spread of each ticker that starts with a root
+	// over its minutes from a time, in the order of the tickers, at most
+	// limit of them; tickers that never had both sides are left out.
+	SpreadStats(ctx context.Context, user uuid.UUID, root string, from time.Time, limit int) ([]SpreadStat, error)
 	// Count returns how many tickers of a user are stored.
 	Count(ctx context.Context, user uuid.UUID) (int, error)
 	// Prune removes the quotes of a user read before a time.

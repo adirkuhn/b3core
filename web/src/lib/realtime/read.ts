@@ -22,3 +22,11 @@ export async function readLiveChain(
 	);
 	return new Map(got.items.map((o) => [o.ticker, o]));
 }
+
+/** The realized volatility of a share and the spreads of its options, by ticker. Rejects on failure. */
+export async function readStats(
+	share: string
+): Promise<{ volatility?: number; spreads: Map<string, Schemas['SpreadStat']> }> {
+	const got = await call(api.GET('/api/v1/realtime/stats/{ticker}', { params: { path: { ticker: share } } }));
+	return { volatility: got.volatility, spreads: new Map(got.spreads.map((s) => [s.ticker, s])) };
+}

@@ -79,3 +79,15 @@ it('shows the IV and delta at the live spot in bold where they were valued', () 
 	expect(screen.getByText('31.4%').className).toContain('live');
 	expect(screen.getByText('0.55').className).toContain('live');
 });
+
+it('tells the median spread of each option and marks a thin book', () => {
+	const spreads = new Map([
+		['PETRA41', { ticker: 'PETRA41', minutes: 300, both_sides: 280, median: 0.04 }],
+		['PETRM41', { ticker: 'PETRM41', minutes: 300, both_sides: 100, median: 0.2 }]
+	]);
+	render(OptionChain, {
+		props: { options: [option('PETRA41', 'call', 41), option('PETRM41', 'put', 41)], spot: 41, spreads }
+	});
+	expect(screen.getByText('median spread 4.0%')).toBeTruthy();
+	expect(screen.getByText('median spread 20.0%').parentElement?.className).toContain('thin');
+});

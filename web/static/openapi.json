@@ -1684,6 +1684,45 @@
 				}
 			}
 		},
+		"/api/v1/realtime/stats/{ticker}": {
+			"get": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "getRealtimeStats",
+				"summary": "Measure the minutes that your Profit sent of a share and its options in the last two days",
+				"description": "The realized volatility of the share, from the squared moves between its minutes within each session, and for each of its options that had both sides, the median and 90th percentile of the spread as a share of the mid.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The measures",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimeStats"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/realtime/{ticker}": {
 			"get": {
 				"tags": [
@@ -8923,6 +8962,94 @@
 						"type": "string",
 						"format": "date-time",
 						"description": "When Profit quoted it"
+					}
+				}
+			},
+			"RealtimeStats": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"source",
+					"minutes",
+					"spreads"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"source": {
+						"type": "string",
+						"enum": [
+							"profit"
+						]
+					},
+					"minutes": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Minutes of the share read"
+					},
+					"volatility": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Yearly realized volatility of the share. Absent with fewer than 30 moves"
+					},
+					"spreads": {
+						"type": "array",
+						"maxItems": 1000,
+						"items": {
+							"$ref": "#/components/schemas/SpreadStat"
+						}
+					}
+				},
+				"example": {
+					"ticker": "PETR4",
+					"source": "profit",
+					"minutes": 420,
+					"volatility": 0.28,
+					"spreads": [
+						{
+							"ticker": "PETRA41",
+							"minutes": 300,
+							"both_sides": 280,
+							"median": 0.04,
+							"p90": 0.09
+						}
+					]
+				}
+			},
+			"SpreadStat": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"minutes",
+					"both_sides"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/QuoteTicker"
+					},
+					"minutes": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Minutes kept",
+						"each when a price changed": null
+					},
+					"both_sides": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Minutes with a bid and an ask"
+					},
+					"median": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Median spread as a share of the mid, such as 0.04 for 4%"
+					},
+					"p90": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The spread that 90% of the minutes stayed under"
 					}
 				}
 			},

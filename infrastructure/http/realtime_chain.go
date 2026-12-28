@@ -151,3 +151,38 @@ func viewLiveIdea(idea appstrategy.LiveIdea) liveIdeaView {
 	}
 	return out
 }
+
+type spreadStatView struct {
+	Ticker    string   `json:"ticker"`
+	Minutes   int      `json:"minutes"`
+	BothSides int      `json:"both_sides"`
+	Median    *float64 `json:"median,omitempty"`
+	P90       *float64 `json:"p90,omitempty"`
+}
+
+type realtimeStatsView struct {
+	Ticker     string           `json:"ticker"`
+	Source     string           `json:"source"`
+	Minutes    int              `json:"minutes"`
+	Volatility *float64         `json:"volatility,omitempty"`
+	Spreads    []spreadStatView `json:"spreads"`
+}
+
+func (d API) getRealtimeStats(c *gin.Context) {
+	ticker := c.Param("ticker")
+	if !realtime.IsTicker(ticker) || realtime.IsOption(ticker) {
+		invalidParameter(c, "ticker")
+		return
+	}
+	got, err := d.RealtimeQuotes.Stats(c.Request.Context(), userOf(c), ticker)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := realtimeStatsView{Ticker: ticker, Source: realtime.Profit, Minutes: got.Minutes, Volatility: got.Volatility,
+		Spreads: make([]spreadStatView, len(got.Spreads))}
+	for i, s := range got.Spreads {
+		view.Spreads[i] = spreadStatView{Ticker: s.Ticker, Minutes: s.Minutes, BothSides: s.BothSides, Median: s.Median, P90: s.P90}
+	}
+	c.JSON(http.StatusOK, view)
+}

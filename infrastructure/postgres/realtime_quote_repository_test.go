@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -208,6 +209,43 @@ func TestTheFamilyOfARootIsTheFreshQuotesOfTheUser(t *testing.T) {
 		}
 		// Another user of the tenant reads none of them.
 		if got, _ := r.Family(ctx, uuid.New(), "PETR", time.Time{}, 10); len(got) != 0 {
+			t.Errorf("another user reads %d", len(got))
+		}
+		return nil
+	})
+}
+
+func TestTheSpreadOfEachTickerOfARootIsMeasuredOverItsMinutes(t *testing.T) {
+	a := seedUser(t)
+	tenant, user := uuid.MustParse(a.tenant), uuid.MustParse(a.id)
+	at := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
+	var r postgres.RealtimeQuoteRepository
+	inTenantOf(t, a.tenant)(func(ctx context.Context) error {
+		// Spreads of 2%, 4%, 6% and 8% of the mid, then a minute with one side.
+		for i, ask := range []float64{1.02, 1.04, 1.06, 1.08} {
+			q := realtime.Quote{Ticker: "PETRA41", Bid: new(1.0), Ask: new(ask), QuotedAt: at.Add(time.Duration(i) * time.Minute)}
+			if err := r.Save(ctx, tenant, user, []realtime.Quote{q, {Ticker: "VALE3", Last: new(60.0 + float64(i)), QuotedAt: q.QuotedAt}}, at); err != nil {
+				return err
+			}
+		}
+		if err := r.Save(ctx, tenant, user, []realtime.Quote{{Ticker: "PETRA41", Bid: new(1.0), QuotedAt: at.Add(5 * time.Minute)}}, at); err != nil {
+			return err
+		}
+		got, err := r.SpreadStats(ctx, user, "PETR", at.Add(-time.Hour), 10)
+		if err != nil {
+			return err
+		}
+		if len(got) != 1 || got[0].Ticker != "PETRA41" || got[0].Minutes != 5 || got[0].BothSides != 4 || got[0].Median == nil {
+			return fmt.Errorf("SpreadStats() = %+v", got)
+		}
+		mid := func(ask float64) float64 { return (ask - 1) / ((ask + 1) / 2) }
+		if want := (mid(1.04) + mid(1.06)) / 2; math.Abs(*got[0].Median-want) > 1e-9 {
+			t.Errorf("median = %v, want %v", *got[0].Median, want)
+		}
+		if *got[0].P90 < mid(1.06) || *got[0].P90 > mid(1.08) {
+			t.Errorf("p90 = %v", *got[0].P90)
+		}
+		if got, _ := r.SpreadStats(ctx, uuid.New(), "PETR", time.Time{}, 10); len(got) != 0 {
 			t.Errorf("another user reads %d", len(got))
 		}
 		return nil

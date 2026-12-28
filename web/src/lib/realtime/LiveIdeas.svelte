@@ -2,9 +2,18 @@
 	import type { Schemas } from '#lib/api/client.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { formatTime } from '#lib/i18n/format.ts';
+	import { formatPercent } from '#lib/i18n/format.ts';
 	import { formatDay, formatPrice, formatShare, scopeName, structureName } from '#lib/market/format.ts';
+	import { illiquid } from './live';
 
-	let { ideas }: { ideas: Schemas['LiveIdeas'] } = $props();
+	let {
+		ideas,
+		spreads
+	}: {
+		ideas: Schemas['LiveIdeas'];
+		/** The spreads of the options over the minutes kept, to tell a thin book. */
+		spreads?: Map<string, Schemas['SpreadStat']>;
+	} = $props();
 </script>
 
 <section class="live" aria-labelledby="live-ideas">
@@ -55,6 +64,11 @@
 		<td>{leg.ticker}</td>
 		<td class={['number', { profit: priced?.priced === 'profit' }]}>{formatPrice(leg.price)}</td>
 		<td class="muted">
+			{#if illiquid(spreads?.get(leg.ticker))}
+				<span class="thin">
+					{t('live.illiquid', { value: formatPercent(spreads?.get(leg.ticker)?.median ?? 0) })}
+				</span>
+			{/if}
 			{#if priced?.priced === 'profit' && priced.quoted_at}
 				{t('live.priced_profit', { time: formatTime(priced.quoted_at) })}
 			{:else}
@@ -83,6 +97,10 @@
 	}
 	.muted {
 		color: var(--muted);
+	}
+	.thin {
+		margin-right: 0.5rem;
+		color: var(--fall-text);
 	}
 	.odds {
 		display: flex;

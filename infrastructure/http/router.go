@@ -289,6 +289,7 @@ type (
 	RealtimeQuotes interface {
 		Latest(ctx context.Context, user identity.Identity, tickers []string) ([]realtime.Quote, error)
 		Underlying(ctx context.Context, user identity.Identity, share string) ([]realtime.Quote, error)
+		Stats(ctx context.Context, user identity.Identity, share string) (apprealtime.Stats, error)
 		History(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error)
 	}
 	// RealtimeLiveChain values an expiry of a share with the quotes of Profit.
@@ -501,6 +502,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/realtime/quotes/:ticker", d.getRealtimeQuoteHistory)
 	private.GET("/realtime/chain/:ticker", d.getRealtimeLiveChain)
 	private.POST("/realtime/suggestions/:ticker", d.suggestRealtimeIdeas)
+	private.GET("/realtime/stats/:ticker", d.getRealtimeStats)
 	private.GET("/realtime/:ticker", d.getRealtimeBars)
 	private.PUT("/watchlist/:ticker", d.saveWatchItem)
 	private.DELETE("/watchlist/:ticker", d.removeWatchItem)

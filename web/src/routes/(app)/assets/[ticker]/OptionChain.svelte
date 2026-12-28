@@ -4,19 +4,22 @@
 	import { formatPercent, formatPrice, formatTime, formatWhole } from '#lib/i18n/format.ts';
 	import { chainRows, spotRow } from '#lib/market/series.ts';
 	import type { LiveFamily } from '#lib/realtime/family.svelte.ts';
-	import { cellsOf, type Cells } from '#lib/realtime/live.ts';
+	import { cellsOf, illiquid, type Cells } from '#lib/realtime/live.ts';
 
 	let {
 		options,
 		spot,
 		family,
-		valued
+		valued,
+		spreads
 	}: {
 		options: Schemas['OptionQuote'][];
 		spot: number;
 		family?: LiveFamily;
 		/** The options valued at the live spot, whose IV and delta replace those of the close. */
 		valued?: Map<string, Schemas['LiveOption']>;
+		/** The spreads over the minutes kept, told on the ticker and marked when thin. */
+		spreads?: Map<string, Schemas['SpreadStat']>;
 	} = $props();
 	// The options of the chain that Profit sent lately, and the time of the latest.
 	const live = $derived.by(() => {
@@ -84,8 +87,12 @@
 	live: boolean,
 	moved: boolean
 )}
-	<td class={{ itm }}>
-		{option?.ticker ?? '—'}{#if cells?.at}<span class="reader">
+	<td class={{ itm, thin: illiquid(option && spreads?.get(option.ticker)) }}>
+		{option?.ticker ?? '—'}{#if option && spreads?.get(option.ticker)?.median !== undefined}<span
+				class="spread"
+			>
+				{t('live.spread', { value: formatPercent(spreads?.get(option.ticker)?.median ?? 0) })}
+			</span>{/if}{#if cells?.at}<span class="reader">
 				{t('chain.live_at', { time: formatTime(cells.at) })}
 			</span>{/if}
 	</td>
@@ -171,6 +178,14 @@
 	.live {
 		color: var(--ink);
 		font-weight: 600;
+	}
+	.spread {
+		display: block;
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	.thin .spread {
+		color: var(--fall-text);
 	}
 	.moved {
 		animation: moved 1.5s ease-out;

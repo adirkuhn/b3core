@@ -76,3 +76,9 @@ export function liveCandle(
 	if (official && official.date >= date) return undefined;
 	return { date, open, high: Math.max(high, last, open), low: Math.min(low, last, open), close: last };
 }
+
+/** A median spread over this share of the mid makes an option hard to trade. */
+export const illiquidSpread = 0.1;
+
+export const illiquid = (stat: Schemas['SpreadStat'] | undefined) =>
+	stat?.median !== undefined && stat.median > illiquidSpread;

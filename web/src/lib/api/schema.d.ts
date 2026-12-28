@@ -659,6 +659,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/realtime/stats/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Measure the minutes that your Profit sent of a share and its options in the last two days
+         * @description The realized volatility of the share, from the squared moves between its minutes within each session, and for each of its options that had both sides, the median and 90th percentile of the spread as a share of the mid.
+         */
+        get: operations["getRealtimeStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/realtime/{ticker}": {
         parameters: {
             query?: never;
@@ -1677,6 +1699,44 @@ export interface components {
              */
             source: "profit";
             items: components["schemas"]["RealtimeQuote"][];
+        };
+        SpreadStat: {
+            ticker: components["schemas"]["QuoteTicker"];
+            /** @description Minutes kept */
+            minutes: number;
+            /** @description Minutes with a bid and an ask */
+            both_sides: number;
+            /** @description Median spread as a share of the mid, such as 0.04 for 4% */
+            median?: number;
+            /** @description The spread that 90% of the minutes stayed under */
+            p90?: number;
+        };
+        /**
+         * @example {
+         *       "ticker": "PETR4",
+         *       "source": "profit",
+         *       "minutes": 420,
+         *       "volatility": 0.28,
+         *       "spreads": [
+         *         {
+         *           "ticker": "PETRA41",
+         *           "minutes": 300,
+         *           "both_sides": 280,
+         *           "median": 0.04,
+         *           "p90": 0.09
+         *         }
+         *       ]
+         *     }
+         */
+        RealtimeStats: {
+            ticker: components["schemas"]["Ticker"];
+            /** @enum {string} */
+            source: "profit";
+            /** @description Minutes of the share read */
+            minutes: number;
+            /** @description Yearly realized volatility of the share. Absent with fewer than 30 moves */
+            volatility?: number;
+            spreads: components["schemas"]["SpreadStat"][];
         };
         LiveLegPrice: {
             ticker: components["schemas"]["QuoteTicker"];
@@ -5939,6 +5999,32 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRealtimeStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The measures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeStats"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

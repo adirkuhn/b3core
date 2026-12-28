@@ -36,6 +36,8 @@ type board struct {
 	listed   map[string]bool
 	since    time.Time
 	rateOn   time.Time
+	spreads  []realtime.SpreadStat
+	minutes  []realtime.Quote
 	stored   int
 }
 
@@ -69,6 +71,9 @@ func (q quotes) Latest(ctx context.Context, _ uuid.UUID, tickers []string) (map[
 }
 
 func (q quotes) History(ctx context.Context, _ uuid.UUID, ticker string, _ time.Time, limit int) ([]realtime.Quote, error) {
+	if q.b.minutes != nil {
+		return q.b.minutes[:min(len(q.b.minutes), limit)], in(ctx)
+	}
 	var out []realtime.Quote
 	if v, ok := q.b.latest[ticker]; ok {
 		out = append(out, v)
@@ -86,6 +91,17 @@ func (q quotes) Family(ctx context.Context, _ uuid.UUID, root string, since time
 		}
 	}
 	slices.SortFunc(out, func(a, b realtime.Quote) int { return strings.Compare(a.Ticker, b.Ticker) })
+	return out[:min(len(out), limit)], in(ctx)
+}
+
+func (q quotes) SpreadStats(ctx context.Context, _ uuid.UUID, root string, from time.Time, limit int) ([]realtime.SpreadStat, error) {
+	q.b.since = from
+	var out []realtime.SpreadStat
+	for _, s := range q.b.spreads {
+		if strings.HasPrefix(s.Ticker, root) {
+			out = append(out, s)
+		}
+	}
 	return out[:min(len(out), limit)], in(ctx)
 }
 
@@ -280,5 +296,23 @@ func TestTheFamilyOfAShareIsItAndItsOptionsQuotedLately(t *testing.T) {
 	}
 	if _, err := apprealtime.NewReadQuotes(quoteDeps(b)).Underlying(t.Context(), user, "PETRA359"); !errors.Is(err, realtime.ErrInvalid) {
 		t.Errorf("an option is no underlying: %v", err)
+	}
+}
+
+func TestTheStatsOfAShareAreItsIntradayVolatilityAndTheSpreadsOfItsOptions(t *testing.T) {
+	median := 0.04
+	b := &board{spreads: []realtime.SpreadStat{{Ticker: "PETRA41", Minutes: 300, BothSides: 280, Median: &median}}}
+	for i := range 41 {
+		b.minutes = append(b.minutes, realtime.Quote{Ticker: "PETR4", Last: new(40 + 0.01*float64(i%2)), QuotedAt: now.Add(time.Duration(i-60) * time.Minute)})
+	}
+	got, err := apprealtime.NewReadQuotes(quoteDeps(b)).Stats(t.Context(), user, "PETR4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Volatility == nil || *got.Volatility <= 0 || got.Minutes != 41 || len(got.Spreads) != 1 || !b.since.Equal(now.Add(-realtime.Window)) {
+		t.Errorf("Stats() = %+v since %v", got, b.since)
+	}
+	if _, err := apprealtime.NewReadQuotes(quoteDeps(b)).Stats(t.Context(), user, "PETRA41"); !errors.Is(err, realtime.ErrInvalid) {
+		t.Errorf("an option: %v", err)
 	}
 }

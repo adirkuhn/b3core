@@ -106,3 +106,12 @@ table and consumer.
   probabilities are those at the mids. The chart reading and the expiries are
   of the last session. Six a minute per user; nothing is stored, and the
   historical odds are read from the user's history without writing.
+- **E:** one read per share instead of one per option:
+  `GET /api/v1/realtime/stats/{ticker}` gives the realized volatility of the
+  share (squared moves between its minutes within each session, the mean
+  session as the variance of a day, at least 30 moves) and, computed in SQL,
+  the median and 90th percentile spread of each option over the minutes it
+  had both sides. The chain tells the median spread under each ticker and
+  marks those over 10% of the mid; the live ideas warn of such a leg. Since a
+  minute is kept only when a price changed, the measures weigh changes, not
+  time.

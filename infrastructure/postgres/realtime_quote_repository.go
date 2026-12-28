@@ -155,6 +155,36 @@ func (RealtimeQuoteRepository) Family(ctx context.Context, user uuid.UUID, root 
 	return out, nil
 }
 
+// SpreadStats implements realtime.Quotes.
+func (RealtimeQuoteRepository) SpreadStats(ctx context.Context, user uuid.UUID, root string, from time.Time, limit int) ([]realtime.SpreadStat, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Ticker    string
+		Minutes   int
+		BothSides int
+		Median    *float64
+		P90       *float64
+	}
+	const both = "bid > 0 AND ask >= bid"
+	if err := tx.Raw(`SELECT ticker, count(*) AS minutes, count(*) FILTER (WHERE `+both+`) AS both_sides,
+			percentile_cont(0.5) WITHIN GROUP (ORDER BY (ask - bid) / ((ask + bid) / 2)) FILTER (WHERE `+both+`) AS median,
+			percentile_cont(0.9) WITHIN GROUP (ORDER BY (ask - bid) / ((ask + bid) / 2)) FILTER (WHERE `+both+`) AS p90
+		FROM realtime_quote_minutes
+		WHERE user_id = ? AND left(ticker, ?) = ? AND minute >= date_trunc('minute', ?::timestamptz)
+		GROUP BY ticker HAVING count(*) FILTER (WHERE `+both+`) > 0
+		ORDER BY ticker COLLATE "C" LIMIT ?`, user, len(root), root, from, limit).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("measure realtime spreads: %w", err)
+	}
+	out := make([]realtime.SpreadStat, len(rows))
+	for i, r := range rows {
+		out[i] = realtime.SpreadStat{Ticker: r.Ticker, Minutes: r.Minutes, BothSides: r.BothSides, Median: r.Median, P90: r.P90}
+	}
+	return out, nil
+}
+
 // History implements realtime.Quotes.
 func (RealtimeQuoteRepository) History(ctx context.Context, user uuid.UUID, ticker string, from time.Time, limit int) ([]realtime.Quote, error) {
 	tx, err := txctx.FromContext(ctx)

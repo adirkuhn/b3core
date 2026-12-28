@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
-import { cellsOf, freshQuotes, liveCandle, moved, nextDelay } from './live';
+import { cellsOf, freshQuotes, illiquid, liveCandle, moved, nextDelay } from './live';
 
 const now = new Date('2026-12-28T15:00:30Z');
 const quote = (ticker: string, over: Partial<Schemas['RealtimeQuote']> = {}): Schemas['RealtimeQuote'] => ({
@@ -98,5 +98,15 @@ describe('liveCandle', () => {
 	});
 	it('keeps the candle whole when the last is out of the range Profit sent', () => {
 		expect(liveCandle([bar('2026-12-23')], { ...share, last: 42.3 }, now)?.high).toBe(42.3);
+	});
+});
+
+describe('illiquid', () => {
+	it('marks a median spread over 10% of the mid', () => {
+		const stat = (median?: number) => ({ ticker: 'PETRA41', minutes: 10, both_sides: 10, median });
+		expect(illiquid(stat(0.12))).toBe(true);
+		expect(illiquid(stat(0.1))).toBe(false);
+		expect(illiquid(stat())).toBe(false);
+		expect(illiquid(undefined)).toBe(false);
 	});
 });

@@ -526,6 +526,9 @@ const en = {
 	'live.none': 'No idea fits at the prices of now.',
 	'live.priced_profit': 'Profit, {time}',
 	'live.priced_close': 'close',
+	'live.realized': 'Realized volatility in your Profit, last two days: {value}',
+	'live.spread': 'median spread {value}',
+	'live.illiquid': 'thin book: median spread {value}',
 	'chain.live':
 		'{count} options with prices of your Profit, the latest at {time}, shown in bold. The others are of the last close.',
 	'chain.live_at': 'Profit, {time}',
@@ -1523,6 +1526,9 @@ const pt: Record<keyof typeof en, string> = {
 	'live.none': 'Nenhuma ideia cabe nos preços de agora.',
 	'live.priced_profit': 'Profit, {time}',
 	'live.priced_close': 'fechamento',
+	'live.realized': 'Volatilidade realizada no teu Profit, últimos dois dias: {value}',
+	'live.spread': 'spread mediano {value}',
+	'live.illiquid': 'book fino: spread mediano {value}',
 	'chain.live':
 		'{count} opções com preços do teu Profit, o mais recente às {time}, em negrito. As outras são do último fechamento.',
 	'chain.live_at': 'Profit, {time}',

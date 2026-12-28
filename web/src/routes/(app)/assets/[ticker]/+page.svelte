@@ -5,7 +5,14 @@
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatChange, formatDay, formatMarketMoment, formatPrice, formatTime } from '#lib/i18n/format.ts';
+	import {
+		formatChange,
+		formatDay,
+		formatMarketMoment,
+		formatPercent,
+		formatPrice,
+		formatTime
+	} from '#lib/i18n/format.ts';
 	import { decisionText } from '#lib/market/explain.ts';
 	import WatchPlan from '#lib/market/WatchPlan.svelte';
 	import { watchLine } from '#lib/market/watchLine.ts';
@@ -28,7 +35,7 @@
 	import Horizons from './Horizons.svelte';
 	import OptionChain from './OptionChain.svelte';
 	import { LiveFamily } from '#lib/realtime/family.svelte.ts';
-	import { readFamily, readLiveChain } from '#lib/realtime/read.ts';
+	import { readFamily, readLiveChain, readStats } from '#lib/realtime/read.ts';
 	import { poll } from '#lib/realtime/poll.ts';
 	import { liveCandle } from '#lib/realtime/live.ts';
 	import LiveIdeas from '#lib/realtime/LiveIdeas.svelte';
@@ -45,6 +52,15 @@
 	const live = $derived(liveOf(data.bars5, family.quotes.get(asset.ticker), new Date()) ?? data.live);
 	const profit = $derived(live?.source === 'profit' ? family.quotes.get(asset.ticker) : undefined);
 	const candle = $derived(liveCandle(data.bars, profit, new Date()));
+	// The minutes kept of the share and its options, read once the share is live.
+	let stats = $state.raw<Awaited<ReturnType<typeof readStats>>>();
+	$effect(() => {
+		if (!liveShare) return;
+		const ticker = asset.ticker;
+		readStats(ticker)
+			.then((s) => (stats = s))
+			.catch(() => (stats = undefined));
+	});
 	// While the options are shown and the share is live, their IV and delta at the live spot.
 	let valued = $state.raw<Map<string, Schemas['LiveOption']>>();
 	const liveShare = $derived(!!profit);
@@ -181,6 +197,9 @@
 					<span class="muted">{t('common.close_of', { day: formatDay(asset.last_bar.date) })}</span>
 				{/if}
 			</p>
+			{#if profit && stats?.volatility !== undefined}
+				<p class="muted">{t('live.realized', { value: formatPercent(stats.volatility) })}</p>
+			{/if}
 			{#if live && !profit}
 				<p class="muted">
 					{formatPrice(live.price)}
@@ -297,7 +316,7 @@
 					<button type="button" onclick={suggestLive} disabled={liveAction.busy}>{t('live.find')}</button>
 				</div>
 				<Notice error={liveAction.error} />
-				{#if liveIdeas}<LiveIdeas ideas={liveIdeas} />{/if}
+				{#if liveIdeas}<LiveIdeas ideas={liveIdeas} spreads={stats?.spreads} />{/if}
 			{/if}
 			{#if suggestions?.length}
 				<div class="row">
@@ -343,7 +362,7 @@
 				{/if}
 			</div>
 			{#if data.chain.expiry}
-				<OptionChain options={data.chain.options} spot={close} {family} {valued} />
+				<OptionChain options={data.chain.options} spot={close} {family} {valued} spreads={stats?.spreads} />
 			{:else}
 				<p>{t('page.no_options')}</p>
 			{/if}
