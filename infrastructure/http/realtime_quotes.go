@@ -136,6 +136,10 @@ func (d API) pushRealtimeQuotes(c *gin.Context) {
 }
 
 func (d API) listRealtimeQuotes(c *gin.Context) {
+	if share, ok := c.GetQuery("underlying"); ok {
+		d.listRealtimeFamily(c, share)
+		return
+	}
 	asked := strings.Split(c.Query("tickers"), ",")
 	if len(asked) > maxQuotesRead {
 		invalidParameter(c, "tickers")
@@ -156,11 +160,33 @@ func (d API) listRealtimeQuotes(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
+	c.JSON(http.StatusOK, quotesView(quotes))
+}
+
+// listRealtimeFamily answers the quotes of a share and of its options.
+func (d API) listRealtimeFamily(c *gin.Context, share string) {
+	if _, both := c.GetQuery("tickers"); both || !realtime.IsTicker(share) || realtime.IsOption(share) {
+		invalidParameter(c, "underlying")
+		return
+	}
+	quotes, err := d.RealtimeQuotes.Underlying(c.Request.Context(), userOf(c), share)
+	if errors.Is(err, realtime.ErrInvalid) {
+		invalidParameter(c, "underlying")
+		return
+	}
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, quotesView(quotes))
+}
+
+func quotesView(quotes []realtime.Quote) realtimeQuotesView {
 	view := realtimeQuotesView{Source: realtime.Profit, Items: make([]realtimeQuoteView, len(quotes))}
 	for i, q := range quotes {
 		view.Items[i] = quoteView(q)
 	}
-	c.JSON(http.StatusOK, view)
+	return view
 }
 
 func (d API) getRealtimeQuoteHistory(c *gin.Context) {

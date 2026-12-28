@@ -1,6 +1,7 @@
 import { api } from '#lib/api/client.ts';
 import { loaded, loadedIfFound } from '#lib/api/load.ts';
 import { liveOf } from '#lib/watch/watch.ts';
+import { readFamily } from '#lib/realtime/read.ts';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, params, url }) => {
@@ -17,16 +18,17 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
 	]);
 	// The bars of the MetaTrader 5 or the quote of the Profit of the user, if
 	// they send this share. They are a bonus.
-	const [bars5, quotes] = await Promise.all([
+	const [bars5, family] = await Promise.all([
 		api
 			.GET('/api/v1/realtime/{ticker}', { fetch, params: { path } })
 			.then(({ data }) => data?.items)
 			.catch(() => undefined),
-		api
-			.GET('/api/v1/realtime/quotes', { fetch, params: { query: { tickers: params.ticker } } })
-			.then(({ data }) => data?.items[0])
-			.catch(() => undefined)
+		readFamily(params.ticker, fetch).catch(() => [])
 	]);
-	const live = liveOf(bars5, quotes, new Date());
-	return { detail, bars: bars.items, analysis, chain, gamma, fundamentals, live };
+	const live = liveOf(
+		bars5,
+		family.find((q) => q.ticker === params.ticker),
+		new Date()
+	);
+	return { detail, bars: bars.items, analysis, chain, gamma, fundamentals, live, bars5, family };
 };

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ type board struct {
 	chains   map[time.Time][]market.OptionQuote
 	read     []time.Time
 	listed   map[string]bool
+	since    time.Time
 	stored   int
 }
 
@@ -70,6 +72,19 @@ func (q quotes) History(ctx context.Context, _ uuid.UUID, ticker string, _ time.
 	if v, ok := q.b.latest[ticker]; ok {
 		out = append(out, v)
 	}
+	return out[:min(len(out), limit)], in(ctx)
+}
+
+// Family keeps the fake simple: the store is filtered as the database would.
+func (q quotes) Family(ctx context.Context, _ uuid.UUID, root string, since time.Time, limit int) ([]realtime.Quote, error) {
+	q.b.since = since
+	var out []realtime.Quote
+	for t, v := range q.b.latest {
+		if strings.HasPrefix(t, root) && !v.QuotedAt.Before(since) {
+			out = append(out, v)
+		}
+	}
+	slices.SortFunc(out, func(a, b realtime.Quote) int { return strings.Compare(a.Ticker, b.Ticker) })
 	return out[:min(len(out), limit)], in(ctx)
 }
 
@@ -239,5 +254,30 @@ func TestAPushKeepsOnlyListedOptionsAndAThousandTickersAUser(t *testing.T) {
 	}
 	if got.Kept != 2 || got.Ignored != 2 || !slices.Equal(saved, []string{"PETRA359", "PETRA360"}) {
 		t.Errorf("Execute() = %+v, saved %v", got, saved)
+	}
+}
+
+func TestTheFamilyOfAShareIsItAndItsOptionsQuotedLately(t *testing.T) {
+	fresh, stale := now.Add(-time.Minute), now.Add(-realtime.Fresh-time.Second)
+	b := &board{latest: map[string]realtime.Quote{
+		"PETR4":    {Ticker: "PETR4", Last: new(41.0), QuotedAt: fresh},
+		"PETR3":    {Ticker: "PETR3", Last: new(44.0), QuotedAt: fresh}, // another share of the root
+		"PETRA359": {Ticker: "PETRA359", Bid: new(7.7), QuotedAt: fresh},
+		"PETRM48":  {Ticker: "PETRM48", Bid: new(0.1), QuotedAt: stale},
+		"VALE3":    {Ticker: "VALE3", Last: new(60.0), QuotedAt: fresh},
+	}}
+	got, err := apprealtime.NewReadQuotes(quoteDeps(b)).Underlying(t.Context(), user, "PETR4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tickers []string
+	for _, q := range got {
+		tickers = append(tickers, q.Ticker)
+	}
+	if !slices.Equal(tickers, []string{"PETR4", "PETRA359"}) || !b.since.Equal(now.Add(-realtime.Fresh)) {
+		t.Errorf("Underlying() = %v since %v", tickers, b.since)
+	}
+	if _, err := apprealtime.NewReadQuotes(quoteDeps(b)).Underlying(t.Context(), user, "PETRA359"); !errors.Is(err, realtime.ErrInvalid) {
+		t.Errorf("an option is no underlying: %v", err)
 	}
 }

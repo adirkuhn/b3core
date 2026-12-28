@@ -135,6 +135,26 @@ func (RealtimeQuoteRepository) Latest(ctx context.Context, user uuid.UUID, ticke
 	return out, nil
 }
 
+// Family implements realtime.Quotes.
+func (RealtimeQuoteRepository) Family(ctx context.Context, user uuid.UUID, root string, since time.Time, limit int) ([]realtime.Quote, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []quoteRow
+	// left() rather than LIKE, so that no character of the root is a pattern.
+	if err := tx.Raw(`SELECT `+quoteColumns+` FROM realtime_quotes
+		WHERE user_id = ? AND left(ticker, ?) = ? AND quoted_at >= ? ORDER BY ticker COLLATE "C" LIMIT ?`,
+		user, len(root), root, since, limit).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read realtime quotes of a root: %w", err)
+	}
+	out := make([]realtime.Quote, len(rows))
+	for i, r := range rows {
+		out[i] = r.toDomain()
+	}
+	return out, nil
+}
+
 // History implements realtime.Quotes.
 func (RealtimeQuoteRepository) History(ctx context.Context, user uuid.UUID, ticker string, from time.Time, limit int) ([]realtime.Quote, error) {
 	tx, err := txctx.FromContext(ctx)

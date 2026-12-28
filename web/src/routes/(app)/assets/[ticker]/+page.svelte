@@ -27,11 +27,20 @@
 	import Gamma from './Gamma.svelte';
 	import Horizons from './Horizons.svelte';
 	import OptionChain from './OptionChain.svelte';
+	import { LiveFamily } from '#lib/realtime/family.svelte.ts';
+	import { readFamily } from '#lib/realtime/read.ts';
+	import { liveOf } from '#lib/watch/watch.ts';
 	import Ranges from './Ranges.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	const asset = $derived(data.detail.asset);
+	// The quotes of Profit of the share and its options, read again while the page is shown.
+	const family = new LiveFamily((share) => readFamily(share));
+	$effect.pre(() => family.seed(data.family));
+	$effect(() => family.start(asset.ticker));
+	const live = $derived(liveOf(data.bars5, family.quotes.get(asset.ticker), new Date()) ?? data.live);
+	const profit = $derived(live?.source === 'profit' ? family.quotes.get(asset.ticker) : undefined);
 	const quote = $derived(data.detail.delayed_quote);
 	const fresh = $derived(freshQuote(quote, asset.last_bar.date));
 	const close = $derived(asset.last_bar.close);
@@ -39,7 +48,13 @@
 	const main = $derived(headline(data.analysis.outdated, asset.last_bar, quote));
 	// Over an outdated close the quote changes from a close long gone, so its own change is told.
 	const change = $derived(
-		main.source === 'quote' ? quote?.change : previous ? close / previous - 1 : undefined
+		profit?.last && profit.previous_close
+			? profit.last / profit.previous_close - 1
+			: main.source === 'quote'
+				? quote?.change
+				: previous
+					? close / previous - 1
+					: undefined
 	);
 	const outdated = $derived(data.analysis.outdated);
 	const strikes = $derived(strikeInterest(data.chain.options, main.price, 0.15));
@@ -122,11 +137,15 @@
 				</small>
 			</h1>
 			<p class="price">
-				<strong>{formatPrice(main.price)}</strong>
+				<strong class={{ moved: family.moved.has(asset.ticker) }}>
+					{formatPrice(profit?.last ?? main.price)}
+				</strong>
 				{#if change !== undefined}
 					<span class={change < 0 ? 'fall' : change > 0 ? 'rise' : ''}>{formatChange(change)}</span>
 				{/if}
-				{#if main.source === 'quote' && quote}
+				{#if profit && live}
+					<span class="muted">{t('watch.live_profit', { time: formatTime(live.at) })}</span>
+				{:else if main.source === 'quote' && quote}
 					<span class="muted">
 						{t('page.delayed_main', {
 							minutes: quote.delay_minutes,
@@ -137,12 +156,10 @@
 					<span class="muted">{t('common.close_of', { day: formatDay(asset.last_bar.date) })}</span>
 				{/if}
 			</p>
-			{#if data.live}
+			{#if live && !profit}
 				<p class="muted">
-					{formatPrice(data.live.price)}
-					{t(data.live.source === 'profit' ? 'watch.live_profit' : 'watch.live', {
-						time: formatTime(data.live.at)
-					})}
+					{formatPrice(live.price)}
+					{t('watch.live', { time: formatTime(live.at) })}
 				</p>
 			{/if}
 			{#if quote && main.source === 'close'}
@@ -293,7 +310,7 @@
 				{/if}
 			</div>
 			{#if data.chain.expiry}
-				<OptionChain options={data.chain.options} spot={close} />
+				<OptionChain options={data.chain.options} spot={close} {family} />
 			{:else}
 				<p>{t('page.no_options')}</p>
 			{/if}
@@ -385,6 +402,19 @@
 	}
 	.price strong {
 		font-size: 1.6rem;
+	}
+	.moved {
+		animation: moved 1.5s ease-out;
+	}
+	@keyframes moved {
+		from {
+			background: var(--band);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.moved {
+			animation: none;
+		}
 	}
 	.price span:not(.muted) {
 		font-size: 1.1rem;

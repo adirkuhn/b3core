@@ -247,3 +247,11 @@ chain around the money is in, behind a user setting.
   Profit is connected; when Profit closes or fails its heartbeat the collector
   stops pushing and opens the feed again a minute later. Checked end to end on
   2026-12-28 against the user's Profit and a fake b3core.
+- **The page of a share, live:** `GET /api/v1/realtime/quotes?underlying=PETR4`
+  (not with `tickers`) returns the quotes of the last 15 minutes of the share
+  and of its options, the share first, at most 1000. The page of the share
+  reads it again every 15 seconds while the tab is shown, waiting up to two
+  minutes after failures, and shows the price at the top and the last, bid
+  and ask of the options Profit sent in bold, briefly marked when they
+  change. The other options keep the prices of the last close. The
+  probabilities and greeks are still those of the close.

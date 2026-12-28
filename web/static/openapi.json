@@ -1492,22 +1492,34 @@
 						"apiKey": []
 					}
 				],
+				"description": "Give either tickers, for the latest quote of each, or underlying, for the quotes of a share and of its options quoted in the last 15 minutes: the share first, then the options in the order of their tickers. One of them is required, and not both.",
 				"parameters": [
 					{
 						"name": "tickers",
 						"in": "query",
-						"required": true,
+						"required": false,
 						"description": "Up to 50 shares or options, separated by commas",
 						"schema": {
 							"type": "string",
 							"maxLength": 700,
 							"example": "PETR4,PETRA359"
 						}
+					},
+					{
+						"name": "underlying",
+						"in": "query",
+						"required": false,
+						"description": "A share, for its fresh quote and those of its options",
+						"schema": {
+							"type": "string",
+							"pattern": "^[A-Z][A-Z0-9]{3}[0-9]{1,2}$",
+							"example": "PETR4"
+						}
 					}
 				],
 				"responses": {
 					"200": {
-						"description": "The latest quote of each ticker found, in the order asked",
+						"description": "The latest quote of each ticker found, in the order asked, or the fresh family of the share",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -8348,7 +8360,7 @@
 					},
 					"items": {
 						"type": "array",
-						"maxItems": 50,
+						"maxItems": 1000,
 						"items": {
 							"$ref": "#/components/schemas/RealtimeQuote"
 						}

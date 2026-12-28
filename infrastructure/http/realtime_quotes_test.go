@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,15 @@ func (f *fakeQuotes) Latest(_ context.Context, user identity.Identity, tickers [
 	f.user, f.asked = user, tickers
 	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
 	return []realtime.Quote{{Ticker: tickers[0], Last: new(7.75), Bid: new(7.66), Ask: new(7.71), Trades: new(int64(2)), TradedAt: &at, QuotedAt: at}}, nil
+}
+
+func (f *fakeQuotes) Underlying(_ context.Context, user identity.Identity, share string) ([]realtime.Quote, error) {
+	f.user, f.asked = user, []string{share}
+	if realtime.IsOption(share) {
+		return nil, realtime.ErrInvalid
+	}
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	return []realtime.Quote{{Ticker: share, Last: new(41.0), QuotedAt: at}, {Ticker: "PETRA359", Bid: new(7.66), Ask: new(7.71), QuotedAt: at}}, nil
 }
 
 func (f *fakeQuotes) History(_ context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error) {
@@ -79,6 +89,10 @@ func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
 		"a session":           {nil, "POST", "/realtime/quotes", push, 403, "REALTIME_KEY_REQUIRED"},
 		"quotes of a session": {nil, "GET", "/realtime/quotes?tickers=PETRA359,PETR4", "", 200, ""},
 		"history":             {nil, "GET", "/realtime/quotes/PETRA359", "", 200, ""},
+		"a family":            {nil, "GET", "/realtime/quotes?underlying=PETR4", "", 200, ""},
+		"an option family":    {nil, "GET", "/realtime/quotes?underlying=PETRA359", "", 400, "INVALID_PARAMETER"},
+		"a bad family":        {nil, "GET", "/realtime/quotes?underlying=petr4", "", 400, "INVALID_PARAMETER"},
+		"both ways":           {nil, "GET", "/realtime/quotes?underlying=PETR4&tickers=PETR4", "", 400, "INVALID_PARAMETER"},
 		"history of a key":    {&write, "GET", "/realtime/quotes/PETRA359", "", 200, ""},
 		"no tickers":          {nil, "GET", "/realtime/quotes", "", 400, "INVALID_PARAMETER"},
 		"a bad ticker":        {nil, "GET", "/realtime/quotes?tickers=petr4", "", 400, "INVALID_PARAMETER"},
@@ -187,5 +201,15 @@ func TestTheChainIsListedTwiceAMinuteAtMost(t *testing.T) {
 	api.ServeHTTP(w, withKey(jsonRequest("GET", "/api/v1/realtime/tickers", "")))
 	if w.Code != 200 {
 		t.Errorf("without the chain: %d", w.Code)
+	}
+}
+
+func TestTheFamilyOfAShareIsReadForTheUserOfTheSession(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/realtime/quotes?underlying=PETR4", "")))
+	if w.Code != 200 || f.quotes.user != f.user || !slices.Equal(f.quotes.asked, []string{"PETR4"}) ||
+		!strings.Contains(w.Body.String(), `"ticker":"PETRA359"`) {
+		t.Errorf("got %d %s, asked %v", w.Code, w.Body, f.quotes.asked)
 	}
 }

@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -174,4 +175,41 @@ func TestOnlyListedOptionsThatStillTradeCount(t *testing.T) {
 	if len(got) != 1 || !got["LSTDA10"] {
 		t.Errorf("ListedOptions() = %v", got)
 	}
+}
+
+func TestTheFamilyOfARootIsTheFreshQuotesOfTheUser(t *testing.T) {
+	a := seedUser(t)
+	tenant, user := uuid.MustParse(a.tenant), uuid.MustParse(a.id)
+	at := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
+	var r postgres.RealtimeQuoteRepository
+	inTenantOf(t, a.tenant)(func(ctx context.Context) error {
+		push := []realtime.Quote{
+			{Ticker: "PETRA359", Bid: new(7.7), QuotedAt: at},
+			{Ticker: "PETR4", Last: new(41.0), QuotedAt: at},
+			{Ticker: "PETRM48", Bid: new(0.1), QuotedAt: at.Add(-time.Hour)}, // stale
+			{Ticker: "VALE3", Last: new(60.0), QuotedAt: at},                 // another root
+		}
+		if err := r.Save(ctx, tenant, user, push, at); err != nil {
+			return err
+		}
+		got, err := r.Family(ctx, user, "PETR", at.Add(-realtime.Fresh), 10)
+		if err != nil {
+			return err
+		}
+		var tickers []string
+		for _, q := range got {
+			tickers = append(tickers, q.Ticker)
+		}
+		if !slices.Equal(tickers, []string{"PETR4", "PETRA359"}) || *got[1].Bid != 7.7 {
+			t.Errorf("Family() = %v", tickers)
+		}
+		if got, _ := r.Family(ctx, user, "PETR", at.Add(-realtime.Fresh), 1); len(got) != 1 {
+			t.Errorf("the limit holds: %d", len(got))
+		}
+		// Another user of the tenant reads none of them.
+		if got, _ := r.Family(ctx, uuid.New(), "PETR", time.Time{}, 10); len(got) != 0 {
+			t.Errorf("another user reads %d", len(got))
+		}
+		return nil
+	})
 }

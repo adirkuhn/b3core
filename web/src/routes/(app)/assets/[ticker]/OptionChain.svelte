@@ -1,10 +1,22 @@
 <script lang="ts">
 	import type { Schemas } from '#lib/api/client.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatPercent, formatPrice, formatWhole } from '#lib/i18n/format.ts';
+	import { formatPercent, formatPrice, formatTime, formatWhole } from '#lib/i18n/format.ts';
 	import { chainRows, spotRow } from '#lib/market/series.ts';
+	import type { LiveFamily } from '#lib/realtime/family.svelte.ts';
+	import { cellsOf, type Cells } from '#lib/realtime/live.ts';
 
-	let { options, spot }: { options: Schemas['OptionQuote'][]; spot: number } = $props();
+	let { options, spot, family }: { options: Schemas['OptionQuote'][]; spot: number; family?: LiveFamily } =
+		$props();
+	// The options of the chain that Profit sent lately, and the time of the latest.
+	const live = $derived.by(() => {
+		const sent = options.map((o) => family?.get(o.ticker)).filter((q) => q !== undefined);
+		const latest = sent
+			.map((q) => q.quoted_at)
+			.sort()
+			.at(-1);
+		return { count: sent.length, latest };
+	});
 	const rows = $derived(chainRows(options));
 	const at = $derived(spotRow(rows, spot));
 	let box = $state<HTMLDivElement>();
@@ -22,10 +34,28 @@
 </script>
 
 {#snippet side(option: Schemas['OptionQuote'] | undefined, itm: boolean)}
-	<td class={{ itm }}>{option?.ticker ?? '—'}</td>
-	<td class={['number', { itm }]}>{option ? formatPrice(option.close) : '—'}</td>
-	<td class={['number', { itm }]}>{option?.bid === undefined ? '—' : formatPrice(option.bid)}</td>
-	<td class={['number', { itm }]}>{option?.ask === undefined ? '—' : formatPrice(option.ask)}</td>
+	{@render prices(option, option && cellsOf(option, family?.get(option.ticker)), itm)}
+{/snippet}
+
+{#snippet prices(option: Schemas['OptionQuote'] | undefined, cells: Cells | undefined, itm: boolean)}
+	{@render cellsRow(option, cells, itm, cells?.live ?? false, !!option && !!family?.moved.has(option.ticker))}
+{/snippet}
+
+{#snippet cellsRow(
+	option: Schemas['OptionQuote'] | undefined,
+	cells: Cells | undefined,
+	itm: boolean,
+	live: boolean,
+	moved: boolean
+)}
+	<td class={{ itm }}>
+		{option?.ticker ?? '—'}{#if cells?.at}<span class="reader">
+				{t('chain.live_at', { time: formatTime(cells.at) })}
+			</span>{/if}
+	</td>
+	<td class={['number', { itm, live, moved }]}>{cells ? formatPrice(cells.last) : '—'}</td>
+	<td class={['number', { itm, live, moved }]}>{cells?.bid === undefined ? '—' : formatPrice(cells.bid)}</td>
+	<td class={['number', { itm, live, moved }]}>{cells?.ask === undefined ? '—' : formatPrice(cells.ask)}</td>
 	<td class={['number', { itm }]}>
 		{option?.open_interest === undefined ? '—' : formatWhole(option.open_interest)}
 	</td>
@@ -59,6 +89,11 @@
 {/snippet}
 
 <p class="hint">{t('chain.hint')}</p>
+{#if live.latest}
+	<p class="hint" aria-live="polite">
+		{t('chain.live', { count: live.count, time: formatTime(live.latest) })}
+	</p>
+{/if}
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="scroll" bind:this={box} role="region" aria-label={t('chain.label')} tabindex="0">
 	<table>
@@ -106,6 +141,23 @@
 	}
 	.itm {
 		background: var(--good-tint);
+	}
+	.live {
+		color: var(--ink);
+		font-weight: 600;
+	}
+	.moved {
+		animation: moved 1.5s ease-out;
+	}
+	@keyframes moved {
+		from {
+			background: var(--band);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.moved {
+			animation: none;
+		}
 	}
 	.strike,
 	thead th:nth-child(9),

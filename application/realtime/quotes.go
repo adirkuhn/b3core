@@ -349,3 +349,31 @@ func (uc *ReadQuotes) History(ctx context.Context, user identity.Identity, ticke
 	})
 	return out, err
 }
+
+// Underlying returns the fresh quotes of a share and of its options, the
+// share first and the options in the order of their tickers. It returns
+// realtime.ErrInvalid for a ticker that is not a share.
+func (uc *ReadQuotes) Underlying(ctx context.Context, user identity.Identity, share string) ([]realtime.Quote, error) {
+	if !realtime.IsTicker(share) || realtime.IsOption(share) {
+		return nil, realtime.ErrInvalid
+	}
+	var family []realtime.Quote
+	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
+		// The options of a share share its first four letters.
+		family, err = uc.deps.Quotes.Family(ctx, user.UserID, share[:4], uc.deps.Clock.Now().Add(-realtime.Fresh), realtime.MaxTickers)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []realtime.Quote
+	for _, q := range family {
+		switch {
+		case q.Ticker == share:
+			out = append([]realtime.Quote{q}, out...)
+		case realtime.IsOption(q.Ticker):
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}

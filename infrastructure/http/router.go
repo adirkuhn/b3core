@@ -288,6 +288,7 @@ type (
 	// RealtimeQuotes reads the quotes that a user sent.
 	RealtimeQuotes interface {
 		Latest(ctx context.Context, user identity.Identity, tickers []string) ([]realtime.Quote, error)
+		Underlying(ctx context.Context, user identity.Identity, share string) ([]realtime.Quote, error)
 		History(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error)
 	}
 	// RealtimeBars reads the bars of a share that a user sent.

@@ -579,7 +579,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the latest quotes that your Profit sent */
+        /**
+         * Read the latest quotes that your Profit sent
+         * @description Give either tickers, for the latest quote of each, or underlying, for the quotes of a share and of its options quoted in the last 15 minutes: the share first, then the options in the order of their tickers. One of them is required, and not both.
+         */
         get: operations["listRealtimeQuotes"];
         put?: never;
         /**
@@ -5644,9 +5647,11 @@ export interface operations {
     };
     listRealtimeQuotes: {
         parameters: {
-            query: {
+            query?: {
                 /** @description Up to 50 shares or options, separated by commas */
-                tickers: string;
+                tickers?: string;
+                /** @description A share, for its fresh quote and those of its options */
+                underlying?: string;
             };
             header?: never;
             path?: never;
@@ -5654,7 +5659,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The latest quote of each ticker found, in the order asked */
+            /** @description The latest quote of each ticker found, in the order asked, or the fresh family of the share */
             200: {
                 headers: {
                     [name: string]: unknown;

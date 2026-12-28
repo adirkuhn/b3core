@@ -519,6 +519,9 @@ const en = {
 	'chain.calls': 'Calls',
 	'chain.puts': 'Puts',
 	'chain.label': 'Option chain',
+	'chain.live':
+		'{count} options with prices of your Profit, the latest at {time}, shown in bold. The others are of the last close.',
+	'chain.live_at': 'Profit, {time}',
 	'chain.hint':
 		'Shaded options are in the money. Open is the number of open contracts. IV is the volatility that explains the last trade, and B3 IV the one that B3 uses for margins.',
 	'decision.against_one': 'It goes against the {horizons} trend: a smaller position, or wait for it to turn.',
@@ -1506,6 +1509,9 @@ const pt: Record<keyof typeof en, string> = {
 	'chain.calls': 'Calls',
 	'chain.puts': 'Puts',
 	'chain.label': 'Grade de opções',
+	'chain.live':
+		'{count} opções com preços do teu Profit, o mais recente às {time}, em negrito. As outras são do último fechamento.',
+	'chain.live_at': 'Profit, {time}',
 	'chain.hint':
 		'Opções sombreadas estão dentro do dinheiro. Em aberto é o número de contratos em aberto. VI é a volatilidade que explica o último negócio, e VI B3 a que a B3 usa para margens.',
 	'decision.against_one': 'Vai contra a tendência de {horizons}: posição menor, ou espere ela virar.',

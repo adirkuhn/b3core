@@ -1,0 +1,61 @@
+import { render, screen } from '@testing-library/svelte';
+import { expect, it, vi } from 'vitest';
+import type { Schemas } from '#lib/api/client.ts';
+import { LiveFamily } from '#lib/realtime/family.svelte.ts';
+import OptionChain from './OptionChain.svelte';
+
+const option = (ticker: string, kind: 'call' | 'put', strike: number): Schemas['OptionQuote'] => ({
+	ticker,
+	uri: '',
+	underlying: 'PETR4',
+	expiry: '2027-01-15',
+	date: '2026-12-23',
+	kind,
+	style: 'american',
+	strike,
+	open: 1,
+	high: 1,
+	low: 1,
+	close: 1.11,
+	bid: 1.1,
+	ask: 1.12,
+	trades: 1,
+	quantity: 1,
+	volume: 1,
+	spot: 41
+});
+
+it('shows in bold the prices that Profit sent, and tells how many and when', () => {
+	const now = new Date('2026-12-28T15:00:30Z');
+	vi.setSystemTime(now);
+	const family = new LiveFamily(
+		async () => [],
+		() => now
+	);
+	family.seed([
+		{
+			ticker: 'PETRA41',
+			last: 2.25,
+			bid: 2.24,
+			ask: 2.27,
+			spread: 0.03,
+			open: null,
+			high: null,
+			low: null,
+			previous_close: null,
+			trades: null,
+			volume: null,
+			traded_at: null,
+			quoted_at: '2026-12-28T15:00:00Z'
+		}
+	]);
+	render(OptionChain, {
+		props: { options: [option('PETRA41', 'call', 41), option('PETRM41', 'put', 41)], spot: 41, family }
+	});
+	expect(screen.getByText('2.24').className).toContain('live');
+	expect(screen.getByText('2.27').className).toContain('live');
+	// The put, which Profit did not send, keeps the prices of the close.
+	expect(screen.getAllByText('1.10')[0]?.className).not.toContain('live');
+	expect(screen.getByText(/1 options with prices of your Profit, the latest at/)).toBeTruthy();
+	vi.useRealTimers();
+});

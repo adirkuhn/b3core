@@ -141,6 +141,9 @@ type Quotes interface {
 	// History returns the last quote of each minute of a ticker from a time,
 	// oldest first, at most limit of them.
 	History(ctx context.Context, user uuid.UUID, ticker string, from time.Time, limit int) ([]Quote, error)
+	// Family returns the latest quotes of the tickers that start with a root,
+	// quoted at a time or later, in the order of the tickers, at most limit.
+	Family(ctx context.Context, user uuid.UUID, root string, since time.Time, limit int) ([]Quote, error)
 	// Count returns how many tickers of a user are stored.
 	Count(ctx context.Context, user uuid.UUID) (int, error)
 	// Prune removes the quotes of a user read before a time.

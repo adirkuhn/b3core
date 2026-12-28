@@ -42,6 +42,12 @@ export interface Live {
 /** How long a quote of Profit counts, as the check of the server does. */
 const freshFor = 15 * 60 * 1000;
 
+/** A quote of Profit counts for 15 minutes, and only on its day in São Paulo. */
+export function isFresh(quotedAt: string, now: Date): boolean {
+	const at = new Date(quotedAt);
+	return now.getTime() - at.getTime() <= freshFor && saoPaulo.format(at) === saoPaulo.format(now);
+}
+
 /**
  * The price of the session to show: the quote of Profit while it is fresh,
  * else the last bar of MetaTrader 5 of the day, if any.
@@ -51,11 +57,8 @@ export function liveOf(
 	quote: { last: number | null; quoted_at: string } | undefined,
 	now: Date
 ): Live | undefined {
-	if (quote && quote.last !== null) {
-		const at = new Date(quote.quoted_at);
-		if (now.getTime() - at.getTime() <= freshFor && saoPaulo.format(at) === saoPaulo.format(now)) {
-			return { price: quote.last, at: quote.quoted_at, source: 'profit' };
-		}
+	if (quote && quote.last !== null && isFresh(quote.quoted_at, now)) {
+		return { price: quote.last, at: quote.quoted_at, source: 'profit' };
 	}
 	const bar = liveBar(bars ?? [], now);
 	return bar ? { price: bar.close, at: bar.at, source: 'mt5' } : undefined;
