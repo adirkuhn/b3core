@@ -295,6 +295,10 @@ type (
 	RealtimeLiveChain interface {
 		Execute(ctx context.Context, user identity.Identity, share string, expiry *time.Time) (apprealtime.LiveChainOutput, error)
 	}
+	// RealtimeIdeas builds the ideas of a share at the prices of Profit.
+	RealtimeIdeas interface {
+		Execute(ctx context.Context, user identity.Identity, share string) (appstrategy.LiveIdeas, error)
+	}
 	// RealtimeBars reads the bars of a share that a user sent.
 	RealtimeBars interface {
 		Execute(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Bar, error)
@@ -386,6 +390,7 @@ type API struct {
 	RealtimePushQuotes RealtimePushQuotes
 	RealtimeQuotes     RealtimeQuotes
 	RealtimeLiveChain  RealtimeLiveChain
+	RealtimeIdeas      RealtimeIdeas
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -495,6 +500,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/realtime/quotes", d.listRealtimeQuotes)
 	private.GET("/realtime/quotes/:ticker", d.getRealtimeQuoteHistory)
 	private.GET("/realtime/chain/:ticker", d.getRealtimeLiveChain)
+	private.POST("/realtime/suggestions/:ticker", d.suggestRealtimeIdeas)
 	private.GET("/realtime/:ticker", d.getRealtimeBars)
 	private.PUT("/watchlist/:ticker", d.saveWatchItem)
 	private.DELETE("/watchlist/:ticker", d.removeWatchItem)

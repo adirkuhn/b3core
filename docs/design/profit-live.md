@@ -98,3 +98,11 @@ table and consumer.
   the live ideas of A. A share with no fresh last is `409 NO_LIVE_QUOTE`, an
   expiry it has no options in is `400 INVALID_PARAMETER`. The page asks it
   every 15 seconds only while the options tab is open and the share is live.
+- **A:** `POST /api/v1/realtime/suggestions/{ticker}` runs the engine on the
+  chain of the last session with the share at its last of Profit and the
+  options Profit sent at the mid of their book (their IV and Greeks at the
+  live spot), then prices each leg at the book: the ask bought, the bid sold,
+  the share at its last. `priced` tells, leg by leg, `profit` or `close`. The
+  probabilities are those at the mids. The chart reading and the expiries are
+  of the last session. Six a minute per user; nothing is stored, and the
+  historical odds are read from the user's history without writing.

@@ -1636,6 +1636,54 @@
 				}
 			}
 		},
+		"/api/v1/realtime/suggestions/{ticker}": {
+			"post": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "suggestRealtimeIdeas",
+				"summary": "Build the ideas of a share at the last price and the book that your Profit sent",
+				"description": "The same engine and rules as the suggestions after the session, with the share at its last price of Profit and the options Profit sent in the last 15 minutes at the middle of their book. Each leg is then priced at the book: an option bought at the ask, one sold at the bid; legs Profit did not send keep the close, as priced tells. The probabilities are those at the middle of the book. Nothing is stored: save one through the strategies of the asset. At most six a minute.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The ideas, the highest theoretical chance first. Empty when nothing fits",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LiveIdeas"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"409": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/realtime/{ticker}": {
 			"get": {
 				"tags": [
@@ -8664,6 +8712,217 @@
 					"quoted_at": {
 						"type": "string",
 						"format": "date-time"
+					}
+				}
+			},
+			"LiveIdeas": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"source",
+					"spot",
+					"quoted_at",
+					"date",
+					"items"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"source": {
+						"type": "string",
+						"enum": [
+							"profit"
+						]
+					},
+					"spot": {
+						"type": "number",
+						"exclusiveMinimum": 0
+					},
+					"quoted_at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"date": {
+						"type": "string",
+						"format": "date"
+					},
+					"items": {
+						"type": "array",
+						"maxItems": 50,
+						"items": {
+							"$ref": "#/components/schemas/LiveIdea"
+						}
+					}
+				}
+			},
+			"LiveIdea": {
+				"type": "object",
+				"description": "An idea at the prices of your Profit, which is not stored. For information only. It is not investment advice",
+				"additionalProperties": false,
+				"required": [
+					"underlying",
+					"date",
+					"structure",
+					"regime",
+					"iv_bracket",
+					"season",
+					"expiry",
+					"legs",
+					"priced",
+					"cost",
+					"breakevens",
+					"levels",
+					"prob_chart",
+					"prob_theoretical"
+				],
+				"properties": {
+					"underlying": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"date": {
+						"type": "string",
+						"format": "date",
+						"description": "The session whose chart and chain were read"
+					},
+					"structure": {
+						"$ref": "#/components/schemas/Structure"
+					},
+					"regime": {
+						"$ref": "#/components/schemas/Regime"
+					},
+					"iv_bracket": {
+						"type": "string",
+						"enum": [
+							"low",
+							"middle",
+							"high",
+							"unknown"
+						]
+					},
+					"season": {
+						"type": "string",
+						"enum": [
+							"carnival",
+							"year_end",
+							"copom_week",
+							"expiry_week",
+							"ordinary"
+						]
+					},
+					"expiry": {
+						"type": "string",
+						"format": "date"
+					},
+					"legs": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 8,
+						"items": {
+							"$ref": "#/components/schemas/Leg"
+						}
+					},
+					"priced": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 8,
+						"description": "Where the price of each leg came from",
+						"in the order of the legs": null,
+						"items": {
+							"$ref": "#/components/schemas/LiveLegPrice"
+						}
+					},
+					"payoff": {
+						"type": "array",
+						"maxItems": 200,
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"price",
+								"profit"
+							],
+							"properties": {
+								"price": {
+									"type": "number",
+									"minimum": 0
+								},
+								"profit": {
+									"type": "number"
+								}
+							}
+						}
+					},
+					"cost": {
+						"type": "number",
+						"description": "Net price per unit at the book, negative when received"
+					},
+					"max_profit": {
+						"type": "number"
+					},
+					"max_loss": {
+						"type": "number",
+						"minimum": 0
+					},
+					"breakevens": {
+						"type": "array",
+						"maxItems": 5,
+						"items": {
+							"type": "number"
+						}
+					},
+					"levels": {
+						"$ref": "#/components/schemas/Levels"
+					},
+					"prob_chart": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
+					},
+					"prob_theoretical": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
+					},
+					"prob_historical": {
+						"$ref": "#/components/schemas/HistoricalRate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/Plan"
+					},
+					"returns": {
+						"$ref": "#/components/schemas/Returns"
+					},
+					"outlook": {
+						"$ref": "#/components/schemas/Outlook"
+					}
+				}
+			},
+			"LiveLegPrice": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"priced"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/QuoteTicker"
+					},
+					"priced": {
+						"type": "string",
+						"enum": [
+							"profit",
+							"close"
+						],
+						"description": "Profit",
+						"or the close of the session when Profit did not send it": null
+					},
+					"quoted_at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When Profit quoted it"
 					}
 				}
 			},

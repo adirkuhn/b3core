@@ -14,9 +14,12 @@ import (
 
 	app "github.com/adirkuhn/b3core/application/identity"
 	apprealtime "github.com/adirkuhn/b3core/application/realtime"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/realtime"
+	"github.com/adirkuhn/b3core/domain/strategy"
 )
 
 type fakeQuotes struct {
@@ -68,6 +71,24 @@ func (f liveChain) Execute(_ context.Context, user identity.Identity, share stri
 			Valued: realtime.Valued{Mid: 2, Volatility: 0.31, Greeks: pricing.Greeks{Delta: 0.55, Gamma: 0.1, Theta: -0.02, Vega: 0.05}}}}}, nil
 }
 
+type liveIdeas struct{ *fakeQuotes }
+
+func (f liveIdeas) Execute(_ context.Context, user identity.Identity, share string) (appstrategy.LiveIdeas, error) {
+	f.user, f.asked = user, []string{share}
+	if share == "VALE3" {
+		return appstrategy.LiveIdeas{}, realtime.ErrNoLiveQuote
+	}
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	legs := strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "PETRA41", Strike: 41, Price: 2.1, Quantity: 1},
+		{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "PETRA44", Strike: 44, Price: 0.75, Quantity: 1}}
+	s := strategy.Suggestion{Key: strategy.Key{Underlying: share, Structure: strategy.BullCallSpread, Regime: chart.Uptrend,
+		Bracket: strategy.Bracket("low"), Season: strategy.Season("ordinary")}, Date: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC),
+		Idea: strategy.Idea{Structure: strategy.BullCallSpread, Expiry: time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC), Legs: legs,
+			ProbChart: 0.75, ProbTheoretical: 0.41}}
+	return appstrategy.LiveIdeas{Spot: 41.5, QuotedAt: at, Date: s.Date, Items: []appstrategy.LiveIdea{{Suggestion: s,
+		Priced: []realtime.LegPrice{{Ticker: "PETRA41", Live: true, QuotedAt: at}, {Ticker: "PETRA44"}}}}}, nil
+}
+
 type followed struct{ *fakeQuotes }
 
 func (f followed) Execute(_ context.Context, user identity.Identity, chain bool) (apprealtime.Followed, error) {
@@ -112,6 +133,10 @@ func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
 		"no such expiry":      {nil, "GET", "/realtime/chain/PETR4?expiry=2027-03-19", "", 400, "INVALID_PARAMETER"},
 		"a bad expiry":        {nil, "GET", "/realtime/chain/PETR4?expiry=soon", "", 400, "INVALID_PARAMETER"},
 		"a chain of a key":    {&profit, "GET", "/realtime/chain/PETR4", "", 403, "REALTIME_KEY"},
+		"live ideas":          {nil, "POST", "/realtime/suggestions/PETR4", "", 200, ""},
+		"no live ideas":       {nil, "POST", "/realtime/suggestions/VALE3", "", 409, "NO_LIVE_QUOTE"},
+		"ideas of an option":  {nil, "POST", "/realtime/suggestions/PETRA41", "", 400, "INVALID_PARAMETER"},
+		"live ideas of a key": {&profit, "POST", "/realtime/suggestions/PETR4", "", 403, "REALTIME_KEY"},
 		"an option family":    {nil, "GET", "/realtime/quotes?underlying=PETRA359", "", 400, "INVALID_PARAMETER"},
 		"a bad family":        {nil, "GET", "/realtime/quotes?underlying=petr4", "", 400, "INVALID_PARAMETER"},
 		"both ways":           {nil, "GET", "/realtime/quotes?underlying=PETR4&tickers=PETR4", "", 400, "INVALID_PARAMETER"},
@@ -233,5 +258,16 @@ func TestTheFamilyOfAShareIsReadForTheUserOfTheSession(t *testing.T) {
 	if w.Code != 200 || f.quotes.user != f.user || !slices.Equal(f.quotes.asked, []string{"PETR4"}) ||
 		!strings.Contains(w.Body.String(), `"ticker":"PETRA359"`) {
 		t.Errorf("got %d %s, asked %v", w.Code, w.Body, f.quotes.asked)
+	}
+}
+
+func TestLiveIdeasAreAskedSixTimesAMinuteAtMost(t *testing.T) {
+	api := newFakes().api(t)
+	for i, want := range []int{200, 200, 200, 200, 200, 200, 429} {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, withSession(jsonRequest("POST", "/api/v1/realtime/suggestions/PETR4", "")))
+		if w.Code != want {
+			t.Errorf("call %d: %d %s", i, w.Code, w.Body)
+		}
 	}
 }

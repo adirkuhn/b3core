@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	apprealtime "github.com/adirkuhn/b3core/application/realtime"
+	appstrategy "github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/domain/realtime"
 )
 
@@ -65,4 +66,88 @@ func liveChainOf(ticker string, got apprealtime.LiveChainOutput) liveChainView {
 			Greeks: greeksView{g.Delta, g.Gamma, g.Theta, g.Vega}, QuotedAt: o.QuotedAt.UTC()}
 	}
 	return view
+}
+
+// liveIdeasLimit is how many previews of live ideas a user asks in a minute:
+// each runs the engine.
+const liveIdeasLimit = 6
+
+type legPriceView struct {
+	Ticker   string     `json:"ticker"`
+	Priced   string     `json:"priced"`
+	QuotedAt *time.Time `json:"quoted_at,omitempty"`
+}
+
+type liveIdeaView struct {
+	Underlying      string            `json:"underlying"`
+	Date            string            `json:"date"`
+	Structure       string            `json:"structure"`
+	Regime          string            `json:"regime"`
+	Bracket         string            `json:"iv_bracket"`
+	Season          string            `json:"season"`
+	Expiry          string            `json:"expiry"`
+	Legs            []legView         `json:"legs"`
+	Priced          []legPriceView    `json:"priced"`
+	Payoff          []payoffPointView `json:"payoff,omitempty"`
+	Cost            float64           `json:"cost"`
+	MaxProfit       *float64          `json:"max_profit,omitempty"`
+	MaxLoss         *float64          `json:"max_loss,omitempty"`
+	Breakevens      []float64         `json:"breakevens"`
+	Levels          levelsView        `json:"levels"`
+	ProbChart       float64           `json:"prob_chart"`
+	ProbTheoretical float64           `json:"prob_theoretical"`
+	ProbHistorical  *historyView      `json:"prob_historical,omitempty"`
+	Plan            *planView         `json:"plan,omitempty"`
+	Returns         *returnsView      `json:"returns,omitempty"`
+	Outlook         *outlookView      `json:"outlook,omitempty"`
+}
+
+type liveIdeasView struct {
+	Ticker   string         `json:"ticker"`
+	Source   string         `json:"source"`
+	Spot     float64        `json:"spot"`
+	QuotedAt time.Time      `json:"quoted_at"`
+	Date     string         `json:"date"`
+	Items    []liveIdeaView `json:"items"`
+}
+
+func (d API) suggestRealtimeIdeas(c *gin.Context) {
+	ticker := c.Param("ticker")
+	if !realtime.IsTicker(ticker) || realtime.IsOption(ticker) {
+		invalidParameter(c, "ticker")
+		return
+	}
+	if _, reset, ok := d.Limiter.Take("live ideas of "+userOf(c).UserID.String(), liveIdeasLimit); !ok {
+		refuseBusy(c, reset)
+		return
+	}
+	got, err := d.RealtimeIdeas.Execute(c.Request.Context(), userOf(c), ticker)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := liveIdeasView{Ticker: ticker, Source: realtime.Profit, Spot: got.Spot, QuotedAt: got.QuotedAt.UTC(),
+		Date: formatDate(got.Date), Items: make([]liveIdeaView, len(got.Items))}
+	for i, idea := range got.Items {
+		view.Items[i] = viewLiveIdea(idea)
+	}
+	c.JSON(http.StatusOK, view)
+}
+
+func viewLiveIdea(idea appstrategy.LiveIdea) liveIdeaView {
+	v := viewSuggestion(idea.Suggestion)
+	out := liveIdeaView{Underlying: v.Underlying, Date: v.Date, Structure: v.Structure, Regime: v.Regime, Bracket: v.Bracket,
+		Season: v.Season, Expiry: v.Expiry, Legs: v.Legs, Payoff: v.Payoff, Cost: v.Cost, MaxProfit: v.MaxProfit, MaxLoss: v.MaxLoss,
+		Breakevens: v.Breakevens, Levels: v.Levels, ProbChart: v.ProbChart, ProbTheoretical: v.ProbTheoretical,
+		ProbHistorical: v.ProbHistorical, Plan: v.Plan, Returns: v.Returns, Outlook: v.Outlook, Priced: make([]legPriceView, len(idea.Priced))}
+	for i, p := range idea.Priced {
+		out.Priced[i] = legPriceView{Ticker: p.Ticker, Priced: "close"}
+		if p.Live {
+			out.Priced[i].Priced = realtime.Profit
+			if !p.QuotedAt.IsZero() {
+				out.Priced[i].QuotedAt = new(p.QuotedAt.UTC())
+			}
+		}
+	}
+	return out
 }

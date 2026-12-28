@@ -519,6 +519,13 @@ const en = {
 	'chain.calls': 'Calls',
 	'chain.puts': 'Puts',
 	'chain.label': 'Option chain',
+	'live.find': 'Ideas at the prices of my Profit',
+	'live.title': 'Ideas at the prices of your Profit, {time}',
+	'live.hint':
+		'Built now by the same rules, with the share at {spot}. Not saved: the probabilities are at the middle of the book.',
+	'live.none': 'No idea fits at the prices of now.',
+	'live.priced_profit': 'Profit, {time}',
+	'live.priced_close': 'close',
 	'chain.live':
 		'{count} options with prices of your Profit, the latest at {time}, shown in bold. The others are of the last close.',
 	'chain.live_at': 'Profit, {time}',
@@ -1509,6 +1516,13 @@ const pt: Record<keyof typeof en, string> = {
 	'chain.calls': 'Calls',
 	'chain.puts': 'Puts',
 	'chain.label': 'Grade de opções',
+	'live.find': 'Ideias com os preços do meu Profit',
+	'live.title': 'Ideias com os preços do teu Profit, {time}',
+	'live.hint':
+		'Montadas agora pelas mesmas regras, com a ação a {spot}. Não são salvas: as probabilidades são no meio do book.',
+	'live.none': 'Nenhuma ideia cabe nos preços de agora.',
+	'live.priced_profit': 'Profit, {time}',
+	'live.priced_close': 'fechamento',
 	'chain.live':
 		'{count} opções com preços do teu Profit, o mais recente às {time}, em negrito. As outras são do último fechamento.',
 	'chain.live_at': 'Profit, {time}',

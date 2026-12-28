@@ -130,6 +130,13 @@ func ideasFor(ctx context.Context, data MarketData, analysis appmarket.Analysis,
 // consider also tells the structures left out, and why.
 func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules,
 	quality company) ([]strategy.Idea, []strategy.Rejection, error) {
+	return considerOn(ctx, data, analysis, rules, quality, nil)
+}
+
+// considerOn lets a caller change the options of the session before the
+// engine reads them, at the Selic of the session.
+func considerOn(ctx context.Context, data MarketData, analysis appmarket.Analysis, rules strategy.Rules, quality company,
+	adjust func(options []market.OptionQuote, selic float64) []market.OptionQuote) ([]strategy.Idea, []strategy.Rejection, error) {
 	if analysis.Chart == nil || analysis.Volatility == nil {
 		return nil, nil, nil
 	}
@@ -144,6 +151,9 @@ func consider(ctx context.Context, data MarketData, analysis appmarket.Analysis,
 	moves, err := data.MovesOnResults(ctx, analysis.Ticker, analysis.Date, strategy.LastResults)
 	if err != nil {
 		return nil, nil, err
+	}
+	if adjust != nil {
+		options = adjust(options, rate.Selic)
 	}
 	var typical *float64
 	if move, ok := strategy.TypicalMove(moves); ok {

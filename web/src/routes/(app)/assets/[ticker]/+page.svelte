@@ -31,6 +31,7 @@
 	import { readFamily, readLiveChain } from '#lib/realtime/read.ts';
 	import { poll } from '#lib/realtime/poll.ts';
 	import { liveCandle } from '#lib/realtime/live.ts';
+	import LiveIdeas from '#lib/realtime/LiveIdeas.svelte';
 	import { liveOf } from '#lib/watch/watch.ts';
 	import Ranges from './Ranges.svelte';
 	import type { PageProps } from './$types';
@@ -130,6 +131,14 @@
 		tab = next.value;
 		document.getElementById(`tab-${next.value}`)?.focus();
 	}
+
+	const liveAction = new Action();
+	let liveIdeas = $state<Schemas['LiveIdeas']>();
+	const suggestLive = () =>
+		liveAction.run(async () => {
+			const path = { ticker: asset.ticker };
+			liveIdeas = await call(api.POST('/api/v1/realtime/suggestions/{ticker}', { params: { path } }));
+		});
 
 	const suggest = () =>
 		action.run(async () => {
@@ -283,6 +292,13 @@
 		{#if outdated && (tab === 'ideas' || tab === 'build' || tab === 'rates' || tab === 'far_puts' || tab === 'details')}
 			<p class="hint">{t('page.outdated_tab')}</p>
 		{:else if tab === 'ideas'}
+			{#if profit}
+				<div class="row">
+					<button type="button" onclick={suggestLive} disabled={liveAction.busy}>{t('live.find')}</button>
+				</div>
+				<Notice error={liveAction.error} />
+				{#if liveIdeas}<LiveIdeas ideas={liveIdeas} />{/if}
+			{/if}
 			{#if suggestions?.length}
 				<div class="row">
 					<p class="hint">{t('page.ideas_advice')}</p>

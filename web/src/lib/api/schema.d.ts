@@ -637,6 +637,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/realtime/suggestions/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build the ideas of a share at the last price and the book that your Profit sent
+         * @description The same engine and rules as the suggestions after the session, with the share at its last price of Profit and the options Profit sent in the last 15 minutes at the middle of their book. Each leg is then priced at the book: an option bought at the ask, one sold at the bid; legs Profit did not send keep the close, as priced tells. The probabilities are those at the middle of the book. Nothing is stored: save one through the strategies of the asset. At most six a minute.
+         */
+        post: operations["suggestRealtimeIdeas"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/realtime/{ticker}": {
         parameters: {
             query?: never;
@@ -1655,6 +1677,66 @@ export interface components {
              */
             source: "profit";
             items: components["schemas"]["RealtimeQuote"][];
+        };
+        LiveLegPrice: {
+            ticker: components["schemas"]["QuoteTicker"];
+            /**
+             * @description Profit
+             * @enum {string}
+             */
+            priced: "profit" | "close";
+            /**
+             * Format: date-time
+             * @description When Profit quoted it
+             */
+            quoted_at?: string;
+        };
+        /** @description An idea at the prices of your Profit, which is not stored. For information only. It is not investment advice */
+        LiveIdea: {
+            underlying: components["schemas"]["Ticker"];
+            /**
+             * Format: date
+             * @description The session whose chart and chain were read
+             */
+            date: string;
+            structure: components["schemas"]["Structure"];
+            regime: components["schemas"]["Regime"];
+            /** @enum {string} */
+            iv_bracket: "low" | "middle" | "high" | "unknown";
+            /** @enum {string} */
+            season: "carnival" | "year_end" | "copom_week" | "expiry_week" | "ordinary";
+            /** Format: date */
+            expiry: string;
+            legs: components["schemas"]["Leg"][];
+            /** @description Where the price of each leg came from */
+            priced: components["schemas"]["LiveLegPrice"][];
+            payoff?: {
+                price: number;
+                profit: number;
+            }[];
+            /** @description Net price per unit at the book, negative when received */
+            cost: number;
+            max_profit?: number;
+            max_loss?: number;
+            breakevens: number[];
+            levels: components["schemas"]["Levels"];
+            prob_chart: number;
+            prob_theoretical: number;
+            prob_historical?: components["schemas"]["HistoricalRate"];
+            plan?: components["schemas"]["Plan"];
+            returns?: components["schemas"]["Returns"];
+            outlook?: components["schemas"]["Outlook"];
+        };
+        LiveIdeas: {
+            ticker: components["schemas"]["Ticker"];
+            /** @enum {string} */
+            source: "profit";
+            spot: number;
+            /** Format: date-time */
+            quoted_at: string;
+            /** Format: date */
+            date: string;
+            items: components["schemas"]["LiveIdea"][];
         };
         LiveOption: {
             ticker: components["schemas"]["QuoteTicker"];
@@ -5828,6 +5910,35 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    suggestRealtimeIdeas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ideas, the highest theoretical chance first. Empty when nothing fits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveIdeas"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

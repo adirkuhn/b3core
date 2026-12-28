@@ -157,7 +157,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		RealtimePushQuotes: realtime.NewPushQuotes(realtimeDeps),
 		RealtimeQuotes:     realtime.NewReadQuotes(realtimeDeps),
 		RealtimeLiveChain:  realtime.NewLiveChain(realtimeDeps),
-		RealtimeBars:       realtime.NewBrowse(realtimeDeps),
+		RealtimeIdeas: strategy.NewSuggestLive(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, rules, now,
+			screener, realtime.NewReadQuotes(realtimeDeps)),
+		RealtimeBars: realtime.NewBrowse(realtimeDeps),
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
 		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),
