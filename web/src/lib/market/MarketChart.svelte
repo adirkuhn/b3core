@@ -55,6 +55,8 @@
 	} from './indicators.ts';
 	import { barTime, movingAverage, type Point } from './series.ts';
 	import { faded } from './today.ts';
+	import type { LiveCandle } from '#lib/realtime/live.ts';
+	import { untrack } from 'svelte';
 	import { mergeLevels, recentSignals, zoomRange, type LogicalRange } from './declutter.ts';
 	import { mergeRows, type PlacedStrike, type StrikeInterest } from './workspace.ts';
 
@@ -66,7 +68,8 @@
 		expiry,
 		idea,
 		quote,
-		gamma
+		gamma,
+		session
 	}: {
 		ticker: string;
 		daily: Schemas['Bar'][];
@@ -78,6 +81,8 @@
 		quote?: Schemas['DelayedQuote'] | undefined;
 		/** Walls and flip of the open options, drawn while no idea is chosen. */
 		gamma?: Schemas['GammaLevels'] | undefined;
+		/** Today's candle from the quote of Profit, updated in place. */
+		session?: LiveCandle | undefined;
 	} = $props();
 
 	type Overlay = 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200' | 'bollinger';
@@ -181,6 +186,18 @@
 	let box = $state<HTMLDivElement>();
 	// The chart drawn, and the range of bars of the period chosen, for the zoom.
 	let drawnChart = $state.raw<IChartApi>();
+	let drawnCandles = $state.raw<ISeriesApi<'Candlestick'>>();
+	// A candle not closed: drawn in outline at half strength.
+	function unclosed<T extends { open: number; close: number }>(candle: T) {
+		const edge = faded(color(candle.close >= candle.open ? '--rise' : '--fall'));
+		const fill = candle.close >= candle.open ? color('--surface') : edge;
+		return { ...candle, color: fill, borderColor: edge, wickColor: edge };
+	}
+	// The quotes of Profit move today's candle without drawing the chart again.
+	$effect(() => {
+		if (interval !== 'day' || !session || !drawnCandles) return;
+		drawnCandles.update(unclosed({ ...session, time: session.date as Time }));
+	});
 	let fitted = $state.raw<LogicalRange>();
 	function zoom(factor: number, anchor?: number) {
 		const range = drawnChart?.timeScale().getVisibleLogicalRange();
@@ -311,12 +328,13 @@
 		candles.setData(
 			data.map((b) => {
 				const candle = { time: barTime(b) as Time, open: b.open, high: b.high, low: b.low, close: b.close };
-				if (!b.provisional) return candle;
-				const edge = faded(color(b.close >= b.open ? '--rise' : '--fall'));
-				const fill = b.close >= b.open ? color('--surface') : edge;
-				return { ...candle, color: fill, borderColor: edge, wickColor: edge };
+				return b.provisional ? unclosed(candle) : candle;
 			})
 		);
+		// Today's candle of Profit replaces the provisional one, or follows the last.
+		const today = untrack(() => session);
+		if (interval === 'day' && today) candles.update(unclosed({ ...today, time: today.date as Time }));
+		drawnCandles = candles;
 		// Volumes are in reais by the billion: the axis tells them short.
 		const compact = { type: 'custom' as const, formatter: formatCompact, minMove: 1 };
 		const addLine = (
@@ -699,6 +717,7 @@
 			resized.disconnect();
 			node.removeEventListener('wheel', wheel);
 			drawnChart = undefined;
+			drawnCandles = undefined;
 			chart.remove();
 		};
 	});

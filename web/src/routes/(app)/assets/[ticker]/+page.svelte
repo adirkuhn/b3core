@@ -29,6 +29,7 @@
 	import OptionChain from './OptionChain.svelte';
 	import { LiveFamily } from '#lib/realtime/family.svelte.ts';
 	import { readFamily } from '#lib/realtime/read.ts';
+	import { liveCandle } from '#lib/realtime/live.ts';
 	import { liveOf } from '#lib/watch/watch.ts';
 	import Ranges from './Ranges.svelte';
 	import type { PageProps } from './$types';
@@ -41,6 +42,7 @@
 	$effect(() => family.start(asset.ticker));
 	const live = $derived(liveOf(data.bars5, family.quotes.get(asset.ticker), new Date()) ?? data.live);
 	const profit = $derived(live?.source === 'profit' ? family.quotes.get(asset.ticker) : undefined);
+	const candle = $derived(liveCandle(data.bars, profit, new Date()));
 	const quote = $derived(data.detail.delayed_quote);
 	const fresh = $derived(freshQuote(quote, asset.last_bar.date));
 	const close = $derived(asset.last_bar.close);
@@ -200,6 +202,7 @@
 			{idea}
 			quote={fresh}
 			gamma={outdated ? undefined : data.gamma.levels}
+			session={candle}
 		/>
 		{#if picked}<IdeaStrip suggestion={picked} onclose={() => (chosen = undefined)} />{/if}
 	</div>

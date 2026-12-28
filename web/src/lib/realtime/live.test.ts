@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
-import { cellsOf, freshQuotes, moved, nextDelay } from './live';
+import { cellsOf, freshQuotes, liveCandle, moved, nextDelay } from './live';
 
 const now = new Date('2026-12-28T15:00:30Z');
 const quote = (ticker: string, over: Partial<Schemas['RealtimeQuote']> = {}): Schemas['RealtimeQuote'] => ({
@@ -68,5 +68,35 @@ describe('cellsOf', () => {
 			ask: undefined,
 			live: false
 		});
+	});
+});
+
+describe('liveCandle', () => {
+	const bar = (date: string, provisional?: true) => ({
+		date,
+		open: 40,
+		high: 41,
+		low: 39,
+		close: 40.5,
+		provisional
+	});
+	const share = quote('PETR4', { open: 41, high: 42, low: 40.8, last: 41.6 });
+	it('draws the session of today from Profit until its official bar comes', () => {
+		expect(liveCandle([bar('2026-12-23')], share, now)).toEqual({
+			date: '2026-12-28',
+			open: 41,
+			high: 42,
+			low: 40.8,
+			close: 41.6
+		});
+		expect(liveCandle([bar('2026-12-23'), bar('2026-12-28', true)], share, now)?.close).toBe(41.6);
+	});
+	it('draws none over the official bar, without a full quote, or when stale', () => {
+		expect(liveCandle([bar('2026-12-28')], share, now)).toBeUndefined();
+		expect(liveCandle([bar('2026-12-23')], { ...share, high: null }, now)).toBeUndefined();
+		expect(liveCandle([bar('2026-12-23')], share, new Date('2026-12-28T15:30:00Z'))).toBeUndefined();
+	});
+	it('keeps the candle whole when the last is out of the range Profit sent', () => {
+		expect(liveCandle([bar('2026-12-23')], { ...share, last: 42.3 }, now)?.high).toBe(42.3);
 	});
 });

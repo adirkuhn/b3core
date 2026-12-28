@@ -47,3 +47,32 @@ export function cellsOf(
 		live: true
 	};
 }
+
+/** The candle of today from Profit, drawn as not closed. */
+export interface LiveCandle {
+	date: string;
+	open: number;
+	high: number;
+	low: number;
+	close: number;
+}
+
+const saoPauloDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' });
+
+/**
+ * The session of today from the quote of Profit, while it is fresh and the
+ * official bar of today has not come; it replaces a provisional one.
+ */
+export function liveCandle(
+	daily: { date: string; provisional?: true }[],
+	quote: Quote | undefined,
+	now: Date
+): LiveCandle | undefined {
+	if (!quote || !isFresh(quote.quoted_at, now)) return undefined;
+	const { open, high, low, last } = quote;
+	if (open === null || high === null || low === null || last === null) return undefined;
+	const date = saoPauloDay.format(now);
+	const official = daily.filter((b) => !b.provisional).at(-1);
+	if (official && official.date >= date) return undefined;
+	return { date, open, high: Math.max(high, last, open), low: Math.min(low, last, open), close: last };
+}
