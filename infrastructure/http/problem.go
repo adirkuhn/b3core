@@ -128,6 +128,7 @@ var expected = []struct {
 	{watch.ErrNotFound, http.StatusNotFound, "NOT_FOUND", nil},
 	{watch.ErrFull, http.StatusConflict, "WATCHLIST_FULL", nil},
 	{realtime.ErrInvalid, http.StatusBadRequest, "INVALID_BARS", nil},
+	{realtime.ErrNoLiveQuote, http.StatusConflict, "NO_LIVE_QUOTE", nil},
 	{tenancy.ErrInvalidName, http.StatusBadRequest, "VALIDATION_FAILED", []fieldError{{"tenant_name", "INVALID_NAME"}}},
 }
 

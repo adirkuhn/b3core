@@ -28,7 +28,8 @@
 	import Horizons from './Horizons.svelte';
 	import OptionChain from './OptionChain.svelte';
 	import { LiveFamily } from '#lib/realtime/family.svelte.ts';
-	import { readFamily } from '#lib/realtime/read.ts';
+	import { readFamily, readLiveChain } from '#lib/realtime/read.ts';
+	import { poll } from '#lib/realtime/poll.ts';
 	import { liveCandle } from '#lib/realtime/live.ts';
 	import { liveOf } from '#lib/watch/watch.ts';
 	import Ranges from './Ranges.svelte';
@@ -43,6 +44,19 @@
 	const live = $derived(liveOf(data.bars5, family.quotes.get(asset.ticker), new Date()) ?? data.live);
 	const profit = $derived(live?.source === 'profit' ? family.quotes.get(asset.ticker) : undefined);
 	const candle = $derived(liveCandle(data.bars, profit, new Date()));
+	// While the options are shown and the share is live, their IV and delta at the live spot.
+	let valued = $state.raw<Map<string, Schemas['LiveOption']>>();
+	const liveShare = $derived(!!profit);
+	$effect(() => {
+		valued = undefined;
+		if (tab !== 'options' || !liveShare || !data.chain.expiry) return;
+		const [ticker, expiry] = [asset.ticker, data.chain.expiry];
+		return poll(
+			() => readLiveChain(ticker, expiry),
+			(v) => (valued = v),
+			{ now: true }
+		);
+	});
 	const quote = $derived(data.detail.delayed_quote);
 	const fresh = $derived(freshQuote(quote, asset.last_bar.date));
 	const close = $derived(asset.last_bar.close);
@@ -313,7 +327,7 @@
 				{/if}
 			</div>
 			{#if data.chain.expiry}
-				<OptionChain options={data.chain.options} spot={close} {family} />
+				<OptionChain options={data.chain.options} spot={close} {family} {valued} />
 			{:else}
 				<p>{t('page.no_options')}</p>
 			{/if}

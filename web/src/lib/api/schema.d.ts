@@ -615,6 +615,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/realtime/chain/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Value the options of an expiry of a share that your Profit sent, at its last price
+         * @description For each option of the expiry with a quote of your Profit of the last 15 minutes, the middle of its bid and ask (or its last of today when a side is missing), the volatility that explains it at the last price of the share, and the Greeks at that volatility. Options whose price no volatility explains are left out. Nothing is stored.
+         */
+        get: operations["getRealtimeLiveChain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/realtime/{ticker}": {
         parameters: {
             query?: never;
@@ -1633,6 +1655,54 @@ export interface components {
              */
             source: "profit";
             items: components["schemas"]["RealtimeQuote"][];
+        };
+        LiveOption: {
+            ticker: components["schemas"]["QuoteTicker"];
+            /** @description The middle of the bid and ask */
+            mid: number;
+            /** @description Implied volatility, such as 0.31 for 31% */
+            volatility: number;
+            greeks: components["schemas"]["Greeks"];
+            /** Format: date-time */
+            quoted_at: string;
+        };
+        /**
+         * @example {
+         *       "ticker": "PETR4",
+         *       "source": "profit",
+         *       "spot": 41.5,
+         *       "quoted_at": "2026-12-28T15:00:00Z",
+         *       "expiry": "2027-01-15",
+         *       "items": [
+         *         {
+         *           "ticker": "PETRA41",
+         *           "mid": 2,
+         *           "volatility": 0.31,
+         *           "greeks": {
+         *             "delta": 0.55,
+         *             "gamma": 0.1,
+         *             "theta": -0.02,
+         *             "vega": 0.05
+         *           },
+         *           "quoted_at": "2026-12-28T15:00:00Z"
+         *         }
+         *       ]
+         *     }
+         */
+        LiveChain: {
+            ticker: components["schemas"]["Ticker"];
+            /** @enum {string} */
+            source: "profit";
+            /** @description The last price of the share in your Profit */
+            spot: number;
+            /**
+             * Format: date-time
+             * @description When Profit quoted the share
+             */
+            quoted_at: string;
+            /** Format: date */
+            expiry: string;
+            items: components["schemas"]["LiveOption"][];
         };
         /**
          * @example {
@@ -5728,6 +5798,36 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRealtimeLiveChain: {
+        parameters: {
+            query?: {
+                /** @description An expiry of the share; the nearest when absent */
+                expiry?: string;
+            };
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The options valued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveChain"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

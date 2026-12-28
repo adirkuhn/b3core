@@ -88,3 +88,13 @@ A quote counts only while fresh (15 minutes, same day in São Paulo).
 
 C, B, A, E, D: from the cheapest, with no new route, to the one with a new
 table and consumer.
+
+## As built
+
+- **C:** today's candle is moved with `update` on the drawn series, so the
+  zoom stays; the levels of the chart are still those of the close.
+- **B:** the live chain gives the mid, IV and Greeks, without odds: the three
+  probabilities belong to a position, not to an option alone, and come with
+  the live ideas of A. A share with no fresh last is `409 NO_LIVE_QUOTE`, an
+  expiry it has no options in is `400 INVALID_PARAMETER`. The page asks it
+  every 15 seconds only while the options tab is open and the share is live.

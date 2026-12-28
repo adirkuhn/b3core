@@ -15,6 +15,7 @@ import (
 	app "github.com/adirkuhn/b3core/application/identity"
 	apprealtime "github.com/adirkuhn/b3core/application/realtime"
 	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/pricing"
 	"github.com/adirkuhn/b3core/domain/realtime"
 )
 
@@ -49,6 +50,22 @@ func (f *fakeQuotes) Underlying(_ context.Context, user identity.Identity, share
 func (f *fakeQuotes) History(_ context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error) {
 	f.user, f.asked = user, []string{ticker}
 	return []realtime.Quote{{Ticker: ticker, Bid: new(7.66), QuotedAt: time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)}}, nil
+}
+
+type liveChain struct{ *fakeQuotes }
+
+func (f liveChain) Execute(_ context.Context, user identity.Identity, share string, expiry *time.Time) (apprealtime.LiveChainOutput, error) {
+	f.user, f.asked = user, []string{share}
+	if share == "VALE3" {
+		return apprealtime.LiveChainOutput{}, realtime.ErrNoLiveQuote
+	}
+	if expiry != nil && expiry.Day() != 15 {
+		return apprealtime.LiveChainOutput{}, realtime.ErrInvalid
+	}
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	return apprealtime.LiveChainOutput{Spot: 41.5, QuotedAt: at, Expiry: time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC),
+		Items: []apprealtime.LiveOption{{Ticker: "PETRA41", QuotedAt: at,
+			Valued: realtime.Valued{Mid: 2, Volatility: 0.31, Greeks: pricing.Greeks{Delta: 0.55, Gamma: 0.1, Theta: -0.02, Vega: 0.05}}}}}, nil
 }
 
 type followed struct{ *fakeQuotes }
@@ -90,6 +107,11 @@ func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
 		"quotes of a session": {nil, "GET", "/realtime/quotes?tickers=PETRA359,PETR4", "", 200, ""},
 		"history":             {nil, "GET", "/realtime/quotes/PETRA359", "", 200, ""},
 		"a family":            {nil, "GET", "/realtime/quotes?underlying=PETR4", "", 200, ""},
+		"a live chain":        {nil, "GET", "/realtime/chain/PETR4?expiry=2027-01-15", "", 200, ""},
+		"no live quote":       {nil, "GET", "/realtime/chain/VALE3", "", 409, "NO_LIVE_QUOTE"},
+		"no such expiry":      {nil, "GET", "/realtime/chain/PETR4?expiry=2027-03-19", "", 400, "INVALID_PARAMETER"},
+		"a bad expiry":        {nil, "GET", "/realtime/chain/PETR4?expiry=soon", "", 400, "INVALID_PARAMETER"},
+		"a chain of a key":    {&profit, "GET", "/realtime/chain/PETR4", "", 403, "REALTIME_KEY"},
 		"an option family":    {nil, "GET", "/realtime/quotes?underlying=PETRA359", "", 400, "INVALID_PARAMETER"},
 		"a bad family":        {nil, "GET", "/realtime/quotes?underlying=petr4", "", 400, "INVALID_PARAMETER"},
 		"both ways":           {nil, "GET", "/realtime/quotes?underlying=PETR4&tickers=PETR4", "", 400, "INVALID_PARAMETER"},

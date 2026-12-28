@@ -75,7 +75,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		realtimeDeps = realtime.Deps{Transactor: transactor, Bars: postgres.RealtimeRepository{}, Watchlist: postgres.WatchRepository{},
 			Alerts: postgres.AlertRepository{}, Daily: postgres.MarketRepository{}, Settings: values, Recorder: recorder, Clock: now,
 			Sink: postgres.RealtimeQuoteRepository{}, Quotes: postgres.RealtimeQuoteRepository{}, Trades: postgres.TradeRepository{},
-			Ideas: postgres.ScenarioRepository{}, Chains: postgres.MarketRepository{}, Listed: postgres.MarketRepository{}}
+			Ideas: postgres.ScenarioRepository{}, Chains: postgres.MarketRepository{}, Listed: postgres.MarketRepository{}, Rates: postgres.MarketRepository{}}
 	)
 	currentSettings := func(ctx context.Context) (current map[string]string, err error) {
 		err = transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
@@ -156,6 +156,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		RealtimeTickers:    realtime.NewFollow(realtimeDeps),
 		RealtimePushQuotes: realtime.NewPushQuotes(realtimeDeps),
 		RealtimeQuotes:     realtime.NewReadQuotes(realtimeDeps),
+		RealtimeLiveChain:  realtime.NewLiveChain(realtimeDeps),
 		RealtimeBars:       realtime.NewBrowse(realtimeDeps),
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),

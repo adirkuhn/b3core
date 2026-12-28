@@ -43,7 +43,8 @@ const known = new Set([
 	'REALTIME_KEY_REQUIRED',
 	'INVALID_BARS',
 	'INVALID_QUOTES',
-	'SERVICE_BUSY'
+	'SERVICE_BUSY',
+	'NO_LIVE_QUOTE'
 ]);
 
 const text = (code: string) => (known.has(code) ? t(`error.${code}` as Parameters<typeof t>[0]) : undefined);

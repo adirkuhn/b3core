@@ -59,3 +59,23 @@ it('shows in bold the prices that Profit sent, and tells how many and when', () 
 	expect(screen.getByText(/1 options with prices of your Profit, the latest at/)).toBeTruthy();
 	vi.useRealTimers();
 });
+
+it('shows the IV and delta at the live spot in bold where they were valued', () => {
+	const valued = new Map([
+		[
+			'PETRA41',
+			{
+				ticker: 'PETRA41',
+				mid: 2.25,
+				volatility: 0.314,
+				greeks: { delta: 0.55, gamma: 0.1, theta: -0.02, vega: 0.05 },
+				quoted_at: '2026-12-28T15:00:00Z'
+			}
+		]
+	]);
+	render(OptionChain, {
+		props: { options: [option('PETRA41', 'call', 41), option('PETRM41', 'put', 41)], spot: 41, valued }
+	});
+	expect(screen.getByText('31.4%').className).toContain('live');
+	expect(screen.getByText('0.55').className).toContain('live');
+});

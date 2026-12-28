@@ -35,6 +35,7 @@ type board struct {
 	read     []time.Time
 	listed   map[string]bool
 	since    time.Time
+	rateOn   time.Time
 	stored   int
 }
 
@@ -124,7 +125,7 @@ func (w watched) List(ctx context.Context, _ uuid.UUID) ([]watch.Item, error) {
 
 func quoteDeps(b *board) apprealtime.Deps {
 	return apprealtime.Deps{Transactor: b, Watchlist: watched{b.items}, Settings: settingsOf{&b.desk}, Recorder: b, Clock: clock{},
-		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b, Listed: b}
+		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b, Listed: b, Rates: b}
 }
 
 func openTrade(legs ...journal.Leg) journal.Trade { return journal.Trade{ID: uuid.New(), Legs: legs} }

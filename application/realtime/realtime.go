@@ -61,6 +61,8 @@ type Deps struct {
 	Chains Chains
 	// Listed tells the options that exist, so that a push stores no other.
 	Listed Listed
+	// Rates gives the Selic of a day, to price options.
+	Rates Rates
 }
 
 // PushInput is a push of bars by an API key of the realtime kind.

@@ -6,8 +6,18 @@
 	import type { LiveFamily } from '#lib/realtime/family.svelte.ts';
 	import { cellsOf, type Cells } from '#lib/realtime/live.ts';
 
-	let { options, spot, family }: { options: Schemas['OptionQuote'][]; spot: number; family?: LiveFamily } =
-		$props();
+	let {
+		options,
+		spot,
+		family,
+		valued
+	}: {
+		options: Schemas['OptionQuote'][];
+		spot: number;
+		family?: LiveFamily;
+		/** The options valued at the live spot, whose IV and delta replace those of the close. */
+		valued?: Map<string, Schemas['LiveOption']>;
+	} = $props();
 	// The options of the chain that Profit sent lately, and the time of the latest.
 	const live = $derived.by(() => {
 		const sent = options.map((o) => family?.get(o.ticker)).filter((q) => q !== undefined);
@@ -34,14 +44,40 @@
 </script>
 
 {#snippet side(option: Schemas['OptionQuote'] | undefined, itm: boolean)}
-	{@render prices(option, option && cellsOf(option, family?.get(option.ticker)), itm)}
-{/snippet}
-
-{#snippet prices(option: Schemas['OptionQuote'] | undefined, cells: Cells | undefined, itm: boolean)}
-	{@render cellsRow(option, cells, itm, cells?.live ?? false, !!option && !!family?.moved.has(option.ticker))}
+	{@render cellsRow(
+		option,
+		option && cellsOf(option, family?.get(option.ticker)),
+		option && valued?.get(option.ticker),
+		itm,
+		!!option && !!family?.moved.has(option.ticker)
+	)}
 {/snippet}
 
 {#snippet cellsRow(
+	option: Schemas['OptionQuote'] | undefined,
+	cells: Cells | undefined,
+	value: Schemas['LiveOption'] | undefined,
+	itm: boolean,
+	moved: boolean
+)}
+	{@render quoted(option, cells, itm, cells?.live ?? false, moved)}
+	<td class={['number', { itm }]}>
+		{option?.open_interest === undefined ? '—' : formatWhole(option.open_interest)}
+	</td>
+	<td class={['number', { itm, live: !!value }]}>
+		{#if value}{formatPercent(value.volatility)}{:else}
+			{option?.volatility === undefined ? '—' : formatPercent(option.volatility)}{/if}
+	</td>
+	<td class={['number', { itm }]}>
+		{option?.reference_volatility === undefined ? '—' : formatPercent(option.reference_volatility)}
+	</td>
+	<td class={['number', { itm, live: !!value }]}>
+		{#if value}{formatDelta(value.greeks.delta)}{:else}
+			{option?.greeks ? formatDelta(option.greeks.delta) : '—'}{/if}
+	</td>
+{/snippet}
+
+{#snippet quoted(
 	option: Schemas['OptionQuote'] | undefined,
 	cells: Cells | undefined,
 	itm: boolean,
@@ -56,16 +92,6 @@
 	<td class={['number', { itm, live, moved }]}>{cells ? formatPrice(cells.last) : '—'}</td>
 	<td class={['number', { itm, live, moved }]}>{cells?.bid === undefined ? '—' : formatPrice(cells.bid)}</td>
 	<td class={['number', { itm, live, moved }]}>{cells?.ask === undefined ? '—' : formatPrice(cells.ask)}</td>
-	<td class={['number', { itm }]}>
-		{option?.open_interest === undefined ? '—' : formatWhole(option.open_interest)}
-	</td>
-	<td class={['number', { itm }]}>
-		{option?.volatility === undefined ? '—' : formatPercent(option.volatility)}
-	</td>
-	<td class={['number', { itm }]}>
-		{option?.reference_volatility === undefined ? '—' : formatPercent(option.reference_volatility)}
-	</td>
-	<td class={['number', { itm }]}>{option?.greeks ? formatDelta(option.greeks.delta) : '—'}</td>
 {/snippet}
 
 {#snippet price()}

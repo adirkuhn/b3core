@@ -291,6 +291,10 @@ type (
 		Underlying(ctx context.Context, user identity.Identity, share string) ([]realtime.Quote, error)
 		History(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error)
 	}
+	// RealtimeLiveChain values an expiry of a share with the quotes of Profit.
+	RealtimeLiveChain interface {
+		Execute(ctx context.Context, user identity.Identity, share string, expiry *time.Time) (apprealtime.LiveChainOutput, error)
+	}
 	// RealtimeBars reads the bars of a share that a user sent.
 	RealtimeBars interface {
 		Execute(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Bar, error)
@@ -381,6 +385,7 @@ type API struct {
 	RealtimeBars       RealtimeBars
 	RealtimePushQuotes RealtimePushQuotes
 	RealtimeQuotes     RealtimeQuotes
+	RealtimeLiveChain  RealtimeLiveChain
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -489,6 +494,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.POST("/realtime/quotes", d.pushRealtimeQuotes)
 	private.GET("/realtime/quotes", d.listRealtimeQuotes)
 	private.GET("/realtime/quotes/:ticker", d.getRealtimeQuoteHistory)
+	private.GET("/realtime/chain/:ticker", d.getRealtimeLiveChain)
 	private.GET("/realtime/:ticker", d.getRealtimeBars)
 	private.PUT("/watchlist/:ticker", d.saveWatchItem)
 	private.DELETE("/watchlist/:ticker", d.removeWatchItem)

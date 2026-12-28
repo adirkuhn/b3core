@@ -949,6 +949,35 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/realtime/chain/{ticker}:
+    parameters:
+      - $ref: "#/components/parameters/Ticker"
+    get:
+      tags: [realtime]
+      operationId: getRealtimeLiveChain
+      summary: Value the options of an expiry of a share that your Profit sent, at its last price
+      description: >-
+        For each option of the expiry with a quote of your Profit of the last 15 minutes, the middle of its bid and ask
+        (or its last of today when a side is missing), the volatility that explains it at the last price of the share,
+        and the Greeks at that volatility. Options whose price no volatility explains are left out. Nothing is stored.
+      security: [{ session: [] }, { apiKey: [] }]
+      parameters:
+        - name: expiry
+          in: query
+          required: false
+          description: An expiry of the share; the nearest when absent
+          schema: { type: string, format: date, example: "2027-01-15" }
+      responses:
+        "200":
+          description: The options valued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveChain" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/realtime/{ticker}:
     parameters:
       - $ref: "#/components/parameters/Ticker"
@@ -2383,6 +2412,36 @@ components:
         items:
           - { ticker: PETRA359, last: 7.75, bid: 7.66, ask: 7.71, spread: 0.05, open: 7.57, high: 7.75, low: 7.57, previous_close: 7.4,
               trades: 2, volume: 15500, traded_at: "2026-12-28T13:13:45Z", quoted_at: "2026-12-28T15:00:00Z" }
+    LiveOption:
+      type: object
+      additionalProperties: false
+      required: [ticker, mid, volatility, greeks, quoted_at]
+      properties:
+        ticker: { $ref: "#/components/schemas/QuoteTicker" }
+        mid: { type: number, exclusiveMinimum: 0, description: The middle of the bid and ask, or the last of today }
+        volatility: { type: number, exclusiveMinimum: 0, description: "Implied volatility, such as 0.31 for 31%" }
+        greeks: { $ref: "#/components/schemas/Greeks" }
+        quoted_at: { type: string, format: date-time }
+    LiveChain:
+      type: object
+      additionalProperties: false
+      required: [ticker, source, spot, quoted_at, expiry, items]
+      properties:
+        ticker: { $ref: "#/components/schemas/Ticker" }
+        source: { type: string, enum: [profit] }
+        spot: { type: number, exclusiveMinimum: 0, description: The last price of the share in your Profit }
+        quoted_at: { type: string, format: date-time, description: When Profit quoted the share }
+        expiry: { type: string, format: date }
+        items: { type: array, maxItems: 400, items: { $ref: "#/components/schemas/LiveOption" } }
+      example:
+        ticker: PETR4
+        source: profit
+        spot: 41.5
+        quoted_at: "2026-12-28T15:00:00Z"
+        expiry: "2027-01-15"
+        items:
+          - { ticker: PETRA41, mid: 2, volatility: 0.31, greeks: { delta: 0.55, gamma: 0.1, theta: -0.02, vega: 0.05 },
+              quoted_at: "2026-12-28T15:00:00Z" }
     RealtimeQuoteHistory:
       type: object
       additionalProperties: false

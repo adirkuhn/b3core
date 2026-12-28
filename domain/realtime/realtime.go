@@ -37,6 +37,9 @@ var (
 	// ErrBusy means the push could not be stored in time; the collector sends
 	// it again later.
 	ErrBusy = errors.New("realtime: busy")
+	// ErrNoLiveQuote means the share has no fresh quote of Profit to price
+	// from.
+	ErrNoLiveQuote = errors.New("realtime: no fresh quote of the share")
 )
 
 var shareTicker = regexp.MustCompile(`^[A-Z][A-Z0-9]{3}[0-9]{1,2}$`)

@@ -1,5 +1,6 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { freshQuotes, moved, nextDelay, type Quote } from './live';
+import { freshQuotes, moved, type Quote } from './live';
+import { poll } from './poll';
 
 /**
  * The quotes of Profit of a share and its options, read again every 15
@@ -21,33 +22,10 @@ export class LiveFamily {
 
 	/** Starts reading; the function returned stops it. */
 	start(share: string): () => void {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		let failures = 0;
-		let stopped = false;
-		const schedule = (wait: number) => {
-			clearTimeout(timer);
-			if (!stopped && document.visibilityState === 'visible') timer = setTimeout(tick, wait);
-		};
-		const tick = async () => {
-			try {
-				this.replace((await this.read(share)) ?? [], true);
-				failures = 0;
-			} catch {
-				failures++;
-			}
-			schedule(nextDelay(failures));
-		};
-		const shown = () => {
-			if (document.visibilityState === 'visible') schedule(0);
-			else clearTimeout(timer);
-		};
-		document.addEventListener('visibilitychange', shown);
-		schedule(nextDelay(0));
-		return () => {
-			stopped = true;
-			clearTimeout(timer);
-			document.removeEventListener('visibilitychange', shown);
-		};
+		return poll(
+			async () => (await this.read(share)) ?? [],
+			(items) => this.replace(items, true)
+		);
 	}
 
 	private replace(items: Quote[], tell: boolean) {
