@@ -319,6 +319,10 @@ const en = {
 		'Strategies built from leg templates. The engine builds them like its own.',
 	'strategies.new': 'New strategy',
 	'strategies.built_badge': 'built',
+	'strategies.record_ideas': '{n} ideas on {day}',
+	'strategies.record_no_ideas': 'No idea yet',
+	'strategies.record_won': 'won {share} of {n} past scenarios',
+	'strategies.record_unsettled': 'no past scenario settled',
 	'custom.title_new': 'New strategy',
 	'custom.intro':
 		'Describe the legs by rule, not by option: the engine picks the options of each asset after each session, and prices, scores and plans the idea like its own strategies.',
@@ -716,6 +720,10 @@ const pt: Record<keyof typeof en, string> = {
 	'strategies.family.custom.intro': 'Estratégias montadas a partir de pernas. O motor as monta como as suas.',
 	'strategies.new': 'Nova estratégia',
 	'strategies.built_badge': 'montada',
+	'strategies.record_ideas': '{n} ideias em {day}',
+	'strategies.record_no_ideas': 'Nenhuma ideia ainda',
+	'strategies.record_won': 'ganhou em {share} de {n} cenários passados',
+	'strategies.record_unsettled': 'nenhum cenário passado liquidado',
 	'custom.title_new': 'Nova estratégia',
 	'custom.intro':
 		'Descreva as pernas por regra, não por opção: o motor escolhe as opções de cada ativo após cada pregão e precifica, pontua e planeja a ideia como faz com as suas estratégias.',

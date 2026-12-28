@@ -198,3 +198,50 @@ func TestAPreviewTriesOnlyTheTemplate(t *testing.T) {
 		t.Errorf("invalid = %v", err)
 	}
 }
+
+type records struct {
+	session time.Time
+	counts  map[strategy.Structure]strategy.Record
+}
+
+func (f records) Records(ctx context.Context) (time.Time, map[strategy.Structure]strategy.Record, error) {
+	if ctx.Value(inTenant{}) == nil {
+		return time.Time{}, nil, errors.New("records are read in a transaction")
+	}
+	return f.session, f.counts, nil
+}
+
+func TestTheCatalogTellsTheIdeasAndTheWinsOfEachStrategy(t *testing.T) {
+	session := calendar.Date(2026, 12, 18)
+	stored := &customs{}
+	id := uuid.New()
+	stored.saved = []strategy.CustomStrategy{{ID: id, Key: strategy.NewCustomKey(id), Name: "Trava", Template: spread()}}
+	counts := map[strategy.Structure]strategy.Record{
+		strategy.ShortPut:   {Ideas: 12, Settled: 40, Won: 30},
+		stored.saved[0].Key: {Ideas: 2},
+	}
+	list := appstrategy.NewListStrategies(&transactor{}, &configs{}, stored).WithRecords(records{session, counts})
+	all, err := list.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range all {
+		want, ok := counts[e.Structure]
+		if !ok {
+			want = strategy.Record{}
+		}
+		if e.Record == nil || !e.Record.Session.Equal(session) || e.Record.Ideas != want.Ideas || e.Record.Won != want.Won ||
+			e.Record.Settled != want.Settled {
+			t.Errorf("%s: tally %+v, want %+v", e.Structure, e.Record, want)
+		}
+	}
+	one, err := list.Get(context.Background(), strategy.ShortPut)
+	if err != nil || one.Record == nil || one.Record.Won != 30 {
+		t.Errorf("get = %+v, %v", one.Record, err)
+	}
+	// Without scenarios yet, there is no tally.
+	plain, _ := appstrategy.NewListStrategies(&transactor{}, &configs{}, stored).List(context.Background())
+	if plain[0].Record != nil {
+		t.Errorf("tally without a source = %+v", plain[0].Record)
+	}
+}

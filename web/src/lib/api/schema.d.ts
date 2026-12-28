@@ -4167,6 +4167,21 @@ export interface components {
             configured: boolean;
             parameters: components["schemas"]["StrategyParameter"][];
             custom?: components["schemas"]["CustomStrategy"];
+            record?: components["schemas"]["StrategyRecord"];
+        };
+        /** @description What the engine did with the strategy, from the scenarios of every liquid share: its ideas in the latest session with ideas, and its past scenarios settled with a known profit. For information only */
+        StrategyRecord: {
+            /**
+             * Format: date
+             * @description The latest session with ideas. Absent before any
+             */
+            session?: string;
+            /** @description Its ideas in that session */
+            ideas: number;
+            /** @description Its past scenarios held to the expiry */
+            settled: number;
+            /** @description Those of them that earned */
+            won: number;
         };
         /** @description The key of a strategy an admin built */
         CustomStrategyKey: string;

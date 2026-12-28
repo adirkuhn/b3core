@@ -4440,6 +4440,19 @@ components:
           maxItems: 32
           items: { $ref: "#/components/schemas/StrategyParameter" }
         custom: { $ref: "#/components/schemas/CustomStrategy" }
+        record: { $ref: "#/components/schemas/StrategyRecord" }
+    StrategyRecord:
+      type: object
+      description: >-
+        What the engine did with the strategy, from the scenarios of every liquid share: its ideas in the latest
+        session with ideas, and its past scenarios settled with a known profit. For information only
+      additionalProperties: false
+      required: [ideas, settled, won]
+      properties:
+        session: { type: string, format: date, description: The latest session with ideas. Absent before any }
+        ideas: { type: integer, minimum: 0, description: Its ideas in that session }
+        settled: { type: integer, minimum: 0, description: Its past scenarios held to the expiry, with a known profit }
+        won: { type: integer, minimum: 0, description: Those of them that earned }
     CustomStrategyKey:
       type: string
       pattern: "^custom_[a-z]{8}$"

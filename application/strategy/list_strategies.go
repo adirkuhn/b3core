@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/adirkuhn/b3core/application"
 	"github.com/adirkuhn/b3core/domain/settings"
@@ -20,6 +21,8 @@ type CatalogEntry struct {
 	Configured bool
 	// Custom is the strategy an admin built, nil for one of the engine.
 	Custom *strategy.CustomStrategy
+	// Record is what the engine did with it, nil without a source of them.
+	Record *strategy.Record
 }
 
 // ListStrategies reads the catalog of the strategies.
@@ -27,11 +30,41 @@ type ListStrategies struct {
 	transactor application.Transactor
 	configs    strategy.Configs
 	customs    strategy.CustomStrategies
+	records    strategy.Records
 }
 
 // NewListStrategies wires the use case.
 func NewListStrategies(transactor application.Transactor, configs strategy.Configs, customs strategy.CustomStrategies) *ListStrategies {
-	return &ListStrategies{transactor, configs, customs}
+	return &ListStrategies{transactor: transactor, configs: configs, customs: customs}
+}
+
+// WithRecords tells, for each strategy, its ideas in the latest session and
+// how its past scenarios ended.
+func (uc *ListStrategies) WithRecords(records strategy.Records) *ListStrategies {
+	uc.records = records
+	return uc
+}
+
+// recorded joins the records to the entries.
+func (uc *ListStrategies) recorded(ctx context.Context, entries []CatalogEntry) error {
+	if uc.records == nil {
+		return nil
+	}
+	var session time.Time
+	var counts map[strategy.Structure]strategy.Record
+	err := uc.transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) (err error) {
+		session, counts, err = uc.records.Records(ctx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("read strategy records: %w", err)
+	}
+	for i := range entries {
+		r := counts[entries[i].Structure]
+		r.Session = session
+		entries[i].Record = &r
+	}
+	return nil
 }
 
 // List returns every strategy of the catalog, in its order, then those
@@ -49,7 +82,7 @@ func (uc *ListStrategies) List(ctx context.Context) ([]CatalogEntry, error) {
 	for _, c := range customs {
 		out = append(out, builtOf(c))
 	}
-	return out, nil
+	return out, uc.recorded(ctx, out)
 }
 
 // Get returns one strategy, or strategy.ErrUnknownStrategy.
@@ -66,7 +99,7 @@ func (uc *ListStrategies) Get(ctx context.Context, s strategy.Structure) (Catalo
 		if err != nil {
 			return CatalogEntry{}, err
 		}
-		return builtOf(c), nil
+		return uc.one(ctx, builtOf(c))
 	}
 	d, err := strategy.Describe(s)
 	if err != nil {
@@ -76,7 +109,15 @@ func (uc *ListStrategies) Get(ctx context.Context, s strategy.Structure) (Catalo
 	if err != nil {
 		return CatalogEntry{}, err
 	}
-	return entryOf(d, configs), nil
+	return uc.one(ctx, entryOf(d, configs))
+}
+
+func (uc *ListStrategies) one(ctx context.Context, e CatalogEntry) (CatalogEntry, error) {
+	entries := []CatalogEntry{e}
+	if err := uc.recorded(ctx, entries); err != nil {
+		return CatalogEntry{}, err
+	}
+	return entries[0], nil
 }
 
 func (uc *ListStrategies) read(ctx context.Context) (map[strategy.Structure]strategy.Config, []strategy.CustomStrategy, error) {

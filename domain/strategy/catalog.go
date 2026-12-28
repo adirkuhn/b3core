@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 )
 
 var (
@@ -191,3 +192,21 @@ var parameters = func() map[Structure][]Parameter {
 	}
 	return out
 }()
+
+// Record is what the engine did with a strategy: its ideas in the latest
+// session of the scenarios, and the scenarios settled before, with those
+// that earned.
+type Record struct {
+	// Session is the latest session with ideas.
+	Session time.Time
+	Ideas   int
+	Settled int
+	Won     int
+}
+
+// Records counts what the engine did with each strategy.
+type Records interface {
+	// Records returns the latest session with ideas, zero without any, and
+	// the counts by strategy; a strategy left out has none.
+	Records(ctx context.Context) (time.Time, map[Structure]Record, error)
+}

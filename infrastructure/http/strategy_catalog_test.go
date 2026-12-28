@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
 	"github.com/adirkuhn/b3core/domain/strategy"
@@ -22,6 +23,7 @@ func sampleEntry() appstrategy.CatalogEntry {
 			Parameters: []strategy.Parameter{{Key: "sold_delta", Kind: strategy.DeltaParameter, Default: 0.2, Min: 0.05, Max: 0.45}}},
 		Config:     strategy.Config{Structure: strategy.ShortStrangle, Enabled: false, Parameters: map[string]float64{"sold_delta": 0.25}},
 		Configured: true,
+		Record:     &strategy.Record{Session: time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC), Ideas: 12, Settled: 40, Won: 30},
 	}
 }
 
@@ -54,7 +56,8 @@ func TestAnAdminConfiguresAStrategy(t *testing.T) {
 		f.configured.Parameters["sold_delta"] != 0.25 || f.configured.Origin.ActorURI == "" {
 		t.Fatalf("got %d %s, input %+v", w.Code, w.Body, f.configured)
 	}
-	if !strings.Contains(w.Body.String(), `"value":0.25`) {
+	if !strings.Contains(w.Body.String(), `"value":0.25`) ||
+		!strings.Contains(w.Body.String(), `"record":{"session":"2026-12-18","ideas":12,"settled":40,"won":30}`) {
 		t.Errorf("body = %s", w.Body)
 	}
 	w = httptest.NewRecorder()

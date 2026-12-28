@@ -27,6 +27,25 @@ type catalogStrategyView struct {
 	Configured    bool                    `json:"configured"`
 	Parameters    []strategyParameterView `json:"parameters"`
 	Custom        *customStrategyView     `json:"custom,omitempty"`
+	Record        *strategyRecordView     `json:"record,omitempty"`
+}
+
+type strategyRecordView struct {
+	Session string `json:"session,omitempty"`
+	Ideas   int    `json:"ideas"`
+	Settled int    `json:"settled"`
+	Won     int    `json:"won"`
+}
+
+func viewRecord(r *strategy.Record) *strategyRecordView {
+	if r == nil {
+		return nil
+	}
+	v := &strategyRecordView{Ideas: r.Ideas, Settled: r.Settled, Won: r.Won}
+	if !r.Session.IsZero() {
+		v.Session = formatDate(r.Session)
+	}
+	return v
 }
 
 type strategyConfigBody struct {
@@ -36,7 +55,8 @@ type strategyConfigBody struct {
 
 func viewCatalogStrategy(e appstrategy.CatalogEntry) catalogStrategyView {
 	v := catalogStrategyView{Structure: string(e.Structure), Family: string(e.Family), UnlimitedLoss: e.UnlimitedLoss,
-		Enabled: e.Config.Enabled, Configured: e.Configured, Parameters: []strategyParameterView{}, Custom: viewCustomStrategy(e.Custom)}
+		Enabled: e.Config.Enabled, Configured: e.Configured, Parameters: []strategyParameterView{}, Custom: viewCustomStrategy(e.Custom),
+		Record: viewRecord(e.Record)}
 	for _, p := range e.Parameters {
 		pv := strategyParameterView{Key: p.Key, Kind: string(p.Kind), Default: p.Default, Min: p.Min, Max: p.Max}
 		if value, ok := e.Config.Parameters[p.Key]; ok {

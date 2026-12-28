@@ -5,9 +5,14 @@ or off, tunes its parameters and builds new strategies from leg templates.
 The configuration is global: one for the whole platform, owned by the system
 tenant like the settings.
 
-Status: built: catalog, on/off, parameters and custom strategies with preview.
-The ideas in the last session and the backtest win rate per strategy on the
-list are still to do.
+Status: built: catalog, on/off, parameters, custom strategies with preview,
+and on each strategy its ideas in the latest session and how its past
+scenarios ended.
+
+As built, the record of a strategy comes from the scenarios of the Ideas
+page: its ideas in the latest session with ideas, and its scenarios settled
+with a known profit, with those that earned. It reads the whole table once a
+page, so it is on the admin catalog only.
 
 The ideas of the Ideas page and the past scenarios follow the configuration
 too, from their next run: a strategy turned off has no new scenario, and a

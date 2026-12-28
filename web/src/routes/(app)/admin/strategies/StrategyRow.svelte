@@ -3,7 +3,7 @@
 	import { Action } from '#lib/api/action.svelte.ts';
 	import { api, call, type Schemas } from '#lib/api/client.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
-	import { chosen, nameOf } from './catalog.ts';
+	import { chosen, nameOf, recordOf } from './catalog.ts';
 
 	let { strategy }: { strategy: Schemas['CatalogStrategy'] } = $props();
 	const action = new Action();
@@ -48,6 +48,10 @@
 	{#if strategy.unlimited_loss}<span class="tag risk">{t('strategies.unlimited_loss')}</span>{/if}
 	{#if strategy.configured}<span class="tag">{t('strategies.tuned')}</span>{/if}
 	{#if !strategy.enabled}<span class="tag">{t('strategies.off')}</span>{/if}
+	{#if strategy.custom || strategy.family === 'custom'}<span class="tag">
+			{t('strategies.built_badge')}
+		</span>{/if}
+	{#if strategy.record}<span class="record">{recordOf(strategy)}</span>{/if}
 	{#if action.error}<p class="error" role="alert">{action.error}</p>{/if}
 </li>
 
@@ -74,6 +78,13 @@
 		border-radius: 999px;
 		color: var(--muted);
 		font-size: 0.8rem;
+	}
+	.record {
+		flex-basis: 100%;
+		padding-left: 1.85rem;
+		color: var(--muted);
+		font-size: 0.85rem;
+		font-variant-numeric: tabular-nums;
 	}
 	.risk {
 		border-color: var(--down, #c0392b);

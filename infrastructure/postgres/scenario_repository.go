@@ -210,3 +210,37 @@ func ideasOf(rows []ideaRow) ([]strategy.Scenario, error) {
 	}
 	return out, nil
 }
+
+// Records implements strategy.Records. It reads the whole table once, for the
+// catalog of the admin: the ideas of the latest session with ideas, and the
+// scenarios settled with a known profit.
+func (ScenarioRepository) Records(ctx context.Context) (time.Time, map[strategy.Structure]strategy.Record, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return time.Time{}, nil, err
+	}
+	var latest []struct{ Date *time.Time }
+	if err := tx.Raw(`SELECT max(date) AS date FROM strategy_scenarios WHERE prob_theoretical IS NOT NULL`).Scan(&latest).Error; err != nil {
+		return time.Time{}, nil, fmt.Errorf("read the latest ideas: %w", err)
+	}
+	var session time.Time
+	if len(latest) == 1 && latest[0].Date != nil {
+		session = *latest[0].Date
+	}
+	var rows []struct {
+		Structure           string
+		Ideas, Settled, Won int
+	}
+	if err := tx.Raw(`SELECT structure,
+			count(*) FILTER (WHERE date = ? AND prob_theoretical IS NOT NULL) AS ideas,
+			count(profit) AS settled,
+			count(*) FILTER (WHERE profit > 0) AS won
+		FROM strategy_scenarios GROUP BY structure ORDER BY structure LIMIT 1000`, session).Scan(&rows).Error; err != nil {
+		return time.Time{}, nil, fmt.Errorf("count the scenarios: %w", err)
+	}
+	out := make(map[strategy.Structure]strategy.Record, len(rows))
+	for _, r := range rows {
+		out[strategy.Structure(r.Structure)] = strategy.Record{Ideas: r.Ideas, Settled: r.Settled, Won: r.Won}
+	}
+	return session, out, nil
+}

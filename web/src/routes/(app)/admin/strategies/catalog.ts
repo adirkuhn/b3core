@@ -1,6 +1,7 @@
 import type { Schemas } from '#lib/api/client.ts';
 import { isKey, t } from '#lib/i18n/i18n.svelte.ts';
 import { structureName } from '#lib/market/strategies.svelte.ts';
+import { formatDay, formatShare } from '#lib/i18n/format.ts';
 
 type Strategy = Schemas['CatalogStrategy'];
 type Family = Strategy['family'];
@@ -61,3 +62,18 @@ export const labelOf = (p: Parameter) => {
 	const key = `strategies.param.${p.key}`;
 	return isKey(key) ? t(key) : p.key;
 };
+
+/** What the engine did with a strategy, in a line; empty without a record. */
+export function recordOf(s: Strategy): string {
+	const r = s.record;
+	if (!r) return '';
+	const ideas =
+		r.ideas > 0 && r.session
+			? t('strategies.record_ideas', { n: r.ideas, day: formatDay(r.session) })
+			: t('strategies.record_no_ideas');
+	const past =
+		r.settled > 0
+			? t('strategies.record_won', { share: formatShare(r.won / r.settled), n: r.settled })
+			: t('strategies.record_unsettled');
+	return `${ideas} · ${past}`;
+}

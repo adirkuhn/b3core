@@ -87,3 +87,43 @@ func TestCustomStrategiesBelongToThePlatform(t *testing.T) {
 		return nil
 	})
 }
+
+func TestTheRecordsCountTheIdeasAndTheWinsOfEachStrategy(t *testing.T) {
+	owner := pgtest.ConnectAsAdmin(t)
+	exec(t, owner, "DELETE FROM strategy_scenarios")
+	exec(t, owner, `INSERT INTO assets (ticker, isin, name, class, kind) VALUES ('RCRD4', 'BRRCRD', 'RCRD', 'PN', 'stock') ON CONFLICT DO NOTHING`)
+	add := func(date, structure string, settled bool, profit any, idea bool) {
+		var prob any
+		if idea {
+			prob = 0.5
+		}
+		exec(t, owner, `INSERT INTO strategy_scenarios (underlying, date, structure, regime, iv_bracket, season, expiry, legs, settled, profit, prob_theoretical)
+			VALUES ('RCRD4', $1, $2, 'range', 'low', 'ordinary', '2027-06-18', '[]', $3, $4, $5)`, date, structure, settled, profit, prob)
+	}
+	add("2026-12-01", "short_put", true, 1.5, true)
+	add("2026-12-02", "short_put", true, -0.5, true)
+	add("2026-12-03", "short_put", true, nil, false)
+	add("2026-12-18", "short_put", false, nil, true)
+	add("2026-12-18", "custom_abcdefgh", false, nil, true)
+	add("2026-12-19", "box", false, nil, false)
+	asSystem(t, pgtest.AdminRole)(func(ctx context.Context) error {
+		session, counts, err := postgres.ScenarioRepository{}.Records(ctx)
+		if err != nil {
+			return err
+		}
+		if session.Format(time.DateOnly) != "2026-12-18" {
+			t.Errorf("session = %v", session)
+		}
+		if got := counts["short_put"]; got != (strategy.Record{Ideas: 1, Settled: 2, Won: 1}) {
+			t.Errorf("short put = %+v", got)
+		}
+		if got := counts["custom_abcdefgh"]; got.Ideas != 1 || got.Settled != 0 {
+			t.Errorf("custom = %+v", got)
+		}
+		if got := counts["box"]; got.Ideas != 0 {
+			t.Errorf("box = %+v", got)
+		}
+		return nil
+	})
+	exec(t, owner, "DELETE FROM strategy_scenarios WHERE underlying = 'RCRD4'")
+}

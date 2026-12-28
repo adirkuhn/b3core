@@ -70,15 +70,16 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		createTenant = tenancy.NewCreateTenant(transactor, postgres.TenantRepository{}, recorder, now)
 	)
 	router, err := httpapi.NewAdminRouter(httpapi.Admin{
-		Base:                 httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
-		SetUp:                identity.NewSetUp(guard, hasher, transactor, createTenant, postgres.UserRepository{}, recorder, now),
-		Tenants:              postgres.NewTenantQueries(db),
-		OpenTenant:           identity.NewOpenTenant(hasher, transactor, createTenant, postgres.UserRepository{}, recorder, now),
-		Authenticate:         identity.NewAuthenticate(postgres.NewDirectory(db), transactor, sessions, now),
-		ListSettings:         settings.NewListSettings(transactor, values),
-		ChangeSetting:        settings.NewChangeSetting(transactor, values, recorder, now),
-		ResetSetting:         settings.NewResetSetting(transactor, values, recorder, now),
-		Strategies:           strategy.NewListStrategies(transactor, postgres.StrategyConfigRepository{}, postgres.CustomStrategyRepository{}),
+		Base:          httpapi.Base{Database: pool, Log: log, TrustedProxies: proxies},
+		SetUp:         identity.NewSetUp(guard, hasher, transactor, createTenant, postgres.UserRepository{}, recorder, now),
+		Tenants:       postgres.NewTenantQueries(db),
+		OpenTenant:    identity.NewOpenTenant(hasher, transactor, createTenant, postgres.UserRepository{}, recorder, now),
+		Authenticate:  identity.NewAuthenticate(postgres.NewDirectory(db), transactor, sessions, now),
+		ListSettings:  settings.NewListSettings(transactor, values),
+		ChangeSetting: settings.NewChangeSetting(transactor, values, recorder, now),
+		ResetSetting:  settings.NewResetSetting(transactor, values, recorder, now),
+		Strategies: strategy.NewListStrategies(transactor, postgres.StrategyConfigRepository{}, postgres.CustomStrategyRepository{}).
+			WithRecords(postgres.ScenarioRepository{}),
 		ConfigureStrategy:    strategy.NewConfigureStrategy(transactor, postgres.StrategyConfigRepository{}, recorder, now),
 		ResetStrategy:        strategy.NewResetStrategy(transactor, postgres.StrategyConfigRepository{}, recorder, now),
 		CreateCustomStrategy: strategy.NewCreateCustomStrategy(transactor, postgres.CustomStrategyRepository{}, recorder, now),
