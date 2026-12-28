@@ -1,0 +1,90 @@
+# Profit live: ideas, greeks, today's candle, intraday signals, minute history
+
+Status: proposed on 2026-12-28. Builds on `docs/design/profit-rtd.md`.
+
+The quotes of each user's Profit stay private to that user. None of this is
+served by a market-data route: every read is under `/api/v1/realtime`, for the
+user of the session or of a key of the user that is not of the realtime kind.
+A quote counts only while fresh (15 minutes, same day in São Paulo).
+
+## A. Ideas priced live
+
+- `POST /api/v1/realtime/suggestions/{ticker}`: the ideas of the share, built
+  by the same engine and rules as `POST /api/v1/assets/{ticker}/suggestions`,
+  but with the spot at the last price of Profit and each leg at its live bid
+  (sold) or ask (bought). Legs without a fresh quote keep the close and are
+  marked `priced: close`.
+- It is a preview: nothing is saved, so no event. Saving one goes through the
+  existing `POST /api/v1/assets/{ticker}/strategies` with the legs shown.
+- Response `LiveSuggestionList`: the items of `SuggestionList`, and for each
+  leg `price`, `priced` (`profit` | `close`) and `quoted_at`. `as_of` is the
+  oldest quote used. At most 50 items.
+- 409 `NO_LIVE_QUOTE` when the share has no fresh quote.
+- Limit: 6 a minute per user, since it runs the engine.
+- Page: an "Ideias com preço do Profit" button on the Ideias tab, shown while
+  the share is live.
+
+## B. Greeks, IV and odds live in the chain
+
+- `GET /api/v1/realtime/chain/{ticker}?expiry=`: for each option of the expiry
+  with a fresh quote, the mid of the live bid and ask (or the last when one
+  side is missing), the IV that explains it at the live spot, the greeks and
+  the three probabilities (theoretical, historical, chart) shown separately.
+- Response `LiveChain`: `spot`, `quoted_at`, `items[]` of `{ticker, mid,
+  volatility, greeks, odds}`, at most 400.
+- Computed on read with the pricing code of the server, nothing stored.
+- Page: the chain asks it every 15 seconds with the quotes, and the IV and
+  delta of the options Profit sent turn bold, like the prices.
+
+## C. Today's candle on the chart
+
+- No new route: the page has the quote of the share. While it is fresh and
+  the daily bars stop before today, the chart draws today's candle from its
+  open, high, low and last, outlined as not closed, and updates it with the
+  quotes. The levels of the chart are not computed again from it.
+
+## D. Intraday signals
+
+- On `realtime.quotes.received`, a new consumer `signals_live_preview` takes
+  the shares of the push that the user watches. It computes the RSI of the
+  daily bars with today's last of Profit as the close, and checks the same
+  early breakout rule as the daily scan.
+- When a share crosses, it records `signals.breakout.previewed` and, unless
+  the user had one for the share that day, a notification
+  `alerts.notification.created` with source `profit` and the text "Prévia
+  (não confirmada): ... pelo tempo real (Profit), HH:MM". The close confirms
+  it or not, as today.
+- New table `signal_previews` (tenant, user, ticker, day, kind, rsi, price,
+  at), forced RLS with an isolation test, one per user, share, day and kind.
+- `GET /api/v1/realtime/signals`: the previews of today of the user, at most
+  50. The Sinais page shows them apart from the confirmed ones, labelled as
+  previews.
+
+## E. Minute history
+
+- `GET /api/v1/realtime/quotes/{ticker}/stats`: over the minutes kept (up to
+  two sessions): median and 90th percentile of the spread as a share of the
+  mid, minutes with both sides, and for a share the intraday realized
+  volatility of the minute closes.
+- The chain shows the median spread of the options that have one, and the
+  live ideas of A mark a leg whose median spread is over 10% of its mid as
+  illiquid.
+- Using the minutes in the backtest needs months of them, so it is left for
+  later.
+
+## Acceptance
+
+1. No Profit quote is reachable by a market-data route or by another user;
+   tests cover each new route and the new table.
+2. A shows a different credit or debit from the close when Profit sent the
+   legs, and says which legs kept the close.
+3. B's IV and delta change with the quotes without reloading; the three
+   odds stay separate.
+4. C's candle appears only while the quote is fresh and is marked as open.
+5. D notifies at most once per share, kind and day, labelled as a preview.
+6. E's stats are bounded to the minutes kept and need no new storage.
+
+## Order
+
+C, B, A, E, D: from the cheapest, with no new route, to the one with a new
+table and consumer.
