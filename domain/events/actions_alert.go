@@ -18,6 +18,20 @@ type SignalPayload struct {
 	ConfirmedOn string   `json:"confirmed_on,omitempty" doc:"The session whose close confirmed it, as YYYY-MM-DD"`
 }
 
+// SignalPreviewPayload describes a setup that the session made at its price
+// of now, before its close.
+type SignalPreviewPayload struct {
+	NotificationID uuid.UUID `json:"notification_id" doc:"The notification that tells it"`
+	UserID         uuid.UUID `json:"user_id" doc:"The user whose Profit sent the price"`
+	Ticker         string    `json:"ticker" doc:"Ticker of the share"`
+	Setup          string    `json:"setup" doc:"The setup, such as rsi_early_breakout"`
+	Direction      string    `json:"direction" doc:"bullish or bearish"`
+	Date           string    `json:"date" doc:"The session, as YYYY-MM-DD"`
+	Level          float64   `json:"level" doc:"The price whose close beyond would confirm it"`
+	Price          float64   `json:"price" doc:"The last price of the share read"`
+	QuotedAt       string    `json:"quoted_at" doc:"When Profit quoted it, in RFC 3339"`
+}
+
 // NotificationPayload identifies a notification.
 type NotificationPayload struct {
 	NotificationID uuid.UUID `json:"notification_id" doc:"The notification"`
@@ -49,6 +63,11 @@ var (
 	notificationCreated = define(Definition{
 		Type: TypeNotificationCreated, SchemaVersion: 1,
 		Description: "A signal matched the alert rule of a user who wants it on Telegram as well.", Payload: NotificationPayload{},
+	})
+	signalPreviewed = define(Definition{
+		Type: "chart.signal.previewed", SchemaVersion: 1,
+		Description: "The session, read at the price of now from the Profit of a user, made a setup of a share it watches; the close confirms it or not.",
+		Payload:     SignalPreviewPayload{},
 	})
 	notificationsRead = define(Definition{
 		Type: "alert.notifications.read", SchemaVersion: 1,
@@ -84,6 +103,11 @@ func NewSignalDetected(tenantID uuid.UUID, uri string, payload SignalPayload, or
 // NewSignalConfirmed reports the confirmation of a setup in the scanned session.
 func NewSignalConfirmed(tenantID uuid.UUID, uri string, payload SignalPayload, origin Origin, at time.Time) (Event, error) {
 	return newEvent(signalConfirmed, tenantID, uri, origin, at, payload)
+}
+
+// NewSignalPreviewed reports a setup of the session before its close.
+func NewSignalPreviewed(tenantID uuid.UUID, payload SignalPreviewPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(signalPreviewed, tenantID, urn.New("notification", payload.NotificationID), origin, at, payload)
 }
 
 // NewNotificationCreated reports a notification to send to Telegram.

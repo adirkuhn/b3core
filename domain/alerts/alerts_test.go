@@ -194,3 +194,16 @@ func TestTheNotificationsOfTheJournalReadAsMessages(t *testing.T) {
 		}
 	}
 }
+
+func TestAPreviewSaysItIsNotConfirmed(t *testing.T) {
+	at := time.Date(2026, 12, 28, 15, 42, 0, 0, time.UTC)
+	n := alerts.Notification{Kind: alerts.Previewed, Ticker: "PETR4", Date: time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC),
+		Setup: chart.RSIEarlyBreakout, Direction: chart.Bullish, Level: new(43.0), Price: new(41.6), Source: alerts.Profit, QuotedAt: &at}
+	got := n.Message("")
+	for _, want := range []string{"Prévia (não confirmada)", "PETR4", "rompimento antecipado do IFR de alta", "a 41,60",
+		"rompe acima de 43,00", "o fechamento confirma ou não", "tempo real (Profit), 12:42"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Message() = %q, want %q in it", got, want)
+		}
+	}
+}

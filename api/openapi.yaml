@@ -1026,6 +1026,26 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/realtime/signals:
+    get:
+      tags: [realtime]
+      operationId: listRealtimeSignals
+      summary: List the previews of today that the prices of your Profit made
+      description: >-
+        During the session, each push of your Profit reads the shares of your watchlist as if today closed at their
+        last price, and tells an early breakout of the RSI that this would make. These previews are not signals: the
+        close confirms them or not, and the scan after the session finds the real ones. At most one a day per share and
+        direction, newest first, today's only.
+      security: [{ session: [] }, { apiKey: [] }]
+      responses:
+        "200":
+          description: The previews of today
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignalPreviews" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/realtime/{ticker}:
     parameters:
       - $ref: "#/components/parameters/Ticker"
@@ -3944,7 +3964,8 @@ components:
       required: [id, uri, kind, ticker, date, created_at]
       description: >-
         A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger
-        bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has
+        bands. previewed has setup, direction, the level whose close beyond would confirm it, the last price read as
+        price, source and quoted_at. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has
         them and the entry the user set as level. The kinds of the journal have trade_id and structure:
         stop_reached and target_reached have the result of the trade in reais as price and the stop or the target as
         level; manage_point has the point as level and the close as price; roll_due has leg, expiry, the price to buy
@@ -3955,9 +3976,9 @@ components:
         uri: { type: string, maxLength: 100 }
         kind:
           type: string
-          enum: [detected, confirmed, level_reached, idea_new, entry_reached, stop_reached, target_reached, manage_point, roll_due, mesh_step]
+          enum: [detected, confirmed, previewed, level_reached, idea_new, entry_reached, stop_reached, target_reached, manage_point, roll_due, mesh_step]
           description: >-
-            A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session
+            A new signal, the close that confirmed one, a preview of one at the price of now of your Profit, a price of the watchlist reached, a structure the session
             before did not suggest, an idea that reached the entry of the user, or news of an open trade
         ticker: { type: string, maxLength: 12 }
         date: { type: string, format: date, description: The session of the setup, or the session that brought the rest }
@@ -3994,6 +4015,15 @@ components:
       properties:
         items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Notification" } }
         unread: { type: integer, minimum: 0 }
+    SignalPreviews:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/Notification" } }
+      example: { items: [{ id: 0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e, uri: "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
+        kind: previewed, ticker: PETR4, setup: rsi_early_breakout, direction: bullish, date: "2026-12-28", level: 43,
+        price: 41.6, source: profit, quoted_at: "2026-12-28T15:42:00Z", created_at: "2026-12-28T15:42:00Z" }] }
     NotificationsRead:
       type: object
       additionalProperties: false

@@ -113,6 +113,25 @@ The scan after a session found a setup of a share in that session.
 | `level` | number | The price whose close beyond confirms the setup, absent for a re-entry in the Bollinger bands |
 | `confirmed_on` | string | The session whose close confirmed it, as YYYY-MM-DD |
 
+## `chart.signal.previewed`
+
+The session, read at the price of now from the Profit of a user, made a setup of a share it watches; the close confirms it or not.
+
+- Subject: `b3lab.events.chart.signal.previewed`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `notification_id` | uuid | The notification that tells it |
+| `user_id` | uuid | The user whose Profit sent the price |
+| `ticker` | string | Ticker of the share |
+| `setup` | string | The setup, such as rsi_early_breakout |
+| `direction` | string | bullish or bearish |
+| `date` | string | The session, as YYYY-MM-DD |
+| `level` | number | The price whose close beyond would confirm it |
+| `price` | number | The last price of the share read |
+| `quoted_at` | string | When Profit quoted it, in RFC 3339 |
+
 ## `identity.api_key.created`
 
 A user created an API key.

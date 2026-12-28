@@ -125,6 +125,15 @@ func (w *world) Notifications(_ context.Context, user uuid.UUID, limit int) ([]a
 	}
 	return out[:min(limit, len(out))], unread, nil
 }
+func (w *world) Previews(_ context.Context, user uuid.UUID, session time.Time, limit int) ([]alerts.Notification, error) {
+	var out []alerts.Notification
+	for _, n := range w.notes[w.tenant] {
+		if n.UserID == user && n.Kind == alerts.Previewed && n.Date.Equal(session) {
+			out = append(out, n)
+		}
+	}
+	return out[:min(limit, len(out))], nil
+}
 func (w *world) Notification(_ context.Context, id uuid.UUID) (alerts.Notification, error) {
 	for _, n := range w.notes[w.tenant] {
 		if n.ID == id {
@@ -395,5 +404,21 @@ func TestDeliverSendsTheNotification(t *testing.T) {
 	}
 	if w.nested {
 		t.Error("a transaction was opened inside another")
+	}
+}
+
+// The previews are of the session of São Paulo: at 22:00 UTC of the 23rd it
+// is still the 23rd there.
+func TestTheInboxListsThePreviewsOfTheSession(t *testing.T) {
+	w := newWorld()
+	ana := user(uuid.New())
+	day := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	w.notes[ana.TenantID] = []alerts.Notification{
+		{ID: uuid.New(), UserID: ana.UserID, Kind: alerts.Previewed, Date: day},
+		{ID: uuid.New(), UserID: ana.UserID, Kind: alerts.Previewed, Date: day.AddDate(0, 0, -1)},
+		{ID: uuid.New(), UserID: ana.UserID, Kind: alerts.Detected, Date: day}}
+	got, err := app.NewInbox(w.deps()).Previews(t.Context(), ana)
+	if err != nil || len(got) != 1 || got[0].ID != w.notes[ana.TenantID][0].ID {
+		t.Errorf("Previews() = %+v, %v", got, err)
 	}
 }

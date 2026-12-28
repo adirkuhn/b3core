@@ -102,6 +102,13 @@ export function describeNotification(n: Schemas['Notification']): string {
 		direction: n.direction ? t(`signals.${n.direction}`).toLowerCase() : '',
 		day
 	};
+	if (n.kind === 'previewed') {
+		return t('alerts.kind_previewed', {
+			...values,
+			price: formatPrice(n.price ?? 0),
+			level: formatPrice(n.level ?? 0)
+		});
+	}
 	if (n.kind === 'confirmed' && n.confirmed_on) {
 		return t('alerts.kind_confirmed', {
 			...values,

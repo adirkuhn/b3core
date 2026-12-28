@@ -105,6 +105,18 @@ func TestNewSignalEvents(t *testing.T) {
 	}
 }
 
+func TestNewSignalPreviewed(t *testing.T) {
+	origin := events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
+	at := time.Date(2026, 12, 28, 15, 42, 0, 0, time.UTC)
+	user, id := uuid.New(), uuid.New()
+	payload := events.SignalPreviewPayload{NotificationID: id, UserID: user, Ticker: "PETR4", Setup: "rsi_early_breakout", Direction: "bullish",
+		Date: "2026-12-28", Level: 43, Price: 41.6, QuotedAt: at.Format(time.RFC3339)}
+	got, err := events.NewSignalPreviewed(uuid.New(), payload, origin, at)
+	if err != nil || got.Type != "chart.signal.previewed" || got.EntityURI != "urn:b3lab:notification:"+id.String() || got.Payload != payload {
+		t.Errorf("NewSignalPreviewed() = %+v, %v", got, err)
+	}
+}
+
 func TestNewAlertEvents(t *testing.T) {
 	origin := events.Origin{ActorURI: "urn:b3lab:system", CorrelationID: uuid.New()}
 	tenant, user, id := uuid.New(), uuid.New(), uuid.New()

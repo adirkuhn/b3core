@@ -71,6 +71,11 @@ const en = {
 	'signals.liquidity': 'Traded per session',
 	'signals.count': '{count} signals in the last 10 sessions',
 	'signals.empty': 'No signal in the last 10 sessions with these filters.',
+	'signals.previews': 'Previews of today, not confirmed',
+	'signals.previews_intro':
+		'Your Profit reads the shares you watch as if today closed now. These are not signals yet: the close confirms them or not.',
+	'signals.previews_price': 'Price now',
+	'signals.previews_time': 'Read at',
 	'signals.alerts_link': 'Get these signals as alerts',
 	'alerts.title': 'Alerts',
 	'alerts.intro':
@@ -105,6 +110,8 @@ const en = {
 	'alerts.read_done': 'All read.',
 	'alerts.inbox_empty': 'No notification yet.',
 	'alerts.new': 'new',
+	'alerts.kind_previewed':
+		'Preview (not confirmed): {ticker} makes an {setup}, {direction} at {price} on {day}; a close beyond {level} confirms it or not',
 	'alerts.kind_detected': '{ticker}: {setup}, {direction} on {day}, level {level}',
 	'alerts.kind_detected_plain': '{ticker}: {setup}, {direction} on {day}',
 	'alerts.kind_confirmed':
@@ -229,6 +236,11 @@ const pt: Record<keyof typeof en, string> = {
 	'signals.liquidity': 'Negociado por pregão',
 	'signals.count': '{count} sinais nos últimos 10 pregões',
 	'signals.empty': 'Nenhum sinal nos últimos 10 pregões com esses filtros.',
+	'signals.previews': 'Prévias de hoje, não confirmadas',
+	'signals.previews_intro':
+		'Seu Profit lê as ações que você acompanha como se hoje fechasse agora. Ainda não são sinais: o fechamento confirma ou não.',
+	'signals.previews_price': 'Preço agora',
+	'signals.previews_time': 'Lido às',
 	'signals.alerts_link': 'Receber esses sinais como alerta',
 	'alerts.title': 'Alertas',
 	'alerts.intro':
@@ -264,6 +276,8 @@ const pt: Record<keyof typeof en, string> = {
 	'alerts.read_done': 'Todas lidas.',
 	'alerts.inbox_empty': 'Nenhuma notificação ainda.',
 	'alerts.new': 'nova',
+	'alerts.kind_previewed':
+		'Prévia (não confirmada): {ticker} faz {setup}, {direction} a {price} em {day}; um fechamento além de {level} confirma ou não',
 	'alerts.kind_detected': '{ticker}: {setup}, {direction} em {day}, nível {level}',
 	'alerts.kind_detected_plain': '{ticker}: {setup}, {direction} em {day}',
 	'alerts.kind_confirmed': '{ticker} confirmou {setup}, {direction} de {day} em {confirmed}, nível {level}',

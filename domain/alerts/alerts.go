@@ -138,6 +138,9 @@ const (
 	// MeshStep tells that the price rose a step past the last lot of a mesh
 	// of fences, or fell below the first.
 	MeshStep Kind = "mesh_step"
+	// Previewed tells that the session, read at its price of now, makes an
+	// early breakout of the RSI: a preview that the close confirms or not.
+	Previewed Kind = "previewed"
 )
 
 // Source names the prices that a notification of the session read.
@@ -340,6 +343,10 @@ func (n Notification) signalMessage(b *strings.Builder) {
 		name = string(n.Setup)
 	}
 	switch {
+	case n.Kind == Previewed:
+		fmt.Fprintf(b, "Prévia (não confirmada): %s faz %s de %s a %s no pregão de %s; o preço rompe %s %s, e o fechamento confirma ou não.",
+			n.Ticker, name, side, price(valueOf(n.Price)), brazilian(n.Date), beyond, price(valueOf(n.Level)))
+		n.sourceNote(b)
 	case n.Kind == Confirmed && n.ConfirmedOn != nil:
 		fmt.Fprintf(b, "%s confirmou o %s de %s de %s: fechou %s %s em %s.", n.Ticker, name, side, brazilian(n.Date), beyond,
 			price(valueOf(n.Level)), brazilian(*n.ConfirmedOn))
@@ -406,6 +413,8 @@ type Repository interface {
 	// Notifications returns the latest notifications of a user and how many are unread.
 	Notifications(ctx context.Context, user uuid.UUID, limit int) ([]Notification, int, error)
 	Notification(ctx context.Context, id uuid.UUID) (Notification, error)
+	// Previews returns the previews of a user of the session, newest first.
+	Previews(ctx context.Context, user uuid.UUID, session time.Time, limit int) ([]Notification, error)
 	// MarkRead marks every unread notification of the user and returns how many.
 	MarkRead(ctx context.Context, user uuid.UUID, at time.Time) (int, error)
 }

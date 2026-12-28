@@ -256,6 +256,7 @@ type (
 	// Notifications shows the notifications of a user.
 	Notifications interface {
 		List(ctx context.Context, user identity.Identity, limit int) (appalerts.Listed, error)
+		Previews(ctx context.Context, user identity.Identity) ([]alerts.Notification, error)
 		MarkRead(ctx context.Context, user identity.Identity, origin events.Origin) (int, error)
 	}
 	// Telegram links the Telegram chat of a user.
@@ -503,6 +504,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/realtime/chain/:ticker", d.getRealtimeLiveChain)
 	private.POST("/realtime/suggestions/:ticker", d.suggestRealtimeIdeas)
 	private.GET("/realtime/stats/:ticker", d.getRealtimeStats)
+	private.GET("/realtime/signals", d.listRealtimeSignals)
 	private.GET("/realtime/:ticker", d.getRealtimeBars)
 	private.PUT("/watchlist/:ticker", d.saveWatchItem)
 	private.DELETE("/watchlist/:ticker", d.removeWatchItem)

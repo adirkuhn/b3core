@@ -232,6 +232,21 @@ func (AlertRepository) Notifications(ctx context.Context, user uuid.UUID, limit 
 	return mapped(rows, notificationRow.toDomain), unread, err
 }
 
+// Previews implements alerts.Repository.
+func (AlertRepository) Previews(ctx context.Context, user uuid.UUID, session time.Time, limit int) ([]alerts.Notification, error) {
+	tx, err := txctx.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []notificationRow
+	err = tx.Raw("SELECT "+notificationColumns+" FROM notifications WHERE user_id = ? AND kind = ? AND date = ?::date "+
+		"ORDER BY created_at DESC, id DESC LIMIT ?", user, string(alerts.Previewed), session.Format(time.DateOnly), limit).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read previews: %w", err)
+	}
+	return mapped(rows, notificationRow.toDomain), nil
+}
+
 // Notification implements alerts.Repository.
 func (AlertRepository) Notification(ctx context.Context, id uuid.UUID) (alerts.Notification, error) {
 	tx, err := txctx.FromContext(ctx)

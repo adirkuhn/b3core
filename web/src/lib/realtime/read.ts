@@ -30,3 +30,11 @@ export async function readStats(
 	const got = await call(api.GET('/api/v1/realtime/stats/{ticker}', { params: { path: { ticker: share } } }));
 	return { volatility: got.volatility, spreads: new Map(got.spreads.map((s) => [s.ticker, s])) };
 }
+
+/** The previews of today that the prices of Profit made, newest first. Rejects on failure. */
+export async function readPreviews(
+	fetch: typeof globalThis.fetch = globalThis.fetch
+): Promise<Schemas['Notification'][]> {
+	const got = await call(api.GET('/api/v1/realtime/signals', { fetch }));
+	return got.items;
+}

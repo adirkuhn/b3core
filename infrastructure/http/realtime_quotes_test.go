@@ -142,6 +142,8 @@ func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
 		"a chain of a key":    {&profit, "GET", "/realtime/chain/PETR4", "", 403, "REALTIME_KEY"},
 		"live ideas":          {nil, "POST", "/realtime/suggestions/PETR4", "", 200, ""},
 		"stats":               {nil, "GET", "/realtime/stats/PETR4", "", 200, ""},
+		"previews":            {nil, "GET", "/realtime/signals", "", 200, ""},
+		"previews of a key":   {&profit, "GET", "/realtime/signals", "", 403, "REALTIME_KEY"},
 		"stats of an option":  {nil, "GET", "/realtime/stats/PETRA41", "", 400, "INVALID_PARAMETER"},
 		"stats of a key":      {&profit, "GET", "/realtime/stats/PETR4", "", 403, "REALTIME_KEY"},
 		"no live ideas":       {nil, "POST", "/realtime/suggestions/VALE3", "", 409, "NO_LIVE_QUOTE"},

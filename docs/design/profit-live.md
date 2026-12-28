@@ -115,3 +115,18 @@ table and consumer.
   marks those over 10% of the mid; the live ideas warn of such a leg. Since a
   minute is kept only when a price changed, the measures weigh changes, not
   time.
+- **D:** no consumer or table of its own. The intraday check of the
+  watchlist (`CheckLive`, already run on `realtime.quotes.received`) reads
+  each watched share whose fresh quote has open, high, low and last as
+  today's bar, on top of the last 250 daily bars, and asks the same early
+  breakout rule as the scan whether today makes one. It needs the user's
+  `watch_setups`. A hit is a notification of kind `previewed` (setup,
+  direction, the level a close beyond would confirm, the last as price,
+  source `profit`, the quote time), kept once a day per share and direction
+  by the unique key of the notifications, so the RLS of that table and its
+  isolation test cover it. Each new one records `chart.signal.previewed`
+  (named after the other events of the chart) and goes to Telegram like the
+  rest of the watchlist when the user asked for it. `GET
+  /api/v1/realtime/signals` lists today's, at most 50; the Sinais page shows
+  them above the scan, labelled not confirmed, and reads them again every 15
+  seconds while shown.

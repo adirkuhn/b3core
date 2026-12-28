@@ -2,7 +2,11 @@
 	import { goto } from '$app/navigation';
 	import { setups } from '#lib/alerts/alerts.ts';
 	import { page } from '$app/state';
+	import Previews from '#lib/alerts/Previews.svelte';
 	import Pager from '#lib/components/Pager.svelte';
+	import type { Schemas } from '#lib/api/client.ts';
+	import { poll } from '#lib/realtime/poll.ts';
+	import { readPreviews } from '#lib/realtime/read.ts';
 	import {
 		formatChange,
 		formatCompactMoney,
@@ -14,6 +18,15 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	let read = $state<Schemas['Notification'][]>();
+	const previews = $derived(read ?? data.previews ?? []);
+	$effect(() =>
+		poll(
+			() => readPreviews(),
+			(got) => (read = got)
+		)
+	);
 
 	function filter(name: 'setup' | 'direction' | 'status', value: string) {
 		const query = new URLSearchParams(page.url.search);
@@ -28,6 +41,8 @@
 
 <h1>{t('signals.title')}</h1>
 <p class="intro">{t('signals.intro')} <strong>{t('signals.advice')}</strong></p>
+
+<Previews {previews} />
 
 <div class="filters">
 	<label>

@@ -222,6 +222,21 @@ func (d API) listNotifications(c *gin.Context) {
 	c.JSON(http.StatusOK, inboxView{Items: mapped(inbox.Items, viewNotification), Unread: inbox.Unread})
 }
 
+type previewsView struct {
+	Items []notificationView `json:"items"`
+}
+
+// listRealtimeSignals lists the previews of the session that the Profit of
+// the user made.
+func (d API) listRealtimeSignals(c *gin.Context) {
+	items, err := d.Notifications.Previews(c.Request.Context(), userOf(c))
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, previewsView{Items: mapped(items, viewNotification)})
+}
+
 func (d API) readNotifications(c *gin.Context) {
 	n, err := d.Notifications.MarkRead(c.Request.Context(), userOf(c), originOf(c))
 	if err != nil {

@@ -681,6 +681,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/realtime/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the previews of today that the prices of your Profit made
+         * @description During the session, each push of your Profit reads the shares of your watchlist as if today closed at their last price, and tells an early breakout of the RSI that this would make. These previews are not signals: the close confirms them or not, and the scan after the session finds the real ones. At most one a day per share and direction, newest first, today's only.
+         */
+        get: operations["listRealtimeSignals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/realtime/{ticker}": {
         parameters: {
             query?: never;
@@ -3556,7 +3576,7 @@ export interface components {
             updated_at: string;
         };
         /**
-         * @description A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger bands. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has them and the entry the user set as level. The kinds of the journal have trade_id and structure: stop_reached and target_reached have the result of the trade in reais as price and the stop or the target as level; manage_point has the point as level and the close as price; roll_due has leg, expiry, the price to buy it back as price, the least price to sell the next series as level and quantity; mesh_step has the close as price, direction, and as level the step above the last lot (bullish) or the first lot (bearish).
+         * @description A signal (detected, confirmed) has setup and direction, and a level unless it is a re-entry in the Bollinger bands. previewed has setup, direction, the level whose close beyond would confirm it, the last price read as price, source and quoted_at. level_reached has mark, level and price. idea_new has structure, cost and expiry; entry_reached has them and the entry the user set as level. The kinds of the journal have trade_id and structure: stop_reached and target_reached have the result of the trade in reais as price and the stop or the target as level; manage_point has the point as level and the close as price; roll_due has leg, expiry, the price to buy it back as price, the least price to sell the next series as level and quantity; mesh_step has the close as price, direction, and as level the step above the last lot (bullish) or the first lot (bearish).
          * @example {
          *       "id": "0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
          *       "uri": "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
@@ -3574,10 +3594,10 @@ export interface components {
             id: string;
             uri: string;
             /**
-             * @description A new signal, the close that confirmed one, a price of the watchlist reached, a structure the session before did not suggest, an idea that reached the entry of the user, or news of an open trade
+             * @description A new signal, the close that confirmed one, a preview of one at the price of now of your Profit, a price of the watchlist reached, a structure the session before did not suggest, an idea that reached the entry of the user, or news of an open trade
              * @enum {string}
              */
-            kind: "detected" | "confirmed" | "level_reached" | "idea_new" | "entry_reached" | "stop_reached" | "target_reached" | "manage_point" | "roll_due" | "mesh_step";
+            kind: "detected" | "confirmed" | "previewed" | "level_reached" | "idea_new" | "entry_reached" | "stop_reached" | "target_reached" | "manage_point" | "roll_due" | "mesh_step";
             ticker: string;
             /**
              * Format: date
@@ -3625,6 +3645,29 @@ export interface components {
         NotificationInbox: {
             items: components["schemas"]["Notification"][];
             unread: number;
+        };
+        /**
+         * @example {
+         *       "items": [
+         *         {
+         *           "id": "0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
+         *           "uri": "urn:b3lab:notification:0194f3c2-7b1e-7c3a-9d2e-1f2a3b4c5d6e",
+         *           "kind": "previewed",
+         *           "ticker": "PETR4",
+         *           "setup": "rsi_early_breakout",
+         *           "direction": "bullish",
+         *           "date": "2026-12-28",
+         *           "level": 43,
+         *           "price": 41.6,
+         *           "source": "profit",
+         *           "quoted_at": "2026-12-28T15:42:00Z",
+         *           "created_at": "2026-12-28T15:42:00Z"
+         *         }
+         *       ]
+         *     }
+         */
+        SignalPreviews: {
+            items: components["schemas"]["Notification"][];
         };
         NotificationsRead: {
             /** @description Notifications that were unread */
@@ -6023,6 +6066,29 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRealtimeSignals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The previews of today */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalPreviews"];
+                };
+            };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];

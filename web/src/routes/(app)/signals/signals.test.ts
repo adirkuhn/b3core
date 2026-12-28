@@ -71,3 +71,33 @@ it('changes the filter from the first page', async () => {
 	await fireEvent.change(screen.getByLabelText('Direction'), { target: { value: 'bearish' } });
 	expect(navigation.goto).toHaveBeenCalledWith('?direction=bearish', { reset: false });
 });
+
+it('shows the previews of Profit apart from the signals', () => {
+	render(Page, {
+		props: {
+			data: {
+				page: { items: [signal], total: 1 },
+				query: {},
+				previews: [
+					{
+						id: 'n',
+						uri: 'urn:b3lab:notification:n',
+						kind: 'previewed',
+						ticker: 'VALE3',
+						date: '2026-12-28',
+						setup: 'rsi_early_breakout',
+						direction: 'bullish',
+						level: 70,
+						price: 68.5,
+						source: 'profit',
+						quoted_at: '2026-12-28T15:42:00Z',
+						created_at: '2026-12-28T15:42:00Z'
+					}
+				]
+			}
+		} as never
+	});
+	const previews = screen.getByRole('region', { name: /previews of today/i });
+	expect(previews.textContent).toMatch(/VALE3/);
+	expect(previews.textContent).not.toMatch(/PETR4/);
+});

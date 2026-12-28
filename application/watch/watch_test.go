@@ -11,6 +11,7 @@ import (
 	appmarket "github.com/adirkuhn/b3core/application/market"
 	appwatch "github.com/adirkuhn/b3core/application/watch"
 	"github.com/adirkuhn/b3core/domain/alerts"
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
@@ -438,5 +439,74 @@ func TestTheQuotesOfProfitPriceTheEntriesAndTheLevelsOfTheirUser(t *testing.T) {
 	w.notes[tenant] = nil
 	if err := appwatch.NewCheckLive(saturday).Execute(t.Context(), tenant, ana, origin); err != nil || len(w.notes[tenant]) != 0 {
 		t.Errorf("saturday: %v", err)
+	}
+}
+
+// breakoutSessions is a rally, a fall, a weaker rally, a shorter fall and a
+// rise, whose 69th session breaks the line of the RSI highs before the price
+// does. It returns the 68 sessions before tuesday and the bar of tuesday.
+func breakoutSessions(ticker string) ([]market.AssetBar, chart.Bar) {
+	var bars []chart.Bar
+	price := 100.0
+	for _, s := range []struct {
+		n    int
+		move float64
+	}{{20, 0.2}, {12, 1.5}, {12, -1}, {8, 0.9}, {14, -0.5}, {3, 0.9}} {
+		for range s.n {
+			price += s.move
+			bars = append(bars, chart.Bar{Open: price, High: price + 0.3, Low: price - 0.3, Close: price})
+		}
+	}
+	day := tuesday
+	for i := len(bars) - 1; i >= 0; i-- {
+		bars[i].Date = day
+		day = calendar.PreviousSession(day)
+	}
+	history := make([]market.AssetBar, len(bars)-1)
+	for i, b := range bars[:len(bars)-1] {
+		history[i] = market.AssetBar{Asset: market.Asset{Ticker: ticker}, Bar: b}
+	}
+	return history, bars[len(bars)-1]
+}
+
+func TestThePriceOfProfitPreviewsABreakoutOfTheRSIOfAWatchedShare(t *testing.T) {
+	w := newWorld()
+	tenant, ana := uuid.New(), uuid.New()
+	now := time.Date(2026, 12, 22, 17, 20, 0, 0, time.UTC)
+	history, today := breakoutSessions("VALE3")
+	w.bars["VALE3"] = history
+	w.items[tenant] = map[uuid.UUID][]watch.Item{ana: {{Ticker: "VALE3", UpdatedAt: monday}}}
+	w.rules[tenant] = []alerts.Rule{{UserID: ana, RuleInput: alerts.RuleInput{Telegram: true, WatchSetups: true}}}
+	at := now.Add(-time.Minute)
+	d := deps(w, now)
+	d.Live = live{ana: {"VALE3": {Ticker: "VALE3", Last: new(today.Close), Open: new(today.Open), High: new(today.High), Low: new(today.Low), QuotedAt: at}}}
+	uc := appwatch.NewCheckLive(d)
+	if err := uc.Execute(t.Context(), tenant, ana, origin); err != nil {
+		t.Fatal(err)
+	}
+	notes := w.notes[tenant]
+	if len(notes) != 1 {
+		t.Fatalf("notes = %+v", notes)
+	}
+	n := notes[0]
+	if n.Kind != alerts.Previewed || n.Setup != chart.RSIEarlyBreakout || n.Direction != chart.Bullish || !n.Date.Equal(tuesday) ||
+		*n.Price != today.Close || n.Level == nil || *n.Level <= today.Close || n.Source != alerts.Profit || !n.QuotedAt.Equal(at) {
+		t.Errorf("preview = %+v", n)
+	}
+	types := map[string]int{}
+	for _, e := range w.events {
+		types[e.Type]++
+	}
+	if types["chart.signal.previewed"] != 1 || types[events.TypeNotificationCreated] != 1 {
+		t.Errorf("events = %v", types)
+	}
+	// Once a day; and not for a user who does not watch setups.
+	if err := uc.Execute(t.Context(), tenant, ana, origin); err != nil || len(w.notes[tenant]) != 1 {
+		t.Errorf("again: %v, %d", err, len(w.notes[tenant]))
+	}
+	w.notes[tenant] = nil
+	w.rules[tenant] = []alerts.Rule{{UserID: ana, RuleInput: alerts.RuleInput{WatchLevels: true}}}
+	if err := uc.Execute(t.Context(), tenant, ana, origin); err != nil || len(w.notes[tenant]) != 0 {
+		t.Errorf("without setups: %v, %+v", err, w.notes[tenant])
 	}
 }

@@ -236,3 +236,60 @@ func TestAlertTablesAreIsolated(t *testing.T) {
 		assertCode(t, err, insufficientPrivilege)
 	})
 }
+
+func TestAlertRepositoryKeepsThePreviewsOfTheDay(t *testing.T) {
+	a, b := seedUser(t), seedUser(t)
+	var r postgres.AlertRepository
+	ana, bia := uuid.MustParse(a.id), uuid.MustParse(b.id)
+	inA, inB := inTenantOf(t, a.tenant), inTenantOf(t, b.tenant)
+	tenantA := uuid.MustParse(a.tenant)
+	today, at := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 28, 15, 42, 0, 0, time.UTC)
+	preview := alerts.Notification{ID: uuid.New(), UserID: ana, Kind: alerts.Previewed, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout,
+		Direction: chart.Bullish, Date: today, Level: new(43.0), Price: new(41.6), Source: alerts.Profit, QuotedAt: &at, CreatedAt: at}
+	inA(func(ctx context.Context) error {
+		if added, err := r.AddNotification(ctx, tenantA, preview); err != nil || !added {
+			t.Fatalf("AddNotification() = %v, %v", added, err)
+		}
+		again := preview
+		again.ID, again.Price = uuid.New(), new(41.8)
+		if added, err := r.AddNotification(ctx, tenantA, again); err != nil || added {
+			t.Errorf("twice a day = %v, %v", added, err)
+		}
+		yesterday := preview
+		yesterday.ID, yesterday.Date = uuid.New(), today.AddDate(0, 0, -1)
+		detected := preview
+		detected.ID, detected.Kind, detected.Price, detected.Source, detected.QuotedAt = uuid.New(), alerts.Detected, nil, "", nil
+		for _, n := range []alerts.Notification{yesterday, detected} {
+			if _, err := r.AddNotification(ctx, tenantA, n); err != nil {
+				return err
+			}
+		}
+		got, err := r.Previews(ctx, ana, today, 50)
+		if err != nil || len(got) != 1 || got[0].ID != preview.ID || *got[0].Price != 41.6 || got[0].Source != alerts.Profit ||
+			!got[0].QuotedAt.Equal(at) {
+			t.Errorf("Previews() = %+v, %v", got, err)
+		}
+		return nil
+	})
+	// A preview without the price it read is refused.
+	bad := preview
+	bad.ID, bad.Ticker, bad.Price = uuid.New(), "VALE3", nil
+	err := postgres.NewTransactor(openAs(t, pgtest.AppRole)).WithTenant(t.Context(), tenantA, func(ctx context.Context) error {
+		_, err := r.AddNotification(ctx, tenantA, bad)
+		return err
+	})
+	if err == nil {
+		t.Error("a preview without a price was kept")
+	}
+	inB(func(ctx context.Context) error {
+		got, err := r.Previews(ctx, ana, today, 50)
+		if err != nil || len(got) != 0 {
+			t.Errorf("tenant B sees the previews of A: %+v, %v", got, err)
+		}
+		mine, err := r.Previews(ctx, bia, today, 50)
+		if err != nil || len(mine) != 0 {
+			t.Errorf("Previews() of B = %+v, %v", mine, err)
+		}
+		return nil
+	})
+}

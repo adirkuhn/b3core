@@ -11,6 +11,7 @@ import (
 
 	"github.com/adirkuhn/b3core/application"
 	"github.com/adirkuhn/b3core/domain/alerts"
+	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/domain/identity"
@@ -206,6 +207,21 @@ func (uc *Inbox) List(ctx context.Context, user identity.Identity, limit int) (L
 	var out Listed
 	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
 		out.Items, out.Unread, err = uc.deps.Repository.Notifications(ctx, user.UserID, limit)
+		return err
+	})
+	return out, err
+}
+
+// MaxPreviews bounds the previews of a session that are listed.
+const MaxPreviews = 50
+
+// Previews returns the previews of the user of the session of today, in São
+// Paulo, newest first.
+func (uc *Inbox) Previews(ctx context.Context, user identity.Identity) ([]alerts.Notification, error) {
+	today := calendar.Today(uc.deps.Clock.Now())
+	var out []alerts.Notification
+	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
+		out, err = uc.deps.Repository.Previews(ctx, user.UserID, today, MaxPreviews)
 		return err
 	})
 	return out, err

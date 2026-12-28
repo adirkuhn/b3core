@@ -56,6 +56,11 @@ func (f fakeInbox) List(context.Context, identity.Identity, int) (appalerts.List
 		{ID: uuid.New(), Kind: alerts.EntryReached, Ticker: "PETR4", Structure: "fence", Date: time.Now(), Cost: new(0.2), Level: new(0.3),
 			Expiry: new(time.Now()), Source: alerts.DelayedB3, QuotedAt: new(time.Now()), CreatedAt: time.Now()}}, Unread: 2}, f.err
 }
+func (f fakeInbox) Previews(context.Context, identity.Identity) ([]alerts.Notification, error) {
+	at := time.Date(2026, 12, 28, 15, 42, 0, 0, time.UTC)
+	return []alerts.Notification{{ID: uuid.New(), Kind: alerts.Previewed, Ticker: "PETR4", Setup: chart.RSIEarlyBreakout, Direction: chart.Bullish,
+		Date: time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC), Level: new(43.0), Price: new(41.6), Source: alerts.Profit, QuotedAt: &at, CreatedAt: at}}, f.err
+}
 func (f fakeInbox) MarkRead(context.Context, identity.Identity, events.Origin) (int, error) {
 	return 2, f.err
 }

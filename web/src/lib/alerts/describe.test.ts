@@ -25,6 +25,10 @@ it('tells every kind in words', () => {
 			/confirmed the Early RSI breakout, breakout up of Dec 22, 2026 on Dec 23, 2026/
 		],
 		[
+			{ kind: 'previewed', setup: 'rsi_early_breakout', direction: 'bullish', level: 43, price: 41.6 },
+			/Preview \(not confirmed\): PETR4 makes an Early RSI breakout, breakout up at 41\.60.*close beyond 43\.00 confirms it or not/
+		],
+		[
 			{ kind: 'level_reached', mark: 'buy_below', level: 36, price: 35.8 },
 			/low of 35\.80.*price to buy, 36\.00/
 		],

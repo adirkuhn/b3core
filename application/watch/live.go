@@ -121,9 +121,19 @@ func (uc *CheckLive) check(ctx context.Context, tenant, user uuid.UUID, items []
 		} else {
 			levels = alerts.Rule{}
 		}
-		for _, n := range watch.Check(item, levels, session) {
+		notes := watch.Check(item, levels, session)
+		if rule.WatchSetups {
+			preview, ok, err := uc.preview(ctx, item.Ticker, share, today, now)
+			if err != nil {
+				return 0, err
+			}
+			if ok {
+				notes = append(notes, preview)
+			}
+		}
+		for _, n := range notes {
 			at := quotedAt[n.Structure]
-			if n.Kind == alerts.LevelReached {
+			if n.Kind == alerts.LevelReached || n.Kind == alerts.Previewed {
 				at = share.QuotedAt
 			}
 			n.ID, n.UserID, n.CreatedAt, n.Source, n.QuotedAt = uuid.Must(uuid.NewV7()), user, now, alerts.Profit, &at
@@ -135,6 +145,11 @@ func (uc *CheckLive) check(ctx context.Context, tenant, user uuid.UUID, items []
 				continue
 			}
 			added++
+			if n.Kind == alerts.Previewed {
+				if err := uc.deps.record(ctx, func() (events.Event, error) { return previewed(tenant, n, origin, now) }); err != nil {
+					return 0, err
+				}
+			}
 			if rule.Telegram {
 				if err := uc.deps.record(ctx, func() (events.Event, error) {
 					return events.NewNotificationCreated(tenant, n.ID, user, origin, now)
@@ -145,6 +160,39 @@ func (uc *CheckLive) check(ctx context.Context, tenant, user uuid.UUID, items []
 		}
 	}
 	return added, nil
+}
+
+// previewSessions is how many sessions before today the preview of the RSI
+// reads: enough for its lines, which span at most 120.
+const previewSessions = 250
+
+// preview reads the session of today at the last price of Profit and tells
+// an early breakout of the RSI it makes, which the close confirms or not.
+func (uc *CheckLive) preview(ctx context.Context, ticker string, share realtime.Quote, today, now time.Time) (alerts.Notification, bool, error) {
+	bar, ok := sessionBar(share, today, now)
+	if !ok {
+		return alerts.Notification{}, false, nil
+	}
+	daily, err := uc.deps.Bars.Bars(ctx, ticker, calendar.PreviousSession(today), previewSessions)
+	if err != nil {
+		return alerts.Notification{}, false, err
+	}
+	history := make([]chart.Bar, len(daily))
+	for i, b := range daily {
+		history[i] = b.Bar
+	}
+	setup, ok := chart.PreviewBreakout(history, bar)
+	if !ok || setup.Level == nil {
+		return alerts.Notification{}, false, nil
+	}
+	return alerts.Notification{Kind: alerts.Previewed, Ticker: ticker, Date: today, Setup: setup.Name, Direction: setup.Direction,
+		Level: new(*setup.Level), Price: new(bar.Close)}, true, nil
+}
+
+func previewed(tenant uuid.UUID, n alerts.Notification, origin events.Origin, now time.Time) (events.Event, error) {
+	return events.NewSignalPreviewed(tenant, events.SignalPreviewPayload{NotificationID: n.ID, UserID: n.UserID, Ticker: n.Ticker,
+		Setup: string(n.Setup), Direction: string(n.Direction), Date: n.Date.Format(time.DateOnly), Level: *n.Level, Price: *n.Price,
+		QuotedAt: n.QuotedAt.Format(time.RFC3339)}, origin, now)
 }
 
 // priceLive puts the quotes of Profit on every leg of an idea: the ask on a
