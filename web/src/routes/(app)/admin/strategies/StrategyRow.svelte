@@ -31,7 +31,7 @@
 		aria-label={t('strategies.suggest', { name })}
 		onchange={toggle}
 	/>
-	<span class="name">{name}</span>
+	<a class="name" href="/admin/strategies/{strategy.structure}">{name}</a>
 	{#if strategy.unlimited_loss}<span class="tag risk">{t('strategies.unlimited_loss')}</span>{/if}
 	{#if strategy.configured}<span class="tag">{t('strategies.tuned')}</span>{/if}
 	{#if !strategy.enabled}<span class="tag">{t('strategies.off')}</span>{/if}

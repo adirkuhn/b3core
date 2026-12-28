@@ -143,13 +143,9 @@ func Suggest(s Situation) []Idea {
 // typical one. A structure is built on every expiry of its window and the one
 // with the best score is kept.
 func Consider(s Situation) ([]Idea, []Rejection) {
-	usual := newMenus(s, nearestExpiry, typicalExpiry, farthestExpiry)
-	for i := range usual {
-		usual[i] = usual[i].withLater(s).withLong(s)
-	}
-	debit := newMenus(s, s.Rules.DebitMinSessions, s.Rules.DebitMinSessions, farthestDebit)
-	sold := newMenus(s, premiumNearest, premiumTypical, premiumFarthest)
-	if len(usual) == 0 && len(debit) == 0 && len(sold) == 0 {
+	menusOf := menusOf(s)
+	usual := menusOf(Collar)
+	if len(usual) == 0 && len(menusOf(BullCallSpread)) == 0 && len(menusOf(ShortPut)) == 0 {
 		return nil, []Rejection{{Reason: NoExpiry}}
 	}
 	sessions := 0
@@ -161,20 +157,14 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 	var ideas []Idea
 	var rejected []Rejection
 	for _, structure := range structuresFor(s, sessions, trigger, walls) {
-		if (lineStructures(structure) || chatLines(structure)) && !slices.ContainsFunc(usual, func(m menu) bool { return m.long != nil }) {
+		menus := menusOf(structure)
+		if (lineStructures(structure) || chatLines(structure)) && !slices.ContainsFunc(menus, func(m menu) bool { return m.long != nil }) {
 			rejected = append(rejected, Rejection{structure, NoExpiry})
 			continue
 		}
 		if twoExpiries(structure) && !atLevel(s, walls, callSide(structure)) {
 			rejected = append(rejected, Rejection{structure, NotAtLevel})
 			continue
-		}
-		menus := usual
-		if longer(structure) {
-			menus = debit
-		}
-		if premium(structure) {
-			menus = sold
 		}
 		// Every expiry of the window is tried, the next month's too, and the
 		// best score per year wins; the expiry closest to the typical one wins
@@ -207,6 +197,50 @@ func Consider(s Situation) ([]Idea, []Rejection) {
 		}
 	}
 	return ideas, rejected
+}
+
+// expiriesOf are the windows of the expiries a strategy is built on: its own,
+// the later one of the calendars and the long one of the THLs.
+type expiriesOf struct{ own, later, long window }
+
+// menusOf returns the menus of each strategy, by the windows its parameters
+// give, read once per set of windows. A debit spread not tuned takes its
+// first expiry from the settings.
+func menusOf(s Situation) func(Structure) []menu {
+	read := map[expiriesOf][]menu{}
+	return func(structure Structure) []menu {
+		tune := s.Rules.tuning(structure)
+		w := expiriesOf{own: tune.window("")}
+		if longer(structure) {
+			if _, ok := tune.set("nearest_sessions"); !ok {
+				w.own.nearest = float64(s.Rules.DebitMinSessions)
+			}
+			if _, ok := tune.set("typical_sessions"); !ok {
+				w.own.typical = float64(s.Rules.DebitMinSessions)
+			}
+		}
+		usual := !longer(structure) && !premium(structure)
+		if usual {
+			w.later, w.long = laterWindow, longWindow
+			if twoExpiries(structure) {
+				w.later = tune.window("later_")
+			}
+			if lineStructures(structure) || chatLines(structure) {
+				w.long = tune.window("long_")
+			}
+		}
+		if menus, ok := read[w]; ok {
+			return menus
+		}
+		menus := newMenus(s, int(w.own.nearest), int(w.own.typical), int(w.own.farthest))
+		if usual {
+			for i := range menus {
+				menus[i] = menus[i].withLater(s, w.later).withLong(s, w.long)
+			}
+		}
+		read[w] = menus
+		return menus
+	}
 }
 
 // ideaOf builds a structure on the expiry of a menu.
@@ -267,7 +301,7 @@ func ideaOf(s Situation, m menu, structure Structure, trigger *chart.Setup) (Ide
 		}
 	}
 	if premium(structure) {
-		premiumPlan(idea.Plan, legs, m.expiry)
+		premiumPlan(idea.Plan, legs, m.expiry, s.Rules.tuning(structure))
 	}
 	if lineStructures(structure) {
 		// A THL is rolled each month while the price stays in the band.
@@ -525,6 +559,8 @@ type menu struct {
 	// long is the menu of an expiry four to six months away, for the THLs.
 	long *menu
 	fees Fees
+	// tune holds the parameters of the strategy being built.
+	tune tuning
 }
 
 // newMenus returns the menus of up to maxExpiries expiries from nearest to
@@ -594,6 +630,16 @@ func leg(side Side, o market.OptionQuote) Leg {
 
 func (m menu) build(structure Structure, s Situation) (Position, bool) {
 	rules := s.Rules
+	m.tune = rules.tuning(structure)
+	// The other expiries are shared by the strategies: each gets its copy.
+	if m.later != nil {
+		later := *m.later
+		later.tune, m.later = m.tune, &later
+	}
+	if m.long != nil {
+		long := *m.long
+		long.tune, m.long = m.tune, &long
+	}
 	highest := math.Inf(1)
 	switch structure {
 	case BullCallSpread:
@@ -603,19 +649,19 @@ func (m menu) build(structure Structure, s Situation) (Position, bool) {
 	case RateTrade:
 		return m.rate(rules.RateMinYield)
 	case BullPutSpread:
-		return m.credit(pricing.Put, creditLowest, creditHighest)
+		return m.credit(pricing.Put, m.tune.of("lowest_delta"), m.tune.of("highest_delta"))
 	case BearCallSpread:
-		return m.credit(pricing.Call, creditLowest, creditHighest)
+		return m.credit(pricing.Call, m.tune.of("lowest_delta"), m.tune.of("highest_delta"))
 	case IronCondor:
-		puts, ok1 := m.credit(pricing.Put, condorLowest, condorHighest)
-		calls, ok2 := m.credit(pricing.Call, condorLowest, condorHighest)
+		puts, ok1 := m.credit(pricing.Put, m.tune.of("lowest_delta"), m.tune.of("highest_delta"))
+		calls, ok2 := m.credit(pricing.Call, m.tune.of("lowest_delta"), m.tune.of("highest_delta"))
 		return append(puts, calls...), ok1 && ok2
 	case CoveredCall:
-		call, ok := m.find(Sell, pricing.Call, 0.30, m.spot, highest)
+		call, ok := m.find(Sell, pricing.Call, m.tune.of("sold_delta"), m.spot, highest)
 		return Position{m.stock, call}, ok
 	case Collar:
-		put, ok1 := m.find(Buy, pricing.Put, 0.30, 0, m.spot)
-		call, ok2 := m.find(Sell, pricing.Call, 0.30, m.spot, highest)
+		put, ok1 := m.find(Buy, pricing.Put, m.tune.of("put_delta"), 0, m.spot)
+		call, ok2 := m.find(Sell, pricing.Call, m.tune.of("call_delta"), m.spot, highest)
 		return Position{m.stock, put, call}, ok1 && ok2
 	case CallBackspread:
 		return m.backspread()
@@ -713,11 +759,11 @@ const (
 // backspread sells a call near the money and buys two above it. Its cost is
 // whatever the chain gives, a credit or a debit, and is shown as such.
 func (m menu) backspread() (Position, bool) {
-	sold, ok := m.find(Sell, pricing.Call, backspreadSold, 0, math.Inf(1))
+	sold, ok := m.find(Sell, pricing.Call, m.tune.of("sold_delta"), 0, math.Inf(1))
 	if !ok {
 		return nil, false
 	}
-	bought, ok := m.find(Buy, pricing.Call, backspreadBought, sold.Strike, math.Inf(1))
+	bought, ok := m.find(Buy, pricing.Call, m.tune.of("bought_delta"), sold.Strike, math.Inf(1))
 	bought.Quantity = 2
 	// A higher call that costs as much tells last trades at different times.
 	return Position{sold, bought}, ok && bought.Price < sold.Price
@@ -731,7 +777,7 @@ func (m menu) debit(kind pricing.Kind, share float64) (Position, bool) {
 	var best Position
 	bestScore := 0.0
 	for _, b := range m.options {
-		if b.Kind != kind || math.Abs(b.Valuation.Delta) < minDebitDelta {
+		if b.Kind != kind || math.Abs(b.Valuation.Delta) < m.tune.of("least_delta") {
 			continue
 		}
 		for _, o := range m.options {
@@ -773,6 +819,10 @@ func (m menu) coherent(near, far market.OptionQuote, price float64) bool {
 
 // minDebitDelta keeps out options so far from the money that they hardly move.
 const minDebitDelta = 0.15
+
+// coveredDelta is the delta of the call sold on a share held, and of the legs
+// of a collar.
+const coveredDelta = 0.30
 
 func nearer(p, than Position, spot float64) bool {
 	a, b := math.Abs(p[0].Strike-spot), math.Abs(than[0].Strike-spot)

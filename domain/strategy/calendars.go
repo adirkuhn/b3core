@@ -54,8 +54,8 @@ func callSide(structure Structure) bool {
 }
 
 // withLater adds the menu of the later expiry.
-func (m menu) withLater(s Situation) menu {
-	if later, ok := newMenu(s, m.sessions+laterMinSessions, m.sessions+laterTypicalSessions, m.sessions+laterMaxSessions); ok {
+func (m menu) withLater(s Situation, w window) menu {
+	if later, ok := newMenu(s, m.sessions+int(w.nearest), m.sessions+int(w.typical), m.sessions+int(w.farthest)); ok {
 		m.later = &later
 	}
 	return m

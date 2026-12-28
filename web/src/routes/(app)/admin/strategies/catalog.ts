@@ -1,5 +1,5 @@
 import type { Schemas } from '#lib/api/client.ts';
-import { t } from '#lib/i18n/i18n.svelte.ts';
+import { isKey, t } from '#lib/i18n/i18n.svelte.ts';
 
 type Strategy = Schemas['CatalogStrategy'];
 type Family = Strategy['family'];
@@ -27,3 +27,36 @@ export function matches(s: Strategy, search: string): boolean {
 export function chosen(s: Strategy): Record<string, number> {
 	return Object.fromEntries(s.parameters.flatMap((p) => (p.value === undefined ? [] : [[p.key, p.value]])));
 }
+
+type Parameter = Strategy['parameters'][number];
+
+/** A share is typed in percent; the other kinds as they are. */
+export const toField = (p: Parameter, n: number) => (p.kind === 'share' ? tidy(n * 100) : tidy(n));
+export const fromField = (p: Parameter, text: string) =>
+	p.kind === 'share' ? Number(text) / 100 : Number(text);
+
+function tidy(n: number): string {
+	return String(Math.round(n * 1e6) / 1e6);
+}
+
+/** The unit shown beside a value of a parameter. */
+export function unitOf(p: Parameter): string {
+	switch (p.kind) {
+		case 'share':
+			return '%';
+		case 'ratio':
+			return '×';
+		case 'sessions':
+			return ` ${t('strategies.unit.sessions')}`;
+		case 'days':
+			return ` ${t('strategies.unit.days')}`;
+		default:
+			return '';
+	}
+}
+
+/** The name of a parameter in the language of the page, its key if unknown. */
+export const labelOf = (p: Parameter) => {
+	const key = `strategies.param.${p.key}`;
+	return isKey(key) ? t(key) : p.key;
+};

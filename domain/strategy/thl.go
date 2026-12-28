@@ -41,8 +41,8 @@ func lineStructures(structure Structure) bool {
 }
 
 // withLong adds the menu of the long expiry of a THL.
-func (m menu) withLong(s Situation) menu {
-	if long, ok := newMenu(s, longMinSessions, longTypicalSessions, longMaxSessions); ok && long.expiry.After(m.expiry) {
+func (m menu) withLong(s Situation, w window) menu {
+	if long, ok := newMenu(s, int(w.nearest), int(w.typical), int(w.farthest)); ok && long.expiry.After(m.expiry) {
 		m.long = &long
 	}
 	return m
@@ -115,11 +115,11 @@ func (m menu) financedStraddle() (Position, bool) {
 
 // financedStrangle sells a put below the price and a line above it.
 func (m menu) financedStrangle() (Position, bool) {
-	put, ok := m.find(Sell, pricing.Put, strangleDelta, 0, m.spot)
+	put, ok := m.find(Sell, pricing.Put, m.tune.of("sold_delta"), 0, m.spot)
 	if !ok {
 		return nil, false
 	}
-	call, ok := m.find(Sell, pricing.Call, strangleDelta, m.spot, math.Inf(1))
+	call, ok := m.find(Sell, pricing.Call, m.tune.of("sold_delta"), m.spot, math.Inf(1))
 	if !ok {
 		return nil, false
 	}

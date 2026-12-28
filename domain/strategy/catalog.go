@@ -155,7 +155,21 @@ func (d Descriptor) Check(c Config) error {
 			return &InvalidConfigError{Structure: d.Structure, Parameter: key}
 		}
 	}
+	values := tuning{d.Structure, c.Parameters}
+	for _, pair := range ordered {
+		lower, upper := pair[0], pair[1]
+		if !d.has(lower) || !d.has(upper) {
+			continue
+		}
+		if values.of(lower) > values.of(upper) || values.of(lower) == values.of(upper) && lower == "partial_at" {
+			return &InvalidConfigError{Structure: d.Structure, Parameter: upper}
+		}
+	}
 	return nil
+}
+
+func (d Descriptor) has(key string) bool {
+	return slices.ContainsFunc(d.Parameters, func(p Parameter) bool { return p.Key == key })
 }
 
 // On tells whether the engine suggests a strategy: every one is on until an
@@ -166,4 +180,12 @@ func (r Rules) On(s Structure) bool {
 }
 
 // parameters are the numbers of each strategy an admin may tune.
-var parameters = map[Structure][]Parameter{}
+var parameters = func() map[Structure][]Parameter {
+	out := map[Structure][]Parameter{}
+	for _, f := range families {
+		for _, s := range f.structures {
+			out[s] = parametersOf(s)
+		}
+	}
+	return out
+}()

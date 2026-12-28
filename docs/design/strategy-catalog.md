@@ -5,7 +5,11 @@ or off, tunes its parameters and builds new strategies from leg templates.
 The configuration is global: one for the whole platform, owned by the system
 tenant like the settings.
 
-Status: proposed.
+Status: catalog, on/off and parameters built; custom strategies next.
+
+The past scenarios, which feed the statistics of the backtest, keep the
+defaults of every strategy, so that they stay comparable from one session to
+the next.
 
 ## 1. Catalog
 

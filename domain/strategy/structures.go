@@ -364,11 +364,11 @@ func (m menu) boosterReverse() (Position, bool) {
 
 // putBackspread mirrors the call backspread below the price.
 func (m menu) putBackspread() (Position, bool) {
-	sold, ok := m.find(Sell, pricing.Put, backspreadSold, 0, math.Inf(1))
+	sold, ok := m.find(Sell, pricing.Put, m.tune.of("sold_delta"), 0, math.Inf(1))
 	if !ok {
 		return nil, false
 	}
-	bought, ok := m.find(Buy, pricing.Put, backspreadBought, 0, sold.Strike)
+	bought, ok := m.find(Buy, pricing.Put, m.tune.of("bought_delta"), 0, sold.Strike)
 	bought.Quantity = 2
 	return Position{sold, bought}, ok && bought.Price < sold.Price
 }
@@ -383,8 +383,8 @@ const (
 
 // classicFence holds the share, buys a put, sells one below it and sells a call.
 func (m menu) classicFence() (Position, bool) {
-	put, ok1 := m.find(Buy, pricing.Put, fenceBought, 0, m.spot)
-	floor, ok2 := m.find(Sell, pricing.Put, fenceSoldPut, 0, put.Strike)
-	call, ok3 := m.find(Sell, pricing.Call, fenceCall, m.spot, math.Inf(1))
+	put, ok1 := m.find(Buy, pricing.Put, m.tune.of("bought_delta"), 0, m.spot)
+	floor, ok2 := m.find(Sell, pricing.Put, m.tune.of("sold_put_delta"), 0, put.Strike)
+	call, ok3 := m.find(Sell, pricing.Call, m.tune.of("call_delta"), m.spot, math.Inf(1))
 	return Position{m.stock, put, floor, call}, ok1 && ok2 && ok3
 }

@@ -95,16 +95,17 @@ const (
 
 func planOf(structure Structure, legs Position, expiry time.Time, rules Rules) Plan {
 	p := Plan{ExitBy: calendar.SessionsBefore(expiry, 1)}
+	tune := rules.tuning(structure)
 	switch structure {
 	case BullCallSpread, BearPutSpread:
 		cost := legs.Cost()
-		p.ExitBy = calendar.SessionsBefore(expiry, debitExitSessions)
+		p.ExitBy = calendar.SessionsBefore(expiry, int(tune.of("exit_sessions")))
 		p.MaxCost = new(rules.MaxDebitShare * width(legs))
-		p.TakeProfit, p.PartialAt = new(takeProfit*cost), new(partialAt*cost)
+		p.TakeProfit, p.PartialAt = new(tune.of("take_profit")*cost), new(tune.of("partial_at")*cost)
 	case RateTrade:
 		p.Protection = new(legs[1].Price / legs[0].Price)
 	case CallBackspread, PutBackspread:
-		p.ExitBy = calendar.SessionsBefore(expiry, backspreadExitSessions)
+		p.ExitBy = calendar.SessionsBefore(expiry, int(tune.of("exit_sessions")))
 		p.Danger = new(legs[1].Strike)
 	case MonsterSlide:
 		p.ExitBy = calendar.SessionsBefore(expiry, debitExitSessions)

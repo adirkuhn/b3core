@@ -213,7 +213,7 @@ func (m menu) poorMans(kind pricing.Kind) (Position, bool) {
 	if m.long == nil {
 		return nil, false
 	}
-	deep, ok := m.long.find(Buy, kind, pmccDelta, 0, math.Inf(1))
+	deep, ok := m.long.find(Buy, kind, m.tune.of("long_delta"), 0, math.Inf(1))
 	if !ok {
 		return nil, false
 	}
@@ -257,7 +257,7 @@ func (m menu) box() (Position, bool) {
 		p = append(p, booked)
 	}
 	rate, ok := boxRate(p, m.years(), m.fees.For(Box))
-	return p, ok && rate >= boxShare*(math.Exp(m.riskFree)-1)
+	return p, ok && rate >= m.tune.of("least_cdi")*(math.Exp(m.riskFree)-1)
 }
 
 // atBook prices a leg at the offers left at the close: an option bought at

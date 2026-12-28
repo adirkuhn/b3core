@@ -74,26 +74,26 @@ func premiumStructures(s Situation, bracket Bracket) []Structure {
 }
 
 func (m menu) shortPut() (Position, bool) {
-	put, ok := m.find(Sell, pricing.Put, premiumDelta, 0, m.spot)
+	put, ok := m.find(Sell, pricing.Put, m.tune.of("sold_delta"), 0, m.spot)
 	return Position{put}, ok
 }
 
 func (m menu) protectedShortCall() (Position, bool) {
-	sold, ok := m.find(Sell, pricing.Call, premiumDelta, m.spot, math.Inf(1))
+	sold, ok := m.find(Sell, pricing.Call, m.tune.of("sold_delta"), m.spot, math.Inf(1))
 	if !ok {
 		return nil, false
 	}
-	bought, ok := m.find(Buy, pricing.Call, protectionDelta, sold.Strike, math.Inf(1))
+	bought, ok := m.find(Buy, pricing.Call, m.tune.of("protection_delta"), sold.Strike, math.Inf(1))
 	return Position{sold, bought}, ok
 }
 
 // premiumPlan leaves on the last session at least 21 days before the expiry,
 // or when the options sold can be bought back for 35% of the credit.
-func premiumPlan(p *Plan, legs Position, expiry time.Time) {
-	latest := expiry.AddDate(0, 0, -premiumExitDays)
+func premiumPlan(p *Plan, legs Position, expiry time.Time, tune tuning) {
+	latest := expiry.AddDate(0, 0, -int(tune.of("exit_days")))
 	if !calendar.IsSession(latest) {
 		latest = calendar.PreviousSession(latest)
 	}
 	p.ExitBy = latest
-	p.BuyBack = new(premiumBuyBack * -legs.Cost())
+	p.BuyBack = new(tune.of("buy_back") * -legs.Cost())
 }

@@ -90,8 +90,8 @@ var (
 )
 
 func (m menu) shortStrangle() (Position, bool) {
-	call, ok1 := m.find(Sell, pricing.Call, soldDelta, m.spot, math.Inf(1))
-	put, ok2 := m.find(Sell, pricing.Put, soldDelta, 0, m.spot)
+	call, ok1 := m.find(Sell, pricing.Call, m.tune.of("sold_delta"), m.spot, math.Inf(1))
+	put, ok2 := m.find(Sell, pricing.Put, m.tune.of("sold_delta"), 0, m.spot)
 	return Position{call, put}, ok1 && ok2
 }
 
@@ -161,11 +161,13 @@ func movesOf(structure Structure, s Situation, m menu) (typical, priced float64,
 // results, if it does.
 func againstMoves(structure Structure, s Situation, m menu) (Reason, bool) {
 	typical, priced, ok := movesOf(structure, s, m)
+	tune := s.Rules.tuning(structure)
 	switch {
 	case !ok:
-	case typical < priceOver*priced:
+	case structure == LongStrangle && tune.of("use_typical_move") == 0:
+	case typical < tune.of("priced_over")*priced:
 		return MovePriced, true
-	case structure == LongStrangle && typical >= straddleOver*priced:
+	case structure == LongStrangle && typical >= tune.of("straddle_over")*priced:
 		return StraddleFits, true
 	}
 	return "", false
@@ -175,9 +177,9 @@ func againstMoves(structure Structure, s Situation, m menu) (Reason, bool) {
 // the usual move known, its break-evens go to that move; a direction the
 // chart enters puts the leg on its side at the money.
 func (m menu) longStrangle(s Situation) (Position, bool) {
-	if s.ResultsMove == nil || !resultsAhead(s) {
-		call, ok1 := m.find(Buy, pricing.Call, boughtDelta, m.spot, math.Inf(1))
-		put, ok2 := m.find(Buy, pricing.Put, boughtDelta, 0, m.spot)
+	if s.ResultsMove == nil || !resultsAhead(s) || m.tune.of("use_typical_move") == 0 {
+		call, ok1 := m.find(Buy, pricing.Call, m.tune.of("bought_delta"), m.spot, math.Inf(1))
+		put, ok2 := m.find(Buy, pricing.Put, m.tune.of("bought_delta"), 0, m.spot)
 		return Position{call, put}, ok1 && ok2
 	}
 	up, down := m.spot*(1+*s.ResultsMove), m.spot*(1-*s.ResultsMove)
