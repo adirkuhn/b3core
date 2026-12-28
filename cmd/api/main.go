@@ -83,7 +83,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		return current, err
 	}
 	analyse := market.NewAnalyseAsset(transactor, postgres.MarketRepository{}, values)
-	screener := fundamentals.NewScreen(transactor, postgres.TimedFundamentals{Reader: postgres.FundamentalsRepository{}, Log: log}, values)
+	screener := fundamentals.NewScreen(transactor, postgres.TimedFundamentals{Reader: postgres.FundamentalsRepository{Log: log}, Log: log}, values)
 	// The first screen should not pay for reading the whole market.
 	go func() {
 		started := time.Now()

@@ -1,7 +1,10 @@
 package postgres_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -120,9 +123,17 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	if g := detail.Gaps["ABCD4"]; len(g) != 1 || g[0].Before/g[0].After < 1.9 || g[0].Before/g[0].After > 2.1 {
 		t.Errorf("gaps = %+v", detail.Gaps)
 	}
+	// Periods of a company that is not registered are kept but not read.
+	write(func(ctx context.Context) error {
+		_, err := repo.SaveStatements(ctx, fundamentals.Statements{Flows: []fundamentals.Filed[fundamentals.Flow]{{Filing: filed(2025, 1),
+			Value: fundamentals.Flow{CNPJ: "33.333.333/0001-33", Basis: fundamentals.Consolidated, Start: calendar.Date(2025, 1, 1), End: calendar.Date(2025, 12, 31)}}}})
+		return err
+	})
+	var out bytes.Buffer
+	logged := postgres.FundamentalsRepository{Log: slog.New(slog.NewJSONHandler(&out, nil))}
 	// Every company reads the same gaps: the other ticker has none.
 	err = app.WithTenant(t.Context(), user.TenantID, func(ctx context.Context) error {
-		all, err := repo.Companies(ctx)
+		all, err := logged.Companies(ctx)
 		if err != nil {
 			return err
 		}
@@ -140,6 +151,33 @@ func TestFundamentalsKeepTheNewestFiling(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Each query of the companies is logged with its time and its rows.
+	parts := map[string]float64{}
+	for line := range bytes.Lines(out.Bytes()) {
+		var l struct {
+			Msg      string   `json:"msg"`
+			Part     string   `json:"part"`
+			Rows     *float64 `json:"rows"`
+			Duration *float64 `json:"duration_ms"`
+		}
+		if err := json.Unmarshal(line, &l); err != nil || l.Msg != "screener read" || l.Duration == nil {
+			t.Fatalf("line %s: %v", line, err)
+		}
+		if l.Rows != nil {
+			parts[l.Part] = *l.Rows
+		} else {
+			parts[l.Part] = -1
+		}
+	}
+	flows := float64(count(t, admin, `SELECT count(*) FROM company_flows WHERE cnpj = $1`, cnpj))
+	if parts["companies.flows"] != flows || parts["companies.companies"] != 1 || parts["companies.tickers"] != 2 || parts["companies.gaps"] != 1 {
+		t.Errorf("parts = %v, want %v flows", parts, flows)
+	}
+	for _, part := range []string{"companies.balances", "companies.capital", "companies.releases", "companies.assembly"} {
+		if _, ok := parts[part]; !ok {
+			t.Errorf("%s not logged: %v", part, parts)
+		}
 	}
 	if q, ok := detail.Quotes["ABCD4"]; !ok || q.Close <= 0 {
 		t.Errorf("quotes = %+v", detail.Quotes)

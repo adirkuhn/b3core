@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"time"
@@ -14,7 +15,11 @@ import (
 )
 
 // FundamentalsRepository keeps the open data of the CVM.
-type FundamentalsRepository struct{}
+type FundamentalsRepository struct {
+	// Log, when set, gets the time and the rows of each query that reads
+	// every company.
+	Log *slog.Logger
+}
 
 var _ appfundamentals.Store = FundamentalsRepository{}
 
@@ -338,13 +343,13 @@ type capitalRecord struct {
 }
 
 // Companies implements appfundamentals.Reader.
-func (FundamentalsRepository) Companies(ctx context.Context) ([]appfundamentals.CompanyData, error) {
-	return companiesWhere(ctx, "", nil)
+func (r FundamentalsRepository) Companies(ctx context.Context) ([]appfundamentals.CompanyData, error) {
+	return companiesWhere(ctx, r.Log, "", nil)
 }
 
 // Company implements appfundamentals.Reader.
 func (FundamentalsRepository) Company(ctx context.Context, ticker string) (appfundamentals.CompanyData, error) {
-	found, err := companiesWhere(ctx, `WHERE cnpj = (SELECT cnpj FROM company_tickers WHERE ticker = ?)`, []any{ticker})
+	found, err := companiesWhere(ctx, nil, `WHERE cnpj = (SELECT cnpj FROM company_tickers WHERE ticker = ?)`, []any{ticker})
 	if err != nil {
 		return appfundamentals.CompanyData{}, err
 	}
@@ -356,15 +361,32 @@ func (FundamentalsRepository) Company(ctx context.Context, ticker string) (appfu
 
 // companiesWhere reads the companies that match a condition on the CNPJ,
 // with all their periods and their last balance sheet and share count.
-func companiesWhere(ctx context.Context, where string, args []any) ([]appfundamentals.CompanyData, error) {
+// Without a condition, the data of the companies that are not registered is
+// left out: the archives of the CVM hold more companies than the register.
+func companiesWhere(ctx context.Context, log *slog.Logger, where string, args []any) ([]appfundamentals.CompanyData, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
+	timed := func(part string, started time.Time, rows int) {
+		if log != nil {
+			fields := []any{"part", "companies." + part, "duration_ms", time.Since(started).Milliseconds()}
+			if rows >= 0 {
+				fields = append(fields, "rows", rows)
+			}
+			log.InfoContext(ctx, "screener read", fields...)
+		}
+	}
+	started := time.Now()
 	var companies []companyRow
 	if err := tx.Raw(`SELECT cnpj, cvm_code, name, sector, activity FROM companies `+where+` ORDER BY cnpj`, args...).
 		Scan(&companies).Error; err != nil {
 		return nil, fmt.Errorf("read companies: %w", err)
+	}
+	timed("companies", started, len(companies))
+	of := where
+	if of == "" {
+		of = `WHERE cnpj IN (SELECT cnpj FROM companies)`
 	}
 	var tickers []struct{ Ticker, CNPJ, Class string }
 	var flows []flowRecord
@@ -376,23 +398,29 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 		ReceivedOn time.Time
 	}
 	queries := []struct {
+		part  string
 		query string
 		into  any
+		rows  func() int
 	}{
-		{`SELECT ticker, cnpj, class FROM company_tickers ` + where + ` ORDER BY ticker`, &tickers},
-		{`SELECT cnpj, basis, start_date, end_date, revenue, ebit, net_income, controller_income, d_and_a, interest_on_equity, dividends, eps, value_added
-			FROM company_flows ` + where + ` ORDER BY cnpj, end_date, start_date`, &flows},
-		{`SELECT cnpj, basis, end_date, cash, investments, short_debt, long_debt, equity, minority
-			FROM company_balances ` + where + ` ORDER BY cnpj, end_date`, &balances},
-		{`SELECT cnpj, end_date, ordinary, preferred, treasury_ordinary, treasury_preferred
-			FROM company_capital ` + where + ` ORDER BY cnpj, end_date`, &capital},
-		{`SELECT cnpj, period_end, received_on FROM company_releases ` + where + ` ORDER BY cnpj, period_end`, &releases},
+		{"tickers", `SELECT ticker, cnpj, class FROM company_tickers ` + of + ` ORDER BY ticker`, &tickers, func() int { return len(tickers) }},
+		{"flows", `SELECT cnpj, basis, start_date, end_date, revenue, ebit, net_income, controller_income, d_and_a, interest_on_equity, dividends, eps, value_added
+			FROM company_flows ` + of + ` ORDER BY cnpj, end_date, start_date`, &flows, func() int { return len(flows) }},
+		{"balances", `SELECT cnpj, basis, end_date, cash, investments, short_debt, long_debt, equity, minority
+			FROM company_balances ` + of + ` ORDER BY cnpj, end_date`, &balances, func() int { return len(balances) }},
+		{"capital", `SELECT cnpj, end_date, ordinary, preferred, treasury_ordinary, treasury_preferred
+			FROM company_capital ` + of + ` ORDER BY cnpj, end_date`, &capital, func() int { return len(capital) }},
+		{"releases", `SELECT cnpj, period_end, received_on FROM company_releases ` + of + ` ORDER BY cnpj, period_end`, &releases,
+			func() int { return len(releases) }},
 	}
 	for _, q := range queries {
+		started := time.Now()
 		if err := tx.Raw(q.query, args...).Scan(q.into).Error; err != nil {
 			return nil, fmt.Errorf("read company data: %w", err)
 		}
+		timed(q.part, started, q.rows())
 	}
+	started = time.Now()
 	byCNPJ := map[string]*appfundamentals.CompanyData{}
 	out := make([]appfundamentals.CompanyData, len(companies))
 	for i, c := range companies {
@@ -438,6 +466,8 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 				TreasuryOrdinary: k.TreasuryOrdinary, TreasuryPreferred: k.TreasuryPreferred})
 		}
 	}
+	timed("assembly", started, -1)
+	started = time.Now()
 	var gaps []struct {
 		CNPJ, Ticker  string
 		Date          time.Time
@@ -450,7 +480,7 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 	// every bar.
 	err = tx.Raw(`WITH t AS MATERIALIZED (
 			SELECT ct.ticker, ct.cnpj, max(k.end_date) AS since
-			FROM (SELECT ticker, cnpj FROM company_tickers `+where+`) ct JOIN company_capital k ON k.cnpj = ct.cnpj
+			FROM (SELECT ticker, cnpj FROM company_tickers `+of+`) ct JOIN company_capital k ON k.cnpj = ct.cnpj
 			GROUP BY ct.ticker, ct.cnpj)
 		SELECT cnpj, ticker, date, before, after FROM (
 			SELECT t.cnpj, b.ticker, b.date, b.open AS after, b.distribution, t.since,
@@ -464,6 +494,7 @@ func companiesWhere(ctx context.Context, where string, args []any) ([]appfundame
 	if err != nil {
 		return nil, fmt.Errorf("read price gaps: %w", err)
 	}
+	timed("gaps", started, len(gaps))
 	for _, g := range gaps {
 		if c := byCNPJ[g.CNPJ]; c != nil {
 			if c.Gaps == nil {
