@@ -31,3 +31,32 @@ export function liveBar<T extends { at: string }>(bars: T[], now: Date): T | und
 	if (!last) return undefined;
 	return saoPaulo.format(new Date(last.at)) === saoPaulo.format(now) ? last : undefined;
 }
+
+/** A price of the session: the last bar of MetaTrader 5 or a quote of Profit. */
+export interface Live {
+	price: number;
+	at: string;
+	source: 'mt5' | 'profit';
+}
+
+/** How long a quote of Profit counts, as the check of the server does. */
+const freshFor = 15 * 60 * 1000;
+
+/**
+ * The price of the session to show: the quote of Profit while it is fresh,
+ * else the last bar of MetaTrader 5 of the day, if any.
+ */
+export function liveOf(
+	bars: { at: string; close: number }[] | undefined,
+	quote: { last: number | null; quoted_at: string } | undefined,
+	now: Date
+): Live | undefined {
+	if (quote && quote.last !== null) {
+		const at = new Date(quote.quoted_at);
+		if (now.getTime() - at.getTime() <= freshFor && saoPaulo.format(at) === saoPaulo.format(now)) {
+			return { price: quote.last, at: quote.quoted_at, source: 'profit' };
+		}
+	}
+	const bar = liveBar(bars ?? [], now);
+	return bar ? { price: bar.close, at: bar.at, source: 'mt5' } : undefined;
+}

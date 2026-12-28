@@ -139,8 +139,10 @@
 			</p>
 			{#if data.live}
 				<p class="muted">
-					{formatPrice(data.live.close)}
-					{t('watch.live', { time: formatTime(data.live.at) })}
+					{formatPrice(data.live.price)}
+					{t(data.live.source === 'profit' ? 'watch.live_profit' : 'watch.live', {
+						time: formatTime(data.live.at)
+					})}
 				</p>
 			{/if}
 			{#if quote && main.source === 'close'}

@@ -540,8 +540,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the shares whose bars your MetaTrader 5 sends
-         * @description The shares of your watchlist. A key of the realtime kind may read this and send bars, nothing else.
+         * List the shares and options whose prices your MetaTrader 5 or Profit sends
+         * @description The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its next two monthly expiries. At most 1000 tickers in all. A key of the realtime kind may read this and send bars and quotes, nothing else.
          */
         get: operations["listRealtimeTickers"];
         put?: never;
@@ -566,6 +566,46 @@ export interface paths {
          * @description Only a key of the realtime kind may send bars, once a minute at most. A push carries at most 500 bars, each starting on a multiple of five minutes and at most two days old. Bars of shares outside your watchlist are left out. A bar sent again replaces the one of the same start, so the bar that is forming may be sent on each push. The bars of the session tell your prices to buy and to sell once a day, with the check after the session. Bars are kept for the days an admin sets, 30 by default.
          */
         post: operations["pushRealtimeBars"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the latest quotes that your Profit sent */
+        get: operations["listRealtimeQuotes"];
+        put?: never;
+        /**
+         * Send the quotes of your Profit
+         * @description Only a key of the realtime kind may send quotes, eight times a minute at most. A push carries at most 2000 quotes, one for each ticker, each read in the last ten minutes. A field Profit does not have, such as the bid of an option nobody offers, is null. Quotes of tickers you do not follow, shares outside your watchlist and options of other shares or of no open trade, are left out. An older quote never replaces a newer one, and the last quote of each minute is kept for the days an admin sets, 30 by default. The quotes are yours: no other user and no market data route reads them. When the database is busy the push answers 503 with Retry-After; send it again.
+         */
+        post: operations["pushRealtimeQuotes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/quotes/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["schemas"]["QuoteTicker"];
+            };
+            cookie?: never;
+        };
+        /** Read the last quote of each minute that your Profit sent for a ticker in the last two days */
+        get: operations["getRealtimeQuoteHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1469,11 +1509,156 @@ export interface components {
          *       "tickers": [
          *         "PETR4",
          *         "VALE3"
+         *       ],
+         *       "options": [
+         *         "PETRA359",
+         *         "PETRM339"
          *       ]
          *     }
          */
         RealtimeTickers: {
+            /** @description The shares of your watchlist */
             tickers: string[];
+            /** @description The options whose quotes Profit sends */
+            options: string[];
+        };
+        /**
+         * @description A share or an option of B3, never a generic ticker such as BOVA
+         * @example PETRA359
+         */
+        QuoteTicker: string;
+        QuotePrice: number | null;
+        RealtimeQuoteInput: {
+            ticker: components["schemas"]["QuoteTicker"];
+            last?: components["schemas"]["QuotePrice"];
+            bid?: components["schemas"]["QuotePrice"];
+            ask?: components["schemas"]["QuotePrice"];
+            open?: components["schemas"]["QuotePrice"];
+            high?: components["schemas"]["QuotePrice"];
+            low?: components["schemas"]["QuotePrice"];
+            previous_close?: components["schemas"]["QuotePrice"];
+            trades?: number | null;
+            /** @description In reais */
+            volume?: number | null;
+            /**
+             * Format: date-time
+             * @description Time of the last trade
+             */
+            traded_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When the collector read the quote
+             */
+            quoted_at: string;
+        };
+        /**
+         * @example {
+         *       "source": "profit",
+         *       "quotes": [
+         *         {
+         *           "ticker": "PETRA359",
+         *           "last": 7.75,
+         *           "bid": 7.66,
+         *           "ask": 7.71,
+         *           "trades": 2,
+         *           "traded_at": "2026-12-28T13:13:45Z",
+         *           "quoted_at": "2026-12-28T15:00:00Z"
+         *         }
+         *       ]
+         *     }
+         */
+        RealtimeQuotesInput: {
+            /** @enum {string} */
+            source: "profit";
+            quotes: components["schemas"]["RealtimeQuoteInput"][];
+        };
+        /**
+         * @example {
+         *       "kept": 40,
+         *       "ignored": 0
+         *     }
+         */
+        RealtimeQuotesPush: {
+            kept: number;
+            /** @description Quotes of tickers you do not follow */
+            ignored: number;
+        };
+        RealtimeQuote: {
+            ticker: components["schemas"]["QuoteTicker"];
+            last: components["schemas"]["QuotePrice"];
+            bid: components["schemas"]["QuotePrice"];
+            ask: components["schemas"]["QuotePrice"];
+            /** @description The ask less the bid */
+            spread: number | null;
+            open: components["schemas"]["QuotePrice"];
+            high: components["schemas"]["QuotePrice"];
+            low: components["schemas"]["QuotePrice"];
+            previous_close: components["schemas"]["QuotePrice"];
+            trades: number | null;
+            volume: number | null;
+            /** Format: date-time */
+            traded_at: string | null;
+            /** Format: date-time */
+            quoted_at: string;
+        };
+        /**
+         * @example {
+         *       "source": "profit",
+         *       "items": [
+         *         {
+         *           "ticker": "PETRA359",
+         *           "last": 7.75,
+         *           "bid": 7.66,
+         *           "ask": 7.71,
+         *           "spread": 0.05,
+         *           "open": 7.57,
+         *           "high": 7.75,
+         *           "low": 7.57,
+         *           "previous_close": 7.4,
+         *           "trades": 2,
+         *           "volume": 15500,
+         *           "traded_at": "2026-12-28T13:13:45Z",
+         *           "quoted_at": "2026-12-28T15:00:00Z"
+         *         }
+         *       ]
+         *     }
+         */
+        RealtimeQuotes: {
+            /**
+             * @description The quotes came from your Profit
+             * @enum {string}
+             */
+            source: "profit";
+            items: components["schemas"]["RealtimeQuote"][];
+        };
+        /**
+         * @example {
+         *       "ticker": "PETRA359",
+         *       "source": "profit",
+         *       "items": [
+         *         {
+         *           "ticker": "PETRA359",
+         *           "last": 7.75,
+         *           "bid": 7.66,
+         *           "ask": 7.71,
+         *           "spread": 0.05,
+         *           "open": 7.57,
+         *           "high": 7.75,
+         *           "low": 7.57,
+         *           "previous_close": 7.4,
+         *           "trades": 2,
+         *           "volume": 15500,
+         *           "traded_at": "2026-12-28T13:13:45Z",
+         *           "quoted_at": "2026-12-28T15:00:00Z"
+         *         }
+         *       ]
+         *     }
+         */
+        RealtimeQuoteHistory: {
+            ticker: components["schemas"]["QuoteTicker"];
+            /** @enum {string} */
+            source: "profit";
+            items: components["schemas"]["RealtimeQuote"][];
         };
         /**
          * @example {
@@ -3208,10 +3393,10 @@ export interface components {
             /** @description The options to sell in the next series */
             quantity?: number;
             /**
-             * @description For a notification of the session itself: the delayed quotes of B3, at least 15 minutes old, or the bars of your MetaTrader 5. Absent after the session
+             * @description For a notification of the session itself: the delayed quotes of B3, at least 15 minutes old, the bars of your MetaTrader 5 or the quotes of your Profit. Absent after the session
              * @enum {string}
              */
-            source?: "b3_delayed" | "mt5";
+            source?: "b3_delayed" | "mt5" | "profit";
             /**
              * Format: date-time
              * @description Time of the prices of a notification of the session
@@ -5402,7 +5587,10 @@ export interface operations {
     };
     listRealtimeTickers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Add the options around the money of each share of the watchlist */
+                chain?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5418,6 +5606,7 @@ export interface operations {
                     "application/json": components["schemas"]["RealtimeTickers"];
                 };
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
@@ -5450,6 +5639,90 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRealtimeQuotes: {
+        parameters: {
+            query: {
+                /** @description Up to 50 shares or options, separated by commas */
+                tickers: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest quote of each ticker found, in the order asked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeQuotes"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    pushRealtimeQuotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RealtimeQuotesInput"];
+            };
+        };
+        responses: {
+            /** @description What the push kept */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeQuotesPush"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRealtimeQuoteHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["schemas"]["QuoteTicker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quotes, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeQuoteHistory"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

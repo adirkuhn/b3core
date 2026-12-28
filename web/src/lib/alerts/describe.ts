@@ -60,7 +60,9 @@ function describeTrade(n: Schemas['Notification'], day: string): string {
 export function notificationSource(n: Schemas['Notification']): string | undefined {
 	if (!n.quoted_at || !n.source) return undefined;
 	const time = formatTime(n.quoted_at);
-	return n.source === 'mt5' ? t('alerts.source_mt5', { time }) : t('alerts.source_b3', { time });
+	if (n.source === 'mt5') return t('alerts.source_mt5', { time });
+	if (n.source === 'profit') return t('alerts.source_profit', { time });
+	return t('alerts.source_b3', { time });
 }
 
 /** What a notification tells, in the language of the page. */

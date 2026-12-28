@@ -63,6 +63,7 @@ func (d API) requireUser(c *gin.Context) {
 // key kept on the computer of a MetaTrader 5 can do nothing else.
 var realtimeRoutes = map[string]bool{
 	"POST /api/v1/realtime/bars":   true,
+	"POST /api/v1/realtime/quotes": true,
 	"GET /api/v1/realtime/tickers": true,
 }
 

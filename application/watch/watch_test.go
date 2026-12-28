@@ -16,6 +16,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/realtime"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/watch"
@@ -352,6 +353,90 @@ func TestTheQuotesOfTheSessionPriceTheEntries(t *testing.T) {
 	saturday := deps(w, time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC))
 	saturday.Quotes = d.Quotes
 	if err := appwatch.NewCheckQuotes(saturday).Execute(t.Context(), origin); err != nil || len(w.notes[tenant]) != 1 {
+		t.Errorf("saturday: %v", err)
+	}
+}
+
+// live keeps the quotes of Profit of each user.
+type live map[uuid.UUID]map[string]realtime.Quote
+
+func (l live) Latest(_ context.Context, user uuid.UUID, tickers []string) (map[string]realtime.Quote, error) {
+	out := map[string]realtime.Quote{}
+	for _, t := range tickers {
+		if v, ok := l[user][t]; ok {
+			out[t] = v
+		}
+	}
+	return out, nil
+}
+
+func TestTheQuotesOfProfitPriceTheEntriesAndTheLevelsOfTheirUser(t *testing.T) {
+	w := newWorld()
+	tenant, ana, bia := uuid.New(), uuid.New(), uuid.New()
+	now := time.Date(2026, 12, 22, 17, 20, 0, 0, time.UTC)
+	fence := strategy.Scenario{Key: strategy.Key{Underlying: "PETR4", Structure: strategy.Fence}, Date: monday, Expiry: monday.AddDate(0, 1, 0),
+		Legs: strategy.Position{
+			{Side: strategy.Buy, Instrument: strategy.Stock, Ticker: "PETR4", Price: 30, Quantity: 1},
+			{Side: strategy.Sell, Instrument: strategy.Call, Ticker: "PETRA320", Strike: 32, Price: 1, Quantity: 1},
+			{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "PETRM280", Strike: 28, Price: 0.5, Quantity: 1}},
+		Idea: &strategy.Idea{Structure: strategy.Fence, ProbTheoretical: 0.5}}
+	collar := fence
+	collar.Key.Structure, collar.Legs = strategy.Collar, strategy.Position{{Side: strategy.Buy, Instrument: strategy.Put, Ticker: "PETRM300", Price: 1, Quantity: 1}}
+	w.ideas[monday] = []strategy.Scenario{fence, collar}
+	w.bars["PETR4"] = []market.AssetBar{bar("PETR4", monday, 30, 31)}
+	item := watch.Item{Ticker: "PETR4", BuyBelow: new(29.5), UpdatedAt: monday, Entries: []watch.Entry{
+		{Structure: strategy.Fence, Target: 29, UpdatedAt: monday}, {Structure: strategy.Collar, Target: 5, UpdatedAt: monday}}}
+	w.items[tenant] = map[uuid.UUID][]watch.Item{ana: {item}, bia: {item}}
+	w.rules[tenant] = []alerts.Rule{{UserID: ana, RuleInput: alerts.RuleInput{Telegram: true, WatchLevels: true}}}
+	share, legs := now.Add(-2*time.Minute), now.Add(-5*time.Minute)
+	d := deps(w, now)
+	d.Live = live{ana: {
+		"PETR4":    {Ticker: "PETR4", Last: new(29.45), Bid: new(29.4), Ask: new(29.5), Open: new(30.0), High: new(30.1), Low: new(29.3), QuotedAt: share},
+		"PETRA320": {Ticker: "PETRA320", Bid: new(1.2), Ask: new(1.3), QuotedAt: legs},
+		"PETRM280": {Ticker: "PETRM280", Bid: new(0.5), Ask: new(0.6), QuotedAt: legs},
+		// The collar has a stale quote only.
+		"PETRM300": {Ticker: "PETRM300", Bid: new(0.1), Ask: new(0.1), QuotedAt: now.Add(-20 * time.Minute)},
+	}}
+	uc := appwatch.NewCheckLive(d)
+	if err := uc.Execute(t.Context(), tenant, ana, origin); err != nil {
+		t.Fatal(err)
+	}
+	notes := w.notes[tenant]
+	if len(notes) != 2 {
+		t.Fatalf("notes = %+v", notes)
+	}
+	entry, level := notes[0], notes[1]
+	if entry.Kind == alerts.LevelReached {
+		entry, level = level, entry
+	}
+	// The share and the put bought at the ask, the call sold at the bid:
+	// 29.5 - 1.2 + 0.6 = 28.9, within the entry of 29.
+	if entry.Kind != alerts.EntryReached || entry.Structure != "fence" || *entry.Cost != 28.9 || entry.Source != alerts.Profit ||
+		!entry.QuotedAt.Equal(legs) || entry.UserID != ana || !entry.Date.Equal(tuesday) {
+		t.Errorf("entry = %+v", entry)
+	}
+	if level.Kind != alerts.LevelReached || level.Mark != alerts.BuyBelow || *level.Price != 29.3 || level.Source != alerts.Profit ||
+		!level.QuotedAt.Equal(share) || level.UserID != ana {
+		t.Errorf("level = %+v", level)
+	}
+	types := map[string]int{}
+	for _, e := range w.events {
+		types[e.Type]++
+	}
+	if types[events.TypeNotificationCreated] != 2 || types["watch.quotes.checked"] != 1 {
+		t.Errorf("events = %v", types)
+	}
+	// Once a day, nothing for a user without quotes, nothing without a session.
+	if err := uc.Execute(t.Context(), tenant, ana, origin); err != nil || len(w.notes[tenant]) != 2 {
+		t.Errorf("again: %v, %d", err, len(w.notes[tenant]))
+	}
+	if err := uc.Execute(t.Context(), tenant, bia, origin); err != nil || len(w.notes[tenant]) != 2 {
+		t.Errorf("another user: %v, %d", err, len(w.notes[tenant]))
+	}
+	saturday := deps(w, time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC))
+	saturday.Live = d.Live
+	w.notes[tenant] = nil
+	if err := appwatch.NewCheckLive(saturday).Execute(t.Context(), tenant, ana, origin); err != nil || len(w.notes[tenant]) != 0 {
 		t.Errorf("saturday: %v", err)
 	}
 }

@@ -44,7 +44,8 @@ const (
 	RatesTime      = "jobs.rates_time"
 	PricesTime     = "jobs.daily_prices_time"
 	QuotesInterval = "jobs.delayed_quotes_minutes"
-	// RealtimeRetention is how many days the bars sent by MetaTrader 5 stay.
+	// RealtimeRetention is how many days the bars of MetaTrader 5 and the
+	// quotes of Profit stay.
 	RealtimeRetention = "realtime.retention_days"
 	QuotesTickers     = "jobs.delayed_quotes_tickers"
 	HistoryYears      = "market.history_years"
@@ -152,7 +153,7 @@ var definitions = func() []Definition {
 		{Key: RatesTime, Group: GroupSchedule, Kind: KindTime, Description: "Time of the daily rate import, in São Paulo", Default: "09:30"},
 		{Key: HistoryYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history to keep complete, at most back to 1998: each session, missing sessions are imported after the daily ones", Default: "2"},
 		{Key: OptionYears, Group: GroupHistory, Kind: KindWhole, Description: "Years of history that keep option prices and the option files of B3; older sessions keep equities, funds and indices only", Default: "2"},
-		{Key: RealtimeRetention, Group: GroupQuotes, Kind: KindWhole, Description: "Days that the 5-minute bars sent by the MetaTrader 5 of each user are kept", Default: "30"},
+		{Key: RealtimeRetention, Group: GroupQuotes, Kind: KindWhole, Description: "Days that the 5-minute bars of MetaTrader 5 and the quotes of each minute of Profit that each user sends are kept", Default: "30"},
 		{Key: ScreenSessions, Group: GroupScreener, Kind: KindWhole, Description: "Sessions over which the traded value is averaged", Default: "21"},
 		{Key: ScreenMaxNetDebt, Group: GroupScreener, Kind: KindNumber, Description: "Net debt to EBITDA below which a share passes; net cash always passes", Default: "3"},
 		{Key: ScreenMaxPE, Group: GroupScreener, Kind: KindNumber, Description: "Highest price to earnings that passes", Default: "15"},

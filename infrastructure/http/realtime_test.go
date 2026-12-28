@@ -27,13 +27,6 @@ func (f *fakeRealtime) Execute(_ context.Context, in apprealtime.PushInput) (app
 	return apprealtime.Pushed{Stored: len(in.Bars), Notifications: 1}, f.err
 }
 
-type realtimeTickers struct{ *fakeRealtime }
-
-func (f realtimeTickers) Execute(_ context.Context, user identity.Identity) ([]string, error) {
-	f.user = user
-	return []string{"PETR4", "VALE3"}, f.err
-}
-
 type realtimeBars struct{ *fakeRealtime }
 
 func (f realtimeBars) Execute(_ context.Context, user identity.Identity, ticker string) ([]realtime.Bar, error) {

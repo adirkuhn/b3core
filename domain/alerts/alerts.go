@@ -149,6 +149,8 @@ const (
 	DelayedB3 Source = "b3_delayed"
 	// MT5 is the 5-minute bars of the MetaTrader 5 of the user.
 	MT5 Source = "mt5"
+	// Profit is the quotes of the Profit Pro of the user.
+	Profit Source = "profit"
 )
 
 // Journal tells the kinds that come from an open trade.
@@ -291,6 +293,8 @@ func (n Notification) sourceNote(b *strings.Builder) {
 		fmt.Fprintf(b, " Pelas cotações da B3 com 15 minutos de atraso, de %s.", calendar.Local(*n.QuotedAt).Format("15:04"))
 	case n.Source == MT5:
 		fmt.Fprintf(b, " Pelo tempo real (MT5), %s.", calendar.Local(*n.QuotedAt).Format("15:04"))
+	case n.Source == Profit:
+		fmt.Fprintf(b, " Pelo tempo real (Profit), %s.", calendar.Local(*n.QuotedAt).Format("15:04"))
 	}
 }
 

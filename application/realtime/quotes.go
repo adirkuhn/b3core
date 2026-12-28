@@ -1,0 +1,301 @@
+package realtime
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/adirkuhn/b3core/domain/calendar"
+	"github.com/adirkuhn/b3core/domain/events"
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/journal"
+	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/realtime"
+	"github.com/adirkuhn/b3core/domain/settings"
+	"github.com/adirkuhn/b3core/domain/strategy"
+	"github.com/adirkuhn/b3core/domain/watch"
+)
+
+const (
+	// maxOpenTrades bounds the trades whose legs a collector follows.
+	maxOpenTrades = 200
+	// chainStrikes is how many strikes of each kind a collector follows on
+	// each side of the spot.
+	chainStrikes = 10
+	// chainExpiries is how many monthly expiries of each share it follows.
+	chainExpiries = 2
+	// chainLook is how many expiries it reads to find them, past weeklies.
+	chainLook = 8
+)
+
+// Trades reads the trades of a user.
+type Trades interface {
+	List(ctx context.Context, user uuid.UUID, f journal.Filter) ([]journal.Trade, error)
+}
+
+// Ideas reads the ideas made after a session, one for each structure.
+type Ideas interface {
+	Ideas(ctx context.Context, date time.Time, underlyings []string) ([]strategy.Scenario, error)
+}
+
+// Chains reads the options of a share traded in its last session.
+type Chains interface {
+	Expiries(ctx context.Context, ticker string) ([]time.Time, error)
+	Chain(ctx context.Context, ticker string, expiry time.Time) ([]market.OptionQuote, error)
+}
+
+// Followed are the tickers whose quotes a collector sends: the shares of the
+// watchlist and the options around them.
+type Followed struct {
+	Shares, Options []string
+}
+
+// Follow tells a collector what to subscribe.
+type Follow struct{ deps Deps }
+
+// NewFollow wires the use case.
+func NewFollow(deps Deps) *Follow { return &Follow{deps} }
+
+// Execute returns the shares of the watchlist and, in order, the options in
+// the legs of the ideas whose entry the user follows and of the open trades,
+// and, with chain, those around the money of each share in its next two
+// monthly expiries. They are at most realtime.MaxTickers in all.
+func (uc *Follow) Execute(ctx context.Context, user identity.Identity, chain bool) (Followed, error) {
+	var out Followed
+	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
+		items, err := uc.deps.Watchlist.List(ctx, user.UserID)
+		if err != nil {
+			return err
+		}
+		for _, i := range items {
+			out.Shares = append(out.Shares, i.Ticker)
+		}
+		slices.Sort(out.Shares)
+		options, err := uc.legs(ctx, user.UserID, items)
+		if err != nil {
+			return err
+		}
+		if chain {
+			for _, share := range out.Shares {
+				around, err := uc.around(ctx, share)
+				if err != nil {
+					return err
+				}
+				options = append(options, around...)
+			}
+		}
+		slices.Sort(options)
+		options = slices.Compact(options)
+		out.Options = options[:min(len(options), max(0, realtime.MaxTickers-len(out.Shares)))]
+		return nil
+	})
+	return out, err
+}
+
+func (uc *Follow) legs(ctx context.Context, user uuid.UUID, items []watch.Item) ([]string, error) {
+	var options, underlyings []string
+	followed := map[string][]strategy.Structure{}
+	for _, i := range items {
+		for _, e := range i.Entries {
+			followed[i.Ticker] = append(followed[i.Ticker], e.Structure)
+		}
+		if len(i.Entries) > 0 {
+			underlyings = append(underlyings, i.Ticker)
+		}
+	}
+	if len(underlyings) > 0 {
+		scenarios, err := uc.deps.Ideas.Ideas(ctx, calendar.PreviousSession(calendar.Today(uc.deps.Clock.Now())), underlyings)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range scenarios {
+			if !slices.Contains(followed[s.Underlying], s.Structure) {
+				continue
+			}
+			for _, l := range s.Legs {
+				if realtime.IsOption(l.Ticker) {
+					options = append(options, l.Ticker)
+				}
+			}
+		}
+	}
+	open := false
+	trades, err := uc.deps.Trades.List(ctx, user, journal.Filter{Closed: &open, Limit: maxOpenTrades})
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range trades {
+		for _, l := range t.Legs {
+			if l.Exit == nil && realtime.IsOption(l.Ticker) {
+				options = append(options, l.Ticker)
+			}
+		}
+	}
+	return options, nil
+}
+
+func (uc *Follow) around(ctx context.Context, share string) ([]string, error) {
+	expiries, err := uc.deps.Chains.Expiries(ctx, share)
+	if err != nil {
+		return nil, err
+	}
+	today := calendar.Today(uc.deps.Clock.Now())
+	var out []string
+	found, read := 0, 0
+	for _, expiry := range expiries {
+		if found == chainExpiries || read == chainLook {
+			break
+		}
+		if expiry.Before(today) {
+			continue
+		}
+		read++
+		chain, err := uc.deps.Chains.Chain(ctx, share, expiry)
+		if err != nil {
+			return nil, err
+		}
+		if picked := realtime.AroundTheMoney(chain, chainStrikes); len(picked) > 0 {
+			out = append(out, picked...)
+			found++
+		}
+	}
+	return out, nil
+}
+
+// PushQuotesInput is a push of quotes by an API key of the realtime kind.
+type PushQuotesInput struct {
+	User   identity.Identity
+	KeyID  uuid.UUID
+	Quotes []realtime.Quote
+	Origin events.Origin
+}
+
+// PushedQuotes counts what a push kept.
+type PushedQuotes struct{ Kept, Ignored int }
+
+// PushQuotes stores the quotes of the tickers a user follows. The watchlist
+// reads them in the worker, after the event of the push.
+type PushQuotes struct{ deps Deps }
+
+// NewPushQuotes wires the use case.
+func NewPushQuotes(deps Deps) *PushQuotes { return &PushQuotes{deps} }
+
+// Execute returns realtime.ErrInvalid for a push that breaks a limit, and
+// realtime.ErrBusy when the database could not store it in time.
+func (uc *PushQuotes) Execute(ctx context.Context, in PushQuotesInput) (PushedQuotes, error) {
+	now := uc.deps.Clock.Now()
+	if err := realtime.CheckQuotes(in.Quotes, now); err != nil {
+		return PushedQuotes{}, err
+	}
+	var retention time.Duration
+	if err := uc.deps.Transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
+		values, err := uc.deps.Settings.All(ctx)
+		retention = settings.Values(values).RealtimeRetention()
+		return err
+	}); err != nil {
+		return PushedQuotes{}, err
+	}
+	var out PushedQuotes
+	err := uc.deps.Transactor.WithTenant(ctx, in.User.TenantID, func(ctx context.Context) error {
+		follows, err := uc.follows(ctx, in.User.UserID)
+		if err != nil {
+			return err
+		}
+		var keep []realtime.Quote
+		var latest time.Time
+		for _, q := range in.Quotes {
+			if follows(q.Ticker) {
+				keep = append(keep, q)
+				if q.QuotedAt.After(latest) {
+					latest = q.QuotedAt
+				}
+			}
+		}
+		out.Kept, out.Ignored = len(keep), len(in.Quotes)-len(keep)
+		if len(keep) > 0 {
+			if err := uc.deps.Sink.Save(ctx, in.User.TenantID, in.User.UserID, keep, now); err != nil {
+				return err
+			}
+		}
+		if err := uc.deps.Quotes.Prune(ctx, in.User.UserID, now.Add(-retention)); err != nil {
+			return err
+		}
+		payload := events.RealtimeQuotesPayload{UserID: in.User.UserID, KeyID: in.KeyID, Source: realtime.Profit, Quotes: out.Kept,
+			Ignored: out.Ignored}
+		if !latest.IsZero() {
+			payload.Latest = latest.UTC().Format(time.RFC3339)
+		}
+		event, err := events.NewRealtimeQuotesReceived(in.User.TenantID, payload, in.Origin, now)
+		if err != nil {
+			return err
+		}
+		return uc.deps.Recorder.Record(ctx, event)
+	})
+	return out, err
+}
+
+// follows tells the tickers a user follows, cheaply enough for each push:
+// the shares of the watchlist, the options of those shares and the options
+// of the open trades.
+func (uc *PushQuotes) follows(ctx context.Context, user uuid.UUID) (func(string) bool, error) {
+	items, err := uc.deps.Watchlist.List(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	shares, roots, legs := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, i := range items {
+		shares[i.Ticker], roots[i.Ticker[:4]] = true, true
+	}
+	open := false
+	trades, err := uc.deps.Trades.List(ctx, user, journal.Filter{Closed: &open, Limit: maxOpenTrades})
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range trades {
+		for _, l := range t.Legs {
+			if l.Exit == nil {
+				legs[l.Ticker] = true
+			}
+		}
+	}
+	return func(ticker string) bool {
+		if realtime.IsOption(ticker) {
+			return roots[ticker[:4]] || legs[ticker]
+		}
+		return shares[ticker]
+	}, nil
+}
+
+// ReadQuotes reads back the quotes a user sent.
+type ReadQuotes struct{ deps Deps }
+
+// NewReadQuotes wires the use case.
+func NewReadQuotes(deps Deps) *ReadQuotes { return &ReadQuotes{deps} }
+
+// Latest returns the latest quote of each ticker found, in the order asked.
+func (uc *ReadQuotes) Latest(ctx context.Context, user identity.Identity, tickers []string) ([]realtime.Quote, error) {
+	var out []realtime.Quote
+	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
+		found, err := uc.deps.Quotes.Latest(ctx, user.UserID, tickers)
+		for _, t := range tickers {
+			if q, ok := found[t]; ok {
+				out = append(out, q)
+			}
+		}
+		return err
+	})
+	return out, err
+}
+
+// History returns the last quote of each minute of a ticker in the last two
+// days, oldest first.
+func (uc *ReadQuotes) History(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error) {
+	var out []realtime.Quote
+	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
+		out, err = uc.deps.Quotes.History(ctx, user.UserID, ticker, uc.deps.Clock.Now().Add(-realtime.Window), realtime.MaxHistory)
+		return err
+	})
+	return out, err
+}

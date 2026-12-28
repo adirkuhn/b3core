@@ -199,14 +199,10 @@ func TestBarsOfADayWithoutASessionTellNothing(t *testing.T) {
 	}
 }
 
-func TestTheBarsAndTheTickersOfAUser(t *testing.T) {
+func TestTheBarsOfAUser(t *testing.T) {
 	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
 	d := &desk{items: []watch.Item{{Ticker: "PETR4"}, {Ticker: "VALE3"}},
 		bars: []realtime.Bar{{Ticker: "PETR4", At: now.Add(-50 * time.Hour)}, {Ticker: "PETR4", At: five(13, 0, 0, 0)}}}
-	tickers, err := apprealtime.NewTickers(deps(d)).Execute(context.Background(), user)
-	if err != nil || len(tickers) != 2 || tickers[0] != "PETR4" {
-		t.Errorf("tickers = %v, %v", tickers, err)
-	}
 	got, err := apprealtime.NewBrowse(deps(d)).Execute(context.Background(), user, "PETR4")
 	if err != nil || len(got) != 1 || !got[0].At.Equal(five(13, 0, 0, 0)) {
 		t.Errorf("bars = %+v, %v", got, err)

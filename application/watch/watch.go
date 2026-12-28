@@ -20,6 +20,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/jobs"
 	"github.com/adirkuhn/b3core/domain/market"
+	"github.com/adirkuhn/b3core/domain/realtime"
 	"github.com/adirkuhn/b3core/domain/settings"
 	"github.com/adirkuhn/b3core/domain/strategy"
 	"github.com/adirkuhn/b3core/domain/watch"
@@ -55,6 +56,11 @@ type Quotes interface {
 	DelayedQuotes(ctx context.Context, tickers []string) (map[string]market.DelayedQuote, error)
 }
 
+// Live reads the latest quotes that the Profit of a user sent.
+type Live interface {
+	Latest(ctx context.Context, user uuid.UUID, tickers []string) (map[string]realtime.Quote, error)
+}
+
 // Deps are what the use cases of the watchlists need.
 type Deps struct {
 	Transactor    application.Transactor
@@ -64,7 +70,9 @@ type Deps struct {
 	Signals       Signals
 	Ideas         Ideas
 	// Quotes reads the delayed quotes of B3, for the check during the session.
-	Quotes   Quotes
+	Quotes Quotes
+	// Live reads the quotes that the Profit of a user sent.
+	Live     Live
 	Recorder events.Recorder
 	Clock    application.Clock
 }

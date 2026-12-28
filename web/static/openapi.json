@@ -1325,11 +1325,22 @@
 					"realtime"
 				],
 				"operationId": "listRealtimeTickers",
-				"summary": "List the shares whose bars your MetaTrader 5 sends",
-				"description": "The shares of your watchlist. A key of the realtime kind may read this and send bars, nothing else.",
+				"summary": "List the shares and options whose prices your MetaTrader 5 or Profit sends",
+				"description": "The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its next two monthly expiries. At most 1000 tickers in all. A key of the realtime kind may read this and send bars and quotes, nothing else.",
 				"security": [
 					{
 						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "chain",
+						"in": "query",
+						"description": "Add the options around the money of each share of the watchlist",
+						"schema": {
+							"type": "boolean",
+							"default": false
+						}
 					}
 				],
 				"responses": {
@@ -1342,6 +1353,9 @@
 								}
 							}
 						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
 					},
 					"401": {
 						"$ref": "#/components/responses/Problem"
@@ -1402,6 +1416,151 @@
 						"$ref": "#/components/responses/Problem"
 					},
 					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/quotes": {
+			"post": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "pushRealtimeQuotes",
+				"summary": "Send the quotes of your Profit",
+				"description": "Only a key of the realtime kind may send quotes, eight times a minute at most. A push carries at most 2000 quotes, one for each ticker, each read in the last ten minutes. A field Profit does not have, such as the bid of an option nobody offers, is null. Quotes of tickers you do not follow, shares outside your watchlist and options of other shares or of no open trade, are left out. An older quote never replaces a newer one, and the last quote of each minute is kept for the days an admin sets, 30 by default. The quotes are yours: no other user and no market data route reads them. When the database is busy the push answers 503 with Retry-After; send it again.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RealtimeQuotesInput"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "What the push kept",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimeQuotesPush"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"413": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"503": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			},
+			"get": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "listRealtimeQuotes",
+				"summary": "Read the latest quotes that your Profit sent",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "tickers",
+						"in": "query",
+						"required": true,
+						"description": "Up to 50 shares or options, separated by commas",
+						"schema": {
+							"type": "string",
+							"maxLength": 700,
+							"example": "PETR4,PETRA359"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The latest quote of each ticker found, in the order asked",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimeQuotes"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/quotes/{ticker}": {
+			"get": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "getRealtimeQuoteHistory",
+				"summary": "Read the last quote of each minute that your Profit sent for a ticker in the last two days",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The quotes, oldest first",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimeQuoteHistory"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
 						"$ref": "#/components/responses/Problem"
 					},
 					"default": {
@@ -7876,12 +8035,23 @@
 				"type": "object",
 				"additionalProperties": false,
 				"required": [
-					"tickers"
+					"tickers",
+					"options"
 				],
 				"properties": {
 					"tickers": {
 						"type": "array",
-						"maxItems": 50,
+						"maxItems": 1000,
+						"description": "The shares of your watchlist",
+						"items": {
+							"type": "string",
+							"maxLength": 12
+						}
+					},
+					"options": {
+						"type": "array",
+						"maxItems": 1000,
+						"description": "The options whose quotes Profit sends",
 						"items": {
 							"type": "string",
 							"maxLength": 12
@@ -7892,6 +8062,10 @@
 					"tickers": [
 						"PETR4",
 						"VALE3"
+					],
+					"options": [
+						"PETRA359",
+						"PETRM339"
 					]
 				}
 			},
@@ -8014,6 +8188,317 @@
 					"stored": 12,
 					"ignored": 0,
 					"notifications": 1
+				}
+			},
+			"RealtimeQuotesInput": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"source",
+					"quotes"
+				],
+				"properties": {
+					"source": {
+						"type": "string",
+						"enum": [
+							"profit"
+						]
+					},
+					"quotes": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 2000,
+						"items": {
+							"$ref": "#/components/schemas/RealtimeQuoteInput"
+						}
+					}
+				},
+				"example": {
+					"source": "profit",
+					"quotes": [
+						{
+							"ticker": "PETRA359",
+							"last": 7.75,
+							"bid": 7.66,
+							"ask": 7.71,
+							"trades": 2,
+							"traded_at": "2026-12-28T13:13:45Z",
+							"quoted_at": "2026-12-28T15:00:00Z"
+						}
+					]
+				}
+			},
+			"RealtimeQuoteInput": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"quoted_at"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/QuoteTicker"
+					},
+					"last": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"bid": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"ask": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"open": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"high": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"low": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"previous_close": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"trades": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0
+					},
+					"volume": {
+						"type": [
+							"number",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 1000000000000000,
+						"description": "In reais"
+					},
+					"traded_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"description": "Time of the last trade"
+					},
+					"quoted_at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When the collector read the quote",
+						"in the last ten minutes": null
+					}
+				}
+			},
+			"QuoteTicker": {
+				"type": "string",
+				"description": "A share or an option of B3, never a generic ticker such as BOVA",
+				"pattern": "^([A-Z][A-Z0-9]{3}[0-9]{1,2}|[A-Z][A-Z0-9]{3}[A-X][0-9]{1,4}(W[0-9]|[A-Z])?)$",
+				"example": "PETRA359"
+			},
+			"QuotePrice": {
+				"type": [
+					"number",
+					"null"
+				],
+				"exclusiveMinimum": 0,
+				"maximum": 1000000
+			},
+			"RealtimeQuotesPush": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"kept",
+					"ignored"
+				],
+				"properties": {
+					"kept": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 2000
+					},
+					"ignored": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 2000,
+						"description": "Quotes of tickers you do not follow"
+					}
+				},
+				"example": {
+					"kept": 40,
+					"ignored": 0
+				}
+			},
+			"RealtimeQuotes": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"source",
+					"items"
+				],
+				"properties": {
+					"source": {
+						"type": "string",
+						"enum": [
+							"profit"
+						],
+						"description": "The quotes came from your Profit"
+					},
+					"items": {
+						"type": "array",
+						"maxItems": 50,
+						"items": {
+							"$ref": "#/components/schemas/RealtimeQuote"
+						}
+					}
+				},
+				"example": {
+					"source": "profit",
+					"items": [
+						{
+							"ticker": "PETRA359",
+							"last": 7.75,
+							"bid": 7.66,
+							"ask": 7.71,
+							"spread": 0.05,
+							"open": 7.57,
+							"high": 7.75,
+							"low": 7.57,
+							"previous_close": 7.4,
+							"trades": 2,
+							"volume": 15500,
+							"traded_at": "2026-12-28T13:13:45Z",
+							"quoted_at": "2026-12-28T15:00:00Z"
+						}
+					]
+				}
+			},
+			"RealtimeQuote": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"last",
+					"bid",
+					"ask",
+					"spread",
+					"open",
+					"high",
+					"low",
+					"previous_close",
+					"trades",
+					"volume",
+					"traded_at",
+					"quoted_at"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/QuoteTicker"
+					},
+					"last": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"bid": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"ask": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"spread": {
+						"type": [
+							"number",
+							"null"
+						],
+						"description": "The ask less the bid",
+						"when both are offered": null
+					},
+					"open": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"high": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"low": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"previous_close": {
+						"$ref": "#/components/schemas/QuotePrice"
+					},
+					"trades": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0
+					},
+					"volume": {
+						"type": [
+							"number",
+							"null"
+						],
+						"minimum": 0
+					},
+					"traded_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time"
+					},
+					"quoted_at": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
+			},
+			"RealtimeQuoteHistory": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"ticker",
+					"source",
+					"items"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/QuoteTicker"
+					},
+					"source": {
+						"type": "string",
+						"enum": [
+							"profit"
+						]
+					},
+					"items": {
+						"type": "array",
+						"maxItems": 600,
+						"items": {
+							"$ref": "#/components/schemas/RealtimeQuote"
+						}
+					}
+				},
+				"example": {
+					"ticker": "PETRA359",
+					"source": "profit",
+					"items": [
+						{
+							"ticker": "PETRA359",
+							"last": 7.75,
+							"bid": 7.66,
+							"ask": 7.71,
+							"spread": 0.05,
+							"open": 7.57,
+							"high": 7.75,
+							"low": 7.57,
+							"previous_close": 7.4,
+							"trades": 2,
+							"volume": 15500,
+							"traded_at": "2026-12-28T13:13:45Z",
+							"quoted_at": "2026-12-28T15:00:00Z"
+						}
+					]
 				}
 			},
 			"RealtimeBars": {
@@ -8406,9 +8891,10 @@
 						"type": "string",
 						"enum": [
 							"b3_delayed",
-							"mt5"
+							"mt5",
+							"profit"
 						],
-						"description": "For a notification of the session itself: the delayed quotes of B3, at least 15 minutes old, or the bars of your MetaTrader 5. Absent after the session"
+						"description": "For a notification of the session itself: the delayed quotes of B3, at least 15 minutes old, the bars of your MetaTrader 5 or the quotes of your Profit. Absent after the session"
 					},
 					"quoted_at": {
 						"type": "string",

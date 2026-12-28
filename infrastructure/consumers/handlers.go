@@ -11,6 +11,8 @@ type Deps struct {
 	Journal Checker
 	// Quotes prices the followed entries during the session.
 	Quotes QuotesChecker
+	// Live prices the watchlist of a user from the quotes of its Profit.
+	Live LiveChecker
 }
 
 // Handlers returns every event handler of the platform.
@@ -23,6 +25,7 @@ func Handlers(d Deps) []Handler {
 		NewWatchChecker(d.Checker),
 		NewJournalChecker(d.Journal),
 		NewWatchQuotesChecker(d.Quotes),
+		NewWatchLiveChecker(d.Live),
 	}
 }
 

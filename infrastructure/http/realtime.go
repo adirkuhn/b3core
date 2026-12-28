@@ -89,15 +89,28 @@ func validTicker(bars []realtimeBarInput) bool {
 }
 
 func (d API) listRealtimeTickers(c *gin.Context) {
-	tickers, err := d.RealtimeTickers.Execute(c.Request.Context(), userOf(c))
+	chain := false
+	switch c.Query("chain") {
+	case "", "false":
+	case "true":
+		chain = true
+	default:
+		invalidParameter(c, "chain")
+		return
+	}
+	got, err := d.RealtimeTickers.Execute(c.Request.Context(), userOf(c), chain)
 	if err != nil {
 		d.fail(c, err)
 		return
 	}
-	if tickers == nil {
-		tickers = []string{}
+	view := realtimeTickersView{Tickers: got.Shares, Options: got.Options}
+	if view.Tickers == nil {
+		view.Tickers = []string{}
 	}
-	c.JSON(http.StatusOK, gin.H{"tickers": tickers})
+	if view.Options == nil {
+		view.Options = []string{}
+	}
+	c.JSON(http.StatusOK, view)
 }
 
 func (d API) getRealtimeBars(c *gin.Context) {

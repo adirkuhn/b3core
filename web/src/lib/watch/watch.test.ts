@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distance, fromTarget, parsePrice, reached, toTarget, liveBar } from './watch';
+import { distance, fromTarget, parsePrice, reached, toTarget, liveBar, liveOf } from './watch';
 
 describe('parsePrice', () => {
 	it('reads a price with a comma or a point, and empty as none', () => {
@@ -35,4 +35,19 @@ it('shows a bar of MetaTrader 5 only on its own day in São Paulo', () => {
 	expect(liveBar(bars, new Date('2026-12-22T22:00:00Z'))).toEqual({ at: '2026-12-23T02:00:00Z' });
 	expect(liveBar(bars, new Date('2026-12-23T12:00:00Z'))).toBeUndefined();
 	expect(liveBar([], new Date())).toBeUndefined();
+});
+
+it('takes the fresh quote of Profit over the bar of MetaTrader 5', () => {
+	const now = new Date('2026-12-22T17:20:00Z');
+	const bars = [{ at: '2026-12-22T17:05:00Z', close: 30 }];
+	const quote = { last: 30.4, quoted_at: '2026-12-22T17:18:00Z' };
+	expect(liveOf(bars, quote, now)).toEqual({ price: 30.4, at: '2026-12-22T17:18:00Z', source: 'profit' });
+	expect(liveOf(bars, { ...quote, quoted_at: '2026-12-22T17:00:00Z' }, now)).toEqual({
+		price: 30,
+		at: '2026-12-22T17:05:00Z',
+		source: 'mt5'
+	});
+	expect(liveOf([], { ...quote, last: null }, now)).toBeUndefined();
+	expect(liveOf(undefined, quote, new Date('2026-12-23T12:00:00Z'))).toBeUndefined();
+	expect(liveOf(undefined, quote, now)?.source).toBe('profit');
 });

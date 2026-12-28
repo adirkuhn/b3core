@@ -1,0 +1,124 @@
+package postgres_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/adirkuhn/b3core/domain/realtime"
+	"github.com/adirkuhn/b3core/infrastructure/postgres"
+	"github.com/adirkuhn/b3core/infrastructure/postgres/pgtest"
+)
+
+func TestRealtimeQuotesKeepTheNewestAndTheLastOfEachMinute(t *testing.T) {
+	a := seedUser(t)
+	tenant, user := uuid.MustParse(a.tenant), uuid.MustParse(a.id)
+	at := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
+	q := func(ticker string, at time.Time, bid float64) realtime.Quote {
+		return realtime.Quote{Ticker: ticker, Bid: &bid, Ask: new(bid + 0.05), Last: new(bid), Trades: new(int64(7)), Volume: new(1e3),
+			TradedAt: new(at.Add(-time.Hour)), QuotedAt: at}
+	}
+	var r postgres.RealtimeQuoteRepository
+	inTenantOf(t, a.tenant)(func(ctx context.Context) error {
+		if err := r.Save(ctx, tenant, user, []realtime.Quote{q("PETRA359", at, 7.6), {Ticker: "PETR4", QuotedAt: at}}, at); err != nil {
+			return err
+		}
+		if err := r.Save(ctx, tenant, user, []realtime.Quote{q("PETRA359", at.Add(20*time.Second), 7.62)}, at); err != nil {
+			return err
+		}
+		if err := r.Save(ctx, tenant, user, []realtime.Quote{q("PETRA359", at.Add(70*time.Second), 7.7)}, at); err != nil {
+			return err
+		}
+		// A late push of an older quote changes neither the latest nor its
+		// minute.
+		if err := r.Save(ctx, tenant, user, []realtime.Quote{q("PETRA359", at.Add(10*time.Second), 7.5)}, at); err != nil {
+			return err
+		}
+		latest, err := r.Latest(ctx, user, []string{"PETRA359", "PETR4", "VALE3"})
+		if err != nil {
+			return err
+		}
+		got := latest["PETRA359"]
+		if len(latest) != 2 || got.Bid == nil || *got.Bid != 7.7 || !got.QuotedAt.Equal(at.Add(70*time.Second)) || *got.Trades != 7 ||
+			!got.TradedAt.Equal(at.Add(70*time.Second-time.Hour)) {
+			return fmt.Errorf("Latest() = %+v", latest)
+		}
+		if share := latest["PETR4"]; share.Last != nil || share.Bid != nil {
+			t.Errorf("empty fields stay empty: %+v", share)
+		}
+		history, err := r.History(ctx, user, "PETRA359", at.Add(-time.Hour), 10)
+		if err != nil {
+			return err
+		}
+		if len(history) != 2 || *history[0].Bid != 7.62 || *history[1].Bid != 7.7 {
+			return fmt.Errorf("History() = %+v", history)
+		}
+		if newest, _ := r.History(ctx, user, "PETRA359", at.Add(-time.Hour), 1); len(newest) != 1 || *newest[0].Bid != 7.7 {
+			t.Errorf("the newest of a limit = %+v", newest)
+		}
+		if err := r.Prune(ctx, user, at.Add(time.Minute)); err != nil {
+			return err
+		}
+		if history, _ := r.History(ctx, user, "PETRA359", time.Time{}, 10); len(history) != 1 {
+			t.Errorf("after the prune = %+v", history)
+		}
+		if latest, _ := r.Latest(ctx, user, []string{"PETRA359", "PETR4"}); len(latest) != 1 {
+			t.Errorf("latest after the prune = %+v", latest)
+		}
+		if other, _ := r.Latest(ctx, uuid.New(), []string{"PETRA359"}); len(other) != 0 {
+			t.Errorf("quotes of another user = %+v", other)
+		}
+		return nil
+	})
+}
+
+func TestRealtimeQuotesAreIsolated(t *testing.T) {
+	owner := pgtest.ConnectAsAdmin(t)
+	a, b := seedUser(t), seedUser(t)
+	for _, table := range []string{"realtime_quotes", "realtime_quote_minutes"} {
+		minute := ""
+		if table == "realtime_quote_minutes" {
+			minute = ", minute"
+		}
+		insert := func(tenant, user, ticker string) string {
+			values := "$1, $2, '" + ticker + "', 'profit', 7.7, '2026-12-22 13:00:10+00', now()"
+			if minute != "" {
+				values += ", '2026-12-22 13:00:00+00'"
+			}
+			return "INSERT INTO " + table + " (tenant_id, user_id, ticker, source, bid, quoted_at, received_at" + minute + ") VALUES (" + values + ")"
+		}
+		for _, u := range []seededUser{a, b} {
+			exec(t, owner, insert(u.tenant, u.id, "PETRA359"), u.tenant, u.id)
+		}
+		app := connectAs(t, pgtest.AppRole)
+		asTenant(t, app, a.tenant, func(tx pgx.Tx) {
+			if n := count(t, tx, "SELECT count(*) FROM "+table+" WHERE tenant_id IN ($1, $2)", a.tenant, b.tenant); n != 1 {
+				t.Errorf("%s: visible rows = %d, want only the tenant's own", table, n)
+			}
+			if n := exec(t, tx, "UPDATE "+table+" SET bid = 1 WHERE tenant_id = $1", b.tenant); n != 0 {
+				t.Errorf("%s: rows of the other tenant changed = %d", table, n)
+			}
+			if n := exec(t, tx, "DELETE FROM "+table+" WHERE tenant_id = $1", b.tenant); n != 0 {
+				t.Errorf("%s: rows of the other tenant deleted = %d", table, n)
+			}
+		})
+		if n := count(t, app, "SELECT count(*) FROM "+table); n != 0 {
+			t.Errorf("%s: without a tenant = %d", table, n)
+		}
+		asTenant(t, app, a.tenant, func(tx pgx.Tx) {
+			_, err := tx.Exec(t.Context(), insert(b.tenant, b.id, "VALE3"), b.tenant, b.id)
+			assertCode(t, err, insufficientPrivilege)
+		})
+		// Only shares and options of B3, and no generic tickers.
+		_, err := owner.Exec(t.Context(), insert(a.tenant, a.id, "BOVA"), a.tenant, a.id)
+		assertCode(t, err, "23514")
+	}
+	// A minute is a whole minute.
+	_, err := owner.Exec(t.Context(), `INSERT INTO realtime_quote_minutes (tenant_id, user_id, ticker, source, quoted_at, received_at, minute)
+		VALUES ($1, $2, 'PETR4', 'profit', now(), now(), '2026-12-22 13:00:10+00')`, a.tenant, a.id)
+	assertCode(t, err, "23514")
+}

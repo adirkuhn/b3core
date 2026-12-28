@@ -15,6 +15,7 @@ const en = {
 	'watch.empty': 'No share yet. Type a ticker above to start.',
 	'watch.delayed': 'close of {day}, delayed',
 	'watch.live': 'real time (MT5), {time}',
+	'watch.live_profit': 'real time (Profit), {time}',
 	'watch.no_price': 'No session imported yet',
 	'watch.remove': 'Stop watching',
 	'watch.remove_question': 'Stop watching {ticker} and its entries?',
@@ -128,6 +129,7 @@ const en = {
 	'alerts.journal': 'From the journal',
 	'alerts.source_b3': 'B3, 15 min delayed, {time}',
 	'alerts.source_mt5': 'real time (MT5), {time}',
+	'alerts.source_profit': 'real time (Profit), {time}',
 	'alerts.journal_trades':
 		'The stop, target and point to manage of my open trades, rolls due and steps of a mesh',
 	'alerts.credit': '{value} credit',
@@ -171,6 +173,7 @@ const pt: Record<keyof typeof en, string> = {
 	'watch.empty': 'Nenhuma ação ainda. Digite um código acima para começar.',
 	'watch.delayed': 'fechamento de {day}, com atraso',
 	'watch.live': 'tempo real (MT5), {time}',
+	'watch.live_profit': 'tempo real (Profit), {time}',
 	'watch.no_price': 'Nenhum pregão importado ainda',
 	'watch.remove': 'Parar de acompanhar',
 	'watch.remove_question': 'Parar de acompanhar {ticker} e suas entradas?',
@@ -285,6 +288,7 @@ const pt: Record<keyof typeof en, string> = {
 	'alerts.journal': 'Do Diário',
 	'alerts.source_b3': 'B3, 15 min de atraso, {time}',
 	'alerts.source_mt5': 'tempo real (MT5), {time}',
+	'alerts.source_profit': 'tempo real (Profit), {time}',
 	'alerts.journal_trades':
 		'Stop, alvo e ponto de manejo das minhas operações abertas, rolagens e passos de uma malha',
 	'alerts.credit': 'crédito de {value}',

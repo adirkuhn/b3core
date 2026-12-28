@@ -8,8 +8,11 @@ const en = {
 	'error.STOP_REQUIRED': 'A credit spread or an iron condor needs a stop.',
 	'error.NOT_MANAGED':
 		'A credit spread or an iron condor is stopped, not managed: leave the price to manage empty.',
-	'error.REALTIME_KEY': 'A MetaTrader 5 key can only send bars.',
-	'error.REALTIME_KEY_REQUIRED': 'Only a MetaTrader 5 key can send bars.',
+	'error.REALTIME_KEY': 'A MetaTrader 5 or Profit key can only send bars and quotes.',
+	'error.REALTIME_KEY_REQUIRED': 'Only a MetaTrader 5 or Profit key can send bars and quotes.',
+	'error.INVALID_QUOTES':
+		'The quotes must be at most ten minutes old, once each ticker, with positive prices.',
+	'error.SERVICE_BUSY': 'The server is busy. Try again in a few seconds.',
 	'error.INVALID_BARS':
 		'The bars must start on a multiple of five minutes, be at most two days old and have consistent prices.',
 	'error.WATCHLIST_FULL': 'The watchlist holds at most 50 shares, and 10 entries on each. Remove one first.',
@@ -62,8 +65,11 @@ const pt: Record<keyof typeof en, string> = {
 	'error.NOT_FOUND': 'Isto não existe, ou não existe mais.',
 	'error.STOP_REQUIRED': 'Trava de crédito e iron condor precisam de stop.',
 	'error.NOT_MANAGED': 'Trava de crédito e iron condor têm stop, não manejo: deixe o preço de manejo vazio.',
-	'error.REALTIME_KEY': 'Uma chave do MetaTrader 5 só envia barras.',
-	'error.REALTIME_KEY_REQUIRED': 'Só uma chave do MetaTrader 5 envia barras.',
+	'error.REALTIME_KEY': 'Uma chave do MetaTrader 5 ou do Profit só envia barras e cotações.',
+	'error.REALTIME_KEY_REQUIRED': 'Só uma chave do MetaTrader 5 ou do Profit envia barras e cotações.',
+	'error.INVALID_QUOTES':
+		'As cotações devem ter no máximo dez minutos, uma por ticker, com preços positivos.',
+	'error.SERVICE_BUSY': 'O servidor está ocupado. Tente de novo em alguns segundos.',
 	'error.INVALID_BARS':
 		'As barras devem começar num múltiplo de cinco minutos, ter no máximo dois dias e preços coerentes.',
 	'error.WATCHLIST_FULL': 'O Acompanhar tem no máximo 50 ações, e 10 entradas em cada. Remova uma antes.',

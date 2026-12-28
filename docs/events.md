@@ -469,6 +469,22 @@ The MetaTrader 5 of a user sent 5-minute bars of shares of the watchlist.
 | `latest` | string | Start of the newest bar, RFC 3339 |
 | `notifications` | integer | Notifications of the watchlist that the bars led to |
 
+## `realtime.quotes.received`
+
+The Profit of a user sent quotes of shares and options it follows.
+
+- Subject: `b3lab.events.realtime.quotes.received`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `user_id` | uuid | The user |
+| `key_id` | uuid | The API key that sent them |
+| `source` | string | Where the quotes come from, such as profit |
+| `quotes` | integer | Quotes stored |
+| `ignored` | integer | Quotes of tickers the user does not follow, left out |
+| `latest` | string | Time of the newest quote, RFC 3339 |
+
 ## `settings.setting.changed`
 
 A platform admin changed a setting.

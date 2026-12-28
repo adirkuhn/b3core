@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/adirkuhn/b3core/domain/events"
@@ -78,5 +79,46 @@ func TestTheEntriesArePricedWhenQuotesArrive(t *testing.T) {
 	event := envelope(t, events.TypeQuotesUpdated, events.QuotesPayload{})
 	if err := handler.Handle(txctx.With(t.Context(), &gorm.DB{}), event); err != nil || !calls.detached || calls.origin.CausationID.UUID != event.EventID {
 		t.Errorf("calls = %+v, %v", calls, err)
+	}
+}
+
+type liveCalls struct {
+	tenant, user uuid.UUID
+	origin       events.Origin
+	detached     bool
+	calls        int
+}
+
+func (c *liveCalls) Execute(ctx context.Context, tenant, user uuid.UUID, origin events.Origin) error {
+	_, err := txctx.FromContext(ctx)
+	c.tenant, c.user, c.origin, c.detached = tenant, user, origin, err != nil
+	c.calls++
+	return nil
+}
+
+func TestTheWatchlistOfAUserIsPricedWhenItsProfitSendsQuotes(t *testing.T) {
+	calls := &liveCalls{}
+	var handler consumers.Handler
+	for _, h := range consumers.Handlers(consumers.Deps{Live: calls}) {
+		if h.EventType() == events.TypeRealtimeQuotesReceived {
+			handler = h
+		}
+	}
+	if handler == nil || handler.Name() != "watch_live_checker" {
+		t.Fatalf("handler = %v", handler)
+	}
+	user := uuid.New()
+	event := envelope(t, events.TypeRealtimeQuotesReceived, events.RealtimeQuotesPayload{UserID: user, Quotes: 3})
+	if err := handler.Handle(txctx.With(t.Context(), &gorm.DB{}), event); err != nil || !calls.detached || calls.user != user ||
+		calls.tenant != event.TenantID || calls.origin.CausationID.UUID != event.EventID {
+		t.Errorf("calls = %+v, %v", calls, err)
+	}
+	// A push that kept nothing has nothing to price.
+	if err := handler.Handle(t.Context(), envelope(t, events.TypeRealtimeQuotesReceived, events.RealtimeQuotesPayload{UserID: user})); err != nil ||
+		calls.calls != 1 {
+		t.Errorf("an empty push: %v, %d calls", err, calls.calls)
+	}
+	if err := handler.Handle(t.Context(), envelope(t, events.TypeRealtimeQuotesReceived, "x")); err == nil {
+		t.Error("a bad payload passes")
 	}
 }

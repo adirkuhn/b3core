@@ -151,6 +151,9 @@ func TestTheNotificationsOfTheWatchlistReadAsMessages(t *testing.T) {
 		"level in the session": {alerts.Notification{Kind: alerts.LevelReached, Ticker: "PETR4", Mark: alerts.BuyBelow, Level: new(36.0),
 			Price: new(35.8), Date: day, Source: alerts.MT5, QuotedAt: new(time.Date(2026, 12, 23, 14, 5, 0, 0, time.UTC))},
 			[]string{"mínima de 35,80", "tempo real (MT5), 11:05"}},
+		"entry by profit": {alerts.Notification{Kind: alerts.EntryReached, Ticker: "PETR4", Structure: "fence", Cost: new(0.15), Level: new(0.2),
+			Expiry: &expiry, Date: day, Source: alerts.Profit, QuotedAt: new(time.Date(2026, 12, 23, 15, 42, 0, 0, time.UTC))},
+			[]string{"chegou à sua entrada às 12:42 de 23/12/2026", "tempo real (Profit), 12:42"}},
 	} {
 		got := tc.n.Message("https://b3.example.com")
 		for _, want := range append(tc.want, "Não é recomendação") {

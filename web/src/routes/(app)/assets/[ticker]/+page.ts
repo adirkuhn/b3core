@@ -1,6 +1,6 @@
 import { api } from '#lib/api/client.ts';
 import { loaded, loadedIfFound } from '#lib/api/load.ts';
-import { liveBar } from '#lib/watch/watch.ts';
+import { liveOf } from '#lib/watch/watch.ts';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, params, url }) => {
@@ -15,10 +15,18 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
 		// Funds, BDRs and indices file no statements.
 		loadedIfFound(api.GET('/api/v1/assets/{ticker}/fundamentals', { fetch, params: { path } }))
 	]);
-	// The bars of the MetaTrader 5 of the user, if it sends this share. They are a bonus.
-	const live = await api
-		.GET('/api/v1/realtime/{ticker}', { fetch, params: { path } })
-		.then(({ data }) => (data ? liveBar(data.items, new Date()) : undefined))
-		.catch(() => undefined);
+	// The bars of the MetaTrader 5 or the quote of the Profit of the user, if
+	// they send this share. They are a bonus.
+	const [bars5, quotes] = await Promise.all([
+		api
+			.GET('/api/v1/realtime/{ticker}', { fetch, params: { path } })
+			.then(({ data }) => data?.items)
+			.catch(() => undefined),
+		api
+			.GET('/api/v1/realtime/quotes', { fetch, params: { query: { tickers: params.ticker } } })
+			.then(({ data }) => data?.items[0])
+			.catch(() => undefined)
+	]);
+	const live = liveOf(bars5, quotes, new Date());
 	return { detail, bars: bars.items, analysis, chain, gamma, fundamentals, live };
 };

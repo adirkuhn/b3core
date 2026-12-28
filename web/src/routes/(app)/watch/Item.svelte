@@ -8,11 +8,19 @@
 	import { formatChange, formatDay, formatPercent, formatPrice, formatTime } from '#lib/i18n/format.ts';
 	import { t } from '#lib/i18n/i18n.svelte.ts';
 	import { structureName } from '#lib/market/strategies.svelte.ts';
-	import { distance, fromTarget, parsePrice, reached, toTarget, type Side } from '#lib/watch/watch.ts';
+	import {
+		distance,
+		fromTarget,
+		parsePrice,
+		reached,
+		toTarget,
+		type Live,
+		type Side
+	} from '#lib/watch/watch.ts';
 
-	// live is the last bar that the MetaTrader 5 of the user sent today.
-	let { item, live }: { item: Schemas['WatchItem']; live?: Schemas['RealtimeBars']['items'][number] } =
-		$props();
+	// live is the price of the session that the MetaTrader 5 or the Profit of
+	// the user sent today.
+	let { item, live }: { item: Schemas['WatchItem']; live?: Live } = $props();
 	const action = new Action();
 	const path = $derived({ ticker: item.ticker });
 
@@ -103,8 +111,12 @@
 			<span class="small">{t('watch.no_price')}</span>
 		{/if}
 		{#if live}
-			<span class="price live">{formatPrice(live.close)}</span>
-			<span class="small">{t('watch.live', { time: formatTime(live.at) })}</span>
+			<span class="price live">{formatPrice(live.price)}</span>
+			<span class="small">
+				{t(live.source === 'profit' ? 'watch.live_profit' : 'watch.live', {
+					time: formatTime(live.at)
+				})}
+			</span>
 		{/if}
 		<Confirm
 			label={t('watch.remove')}

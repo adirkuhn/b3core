@@ -276,9 +276,19 @@ type (
 	RealtimePush interface {
 		Execute(ctx context.Context, in apprealtime.PushInput) (apprealtime.Pushed, error)
 	}
-	// RealtimeTickers lists the shares whose bars a MetaTrader 5 sends.
+	// RealtimeTickers lists the shares whose bars a MetaTrader 5 sends, and
+	// the options whose quotes a Profit sends.
 	RealtimeTickers interface {
-		Execute(ctx context.Context, user identity.Identity) ([]string, error)
+		Execute(ctx context.Context, user identity.Identity, chain bool) (apprealtime.Followed, error)
+	}
+	// RealtimePushQuotes stores the quotes that the Profit of a user sends.
+	RealtimePushQuotes interface {
+		Execute(ctx context.Context, in apprealtime.PushQuotesInput) (apprealtime.PushedQuotes, error)
+	}
+	// RealtimeQuotes reads the quotes that a user sent.
+	RealtimeQuotes interface {
+		Latest(ctx context.Context, user identity.Identity, tickers []string) ([]realtime.Quote, error)
+		History(ctx context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error)
 	}
 	// RealtimeBars reads the bars of a share that a user sent.
 	RealtimeBars interface {
@@ -359,15 +369,17 @@ type API struct {
 	ReopenLeg         ReopenLeg
 	Trades            Trades
 
-	Screener        Screener
-	Signals         Signals
-	AlertRules      AlertRules
-	Notifications   Notifications
-	Telegram        Telegram
-	Watchlist       Watchlist
-	RealtimePush    RealtimePush
-	RealtimeTickers RealtimeTickers
-	RealtimeBars    RealtimeBars
+	Screener           Screener
+	Signals            Signals
+	AlertRules         AlertRules
+	Notifications      Notifications
+	Telegram           Telegram
+	Watchlist          Watchlist
+	RealtimePush       RealtimePush
+	RealtimeTickers    RealtimeTickers
+	RealtimeBars       RealtimeBars
+	RealtimePushQuotes RealtimePushQuotes
+	RealtimeQuotes     RealtimeQuotes
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -473,6 +485,9 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/watchlist", d.listWatchlist)
 	private.GET("/realtime/tickers", d.listRealtimeTickers)
 	private.POST("/realtime/bars", d.pushRealtimeBars)
+	private.POST("/realtime/quotes", d.pushRealtimeQuotes)
+	private.GET("/realtime/quotes", d.listRealtimeQuotes)
+	private.GET("/realtime/quotes/:ticker", d.getRealtimeQuoteHistory)
 	private.GET("/realtime/:ticker", d.getRealtimeBars)
 	private.PUT("/watchlist/:ticker", d.saveWatchItem)
 	private.DELETE("/watchlist/:ticker", d.removeWatchItem)

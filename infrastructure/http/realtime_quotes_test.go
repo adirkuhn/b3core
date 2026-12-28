@@ -1,0 +1,172 @@
+package httpapi_test
+
+import (
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	validator "github.com/pb33f/libopenapi-validator"
+
+	app "github.com/adirkuhn/b3core/application/identity"
+	apprealtime "github.com/adirkuhn/b3core/application/realtime"
+	"github.com/adirkuhn/b3core/domain/identity"
+	"github.com/adirkuhn/b3core/domain/realtime"
+)
+
+type fakeQuotes struct {
+	push    apprealtime.PushQuotesInput
+	asked   []string
+	user    identity.Identity
+	chain   bool
+	pushErr error
+}
+
+func (f *fakeQuotes) Execute(_ context.Context, in apprealtime.PushQuotesInput) (apprealtime.PushedQuotes, error) {
+	f.push = in
+	return apprealtime.PushedQuotes{Kept: len(in.Quotes)}, f.pushErr
+}
+
+func (f *fakeQuotes) Latest(_ context.Context, user identity.Identity, tickers []string) ([]realtime.Quote, error) {
+	f.user, f.asked = user, tickers
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	return []realtime.Quote{{Ticker: tickers[0], Last: new(7.75), Bid: new(7.66), Ask: new(7.71), Trades: new(int64(2)), TradedAt: &at, QuotedAt: at}}, nil
+}
+
+func (f *fakeQuotes) History(_ context.Context, user identity.Identity, ticker string) ([]realtime.Quote, error) {
+	f.user, f.asked = user, []string{ticker}
+	return []realtime.Quote{{Ticker: ticker, Bid: new(7.66), QuotedAt: time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)}}, nil
+}
+
+type followed struct{ *fakeQuotes }
+
+func (f followed) Execute(_ context.Context, user identity.Identity, chain bool) (apprealtime.Followed, error) {
+	f.user, f.chain = user, chain
+	return apprealtime.Followed{Shares: []string{"PETR4"}, Options: []string{"PETRA359"}}, nil
+}
+
+func quotesPush(at time.Time) string {
+	return fmt.Sprintf(`{"source":"profit","quotes":[{"ticker":"PETRA359","last":7.75,"bid":7.66,"ask":7.71,"open":7.57,"high":7.75,
+		"low":7.57,"previous_close":7.4,"trades":2,"volume":15500,"traded_at":"2026-12-28T13:13:45Z","quoted_at":%q},
+		{"ticker":"PETR4","last":41.14,"bid":null,"ask":null,"quoted_at":%q}]}`, at.Format(time.RFC3339), at.Format(time.RFC3339))
+}
+
+func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
+	profit := app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
+	write := app.Grant{KeyID: uuid.New(), MayWrite: true, MarketData: true, RequestsPerMinute: 100}
+	v, errs := validator.NewValidator(contract(t))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	push := quotesPush(at)
+	many := `{"source":"profit","quotes":[` + strings.Repeat(`{"ticker":"PETR4","quoted_at":"2026-12-28T15:00:00Z"},`, realtime.MaxQuotes) +
+		`{"ticker":"PETR4","quoted_at":"2026-12-28T15:00:00Z"}]}`
+	for name, tt := range map[string]struct {
+		grant        *app.Grant
+		method, path string
+		body         string
+		status       int
+		code         string
+	}{
+		"push":                {&profit, "POST", "/realtime/quotes", push, 200, ""},
+		"tickers":             {&profit, "GET", "/realtime/tickers?chain=true", "", 200, ""},
+		"not its own quotes":  {&profit, "GET", "/realtime/quotes?tickers=PETR4", "", 403, "REALTIME_KEY"},
+		"a write key":         {&write, "POST", "/realtime/quotes", push, 403, "REALTIME_KEY_REQUIRED"},
+		"a session":           {nil, "POST", "/realtime/quotes", push, 403, "REALTIME_KEY_REQUIRED"},
+		"quotes of a session": {nil, "GET", "/realtime/quotes?tickers=PETRA359,PETR4", "", 200, ""},
+		"history":             {nil, "GET", "/realtime/quotes/PETRA359", "", 200, ""},
+		"history of a key":    {&write, "GET", "/realtime/quotes/PETRA359", "", 200, ""},
+		"no tickers":          {nil, "GET", "/realtime/quotes", "", 400, "INVALID_PARAMETER"},
+		"a bad ticker":        {nil, "GET", "/realtime/quotes?tickers=petr4", "", 400, "INVALID_PARAMETER"},
+		"too many tickers":    {nil, "GET", "/realtime/quotes?tickers=" + strings.Repeat("PETR4,", 50) + "PETR4", "", 400, "INVALID_PARAMETER"},
+		"a bad history":       {nil, "GET", "/realtime/quotes/BOVA", "", 400, "INVALID_PARAMETER"},
+		"another source":      {&profit, "POST", "/realtime/quotes", strings.Replace(push, `"profit"`, `"mt5"`, 1), 400, "VALIDATION_FAILED"},
+		"no quotes":           {&profit, "POST", "/realtime/quotes", `{"source":"profit","quotes":[]}`, 400, "VALIDATION_FAILED"},
+		"too many quotes":     {&profit, "POST", "/realtime/quotes", many, 400, "VALIDATION_FAILED"},
+		"unknown field":       {&profit, "POST", "/realtime/quotes", strings.Replace(push, `"source"`, `"user_id":"x","source"`, 1), 400, "MALFORMED_BODY"},
+		"a negative bid":      {&profit, "POST", "/realtime/quotes", strings.Replace(push, `"bid":7.66`, `"bid":-1`, 1), 400, "VALIDATION_FAILED"},
+		"a generic ticker":    {&profit, "POST", "/realtime/quotes", strings.Replace(push, `"PETR4"`, `"BOVA"`, 1), 400, "VALIDATION_FAILED"},
+		"no time":             {&profit, "POST", "/realtime/quotes", `{"source":"profit","quotes":[{"ticker":"PETR4"}]}`, 400, "VALIDATION_FAILED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, w := newFakes(), httptest.NewRecorder()
+			r := jsonRequest(tt.method, "/api/v1"+tt.path, tt.body)
+			if tt.grant != nil {
+				f.account.grant = *tt.grant
+				withKey(r)
+			} else {
+				withSession(r)
+			}
+			f.api(t).ServeHTTP(w, r)
+			if w.Code != tt.status || tt.code != "" && !strings.Contains(w.Body.String(), `"code":"`+tt.code+`"`) {
+				t.Fatalf("got %d %s, want %d %s", w.Code, w.Body, tt.status, tt.code)
+			}
+			if ok, problems := v.ValidateHttpResponse(r, w.Result()); !ok {
+				for _, p := range problems {
+					t.Errorf("%s: %s %s", p.Message, p.Reason, w.Body)
+				}
+			}
+		})
+	}
+}
+
+func TestQuotesComeFromTheKeyEightTimesAMinute(t *testing.T) {
+	f := newFakes()
+	profit := app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
+	f.account.grant = profit
+	api := f.api(t)
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	for i := range 8 {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, withKey(jsonRequest("POST", "/api/v1/realtime/quotes", quotesPush(at))))
+		if w.Code != 200 {
+			t.Fatalf("push %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	in := f.quotes.push
+	q := in.Quotes[0]
+	if in.User != f.user || in.KeyID != profit.KeyID || len(in.Quotes) != 2 || q.Ticker != "PETRA359" || *q.Bid != 7.66 || *q.Trades != 2 ||
+		!q.TradedAt.Equal(time.Date(2026, 12, 28, 13, 13, 45, 0, time.UTC)) || !q.QuotedAt.Equal(at) || in.Quotes[1].Bid != nil ||
+		in.Origin.ActorURI == "" {
+		t.Fatalf("input %+v", in)
+	}
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, withKey(jsonRequest("POST", "/api/v1/realtime/quotes", quotesPush(at))))
+	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Errorf("a ninth push in the minute: %d %s", w.Code, w.Body)
+	}
+	for err, want := range map[error]string{realtime.ErrInvalid: "400 INVALID_QUOTES", realtime.ErrBusy: "503 SERVICE_BUSY"} {
+		other := newFakes()
+		other.account.grant = profit
+		other.quotes.pushErr = fmt.Errorf("wrapped: %w", err)
+		w := httptest.NewRecorder()
+		other.api(t).ServeHTTP(w, withKey(jsonRequest("POST", "/api/v1/realtime/quotes", quotesPush(at))))
+		if got := fmt.Sprintf("%d", w.Code); !strings.HasPrefix(want, got) || !strings.Contains(w.Body.String(), want[4:]) {
+			t.Errorf("%v: %d %s", err, w.Code, w.Body)
+		}
+		if err == realtime.ErrBusy && w.Header().Get("Retry-After") != "15" {
+			t.Errorf("busy without Retry-After: %q", w.Header().Get("Retry-After"))
+		}
+	}
+	// The chain comes only when asked.
+	w = httptest.NewRecorder()
+	f.account.grant = app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: profit.Identity}
+	api.ServeHTTP(w, withKey(jsonRequest("GET", "/api/v1/realtime/tickers", "")))
+	if w.Code != 200 || f.quotes.chain || !strings.Contains(w.Body.String(), `"options":["PETRA359"]`) {
+		t.Errorf("tickers: %d %s chain=%v", w.Code, w.Body, f.quotes.chain)
+	}
+}
+
+func TestTheLatestQuotesAreReadForTheUser(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/realtime/quotes?tickers=PETRA359,PETR4,PETRA359", "")))
+	if w.Code != 200 || f.quotes.user != f.user || len(f.quotes.asked) != 2 ||
+		!strings.Contains(w.Body.String(), `"source":"profit"`) || !strings.Contains(w.Body.String(), `"spread":0.05`) {
+		t.Errorf("got %d %s, asked %v", w.Code, w.Body, f.quotes.asked)
+	}
+}

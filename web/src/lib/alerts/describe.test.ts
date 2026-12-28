@@ -96,5 +96,6 @@ it('names the prices of a notification of the session', () => {
 	const n = { ...base, kind: 'entry_reached', quoted_at: '2026-12-22T15:42:00Z' } as Schemas['Notification'];
 	expect(notificationSource({ ...n, source: 'b3_delayed' })).toBe('B3, 15 min delayed, 12:42');
 	expect(notificationSource({ ...n, source: 'mt5' })).toBe('real time (MT5), 12:42');
+	expect(notificationSource({ ...n, source: 'profit' })).toBe('real time (Profit), 12:42');
 	expect(notificationSource({ ...base, kind: 'detected' } as Schemas['Notification'])).toBeUndefined();
 });

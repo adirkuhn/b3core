@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/adirkuhn/b3core/domain/events"
 	"github.com/adirkuhn/b3core/internal/eventwire"
 	"github.com/adirkuhn/b3core/internal/tenant"
@@ -94,4 +96,37 @@ func (h *WatchQuotesChecker) EventType() string { return events.TypeQuotesUpdate
 // Handle implements Handler.
 func (h *WatchQuotesChecker) Handle(ctx context.Context, event eventwire.Envelope) error {
 	return h.checker.Execute(tenant.Detached(ctx), originOf(event))
+}
+
+// LiveChecker checks the watchlist of a user against the quotes of the
+// user's Profit.
+type LiveChecker interface {
+	Execute(ctx context.Context, tenant, user uuid.UUID, origin events.Origin) error
+}
+
+// WatchLiveChecker prices the watchlist of a user when the user's Profit
+// sends quotes. Like WatchChecker, it leaves the transaction of the event.
+type WatchLiveChecker struct{ checker LiveChecker }
+
+var _ Handler = (*WatchLiveChecker)(nil)
+
+// NewWatchLiveChecker returns the handler.
+func NewWatchLiveChecker(c LiveChecker) *WatchLiveChecker { return &WatchLiveChecker{c} }
+
+// Name implements Handler.
+func (h *WatchLiveChecker) Name() string { return "watch_live_checker" }
+
+// EventType implements Handler.
+func (h *WatchLiveChecker) EventType() string { return events.TypeRealtimeQuotesReceived }
+
+// Handle implements Handler.
+func (h *WatchLiveChecker) Handle(ctx context.Context, event eventwire.Envelope) error {
+	var payload events.RealtimeQuotesPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("decode payload: %w", err)
+	}
+	if payload.Quotes == 0 {
+		return nil
+	}
+	return h.checker.Execute(tenant.Detached(ctx), event.TenantID, payload.UserID, originOf(event))
 }

@@ -30,8 +30,14 @@ const (
 	MaxSessionBars = 120
 )
 
-// ErrInvalid means a push that breaks a limit or a bar that is not one.
-var ErrInvalid = errors.New("realtime: invalid bars")
+var (
+	// ErrInvalid means a push that breaks a limit, or a bar or quote that is
+	// not one.
+	ErrInvalid = errors.New("realtime: invalid push")
+	// ErrBusy means the push could not be stored in time; the collector sends
+	// it again later.
+	ErrBusy = errors.New("realtime: busy")
+)
 
 var shareTicker = regexp.MustCompile(`^[A-Z][A-Z0-9]{3}[0-9]{1,2}$`)
 

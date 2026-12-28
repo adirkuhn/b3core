@@ -51,6 +51,14 @@ type Deps struct {
 	Settings   settings.Repository
 	Recorder   events.Recorder
 	Clock      application.Clock
+	// Sink stores the quotes that the Profit of a user sends, and Quotes
+	// reads them back.
+	Sink   realtime.QuoteSink
+	Quotes realtime.Quotes
+	// Trades, Ideas and Chains tell which options a collector follows.
+	Trades Trades
+	Ideas  Ideas
+	Chains Chains
 }
 
 // PushInput is a push of bars by an API key of the realtime kind.
@@ -204,26 +212,6 @@ func (uc *Push) levels(ctx context.Context, in PushInput, keep []realtime.Bar, w
 		}
 	}
 	return added, nil
-}
-
-// Tickers lists the shares whose bars the MetaTrader 5 of a user sends.
-type Tickers struct{ deps Deps }
-
-// NewTickers wires the use case.
-func NewTickers(deps Deps) *Tickers { return &Tickers{deps} }
-
-// Execute returns the tickers of the watchlist, in order.
-func (uc *Tickers) Execute(ctx context.Context, user identity.Identity) ([]string, error) {
-	var out []string
-	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
-		items, err := uc.deps.Watchlist.List(ctx, user.UserID)
-		for _, i := range items {
-			out = append(out, i.Ticker)
-		}
-		return err
-	})
-	slices.Sort(out)
-	return out, err
 }
 
 // Browse reads the bars of a share that a user sent in the last two days.
