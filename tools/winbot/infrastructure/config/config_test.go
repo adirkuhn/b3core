@@ -92,3 +92,40 @@ func TestValidateRefuses(t *testing.T) {
 		t.Error("none in simulation is not optional")
 	}
 }
+
+// The file points to the app, where everything is set.
+func TestSavedHeaderPointsToTheApp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "winbot.yaml")
+	if err := config.Save(path, config.Default()); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	head := strings.SplitN(string(data), "\n", 2)[0]
+	if strings.Contains(head, "save-key") || !strings.Contains(head, "Settings tab") {
+		t.Errorf("header = %q", head)
+	}
+}
+
+// A frame left out of the file is off, as the app shows it, and stays off.
+func TestFrameTurnedOffStaysOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "winbot.yaml")
+	s := config.Default()
+	delete(s.Signals.Frames, "5s")
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, on := got.Signals.Frames["5s"]; on || len(got.Signals.Frames) != len(s.Signals.Frames) {
+		t.Errorf("frames = %v", got.Signals.Frames)
+	}
+	// With no frames section at all, the defaults apply.
+	if err := os.WriteFile(path, []byte("mode: simulation\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := config.Load(path); err != nil || len(got.Signals.Frames) != len(config.Default().Signals.Frames) {
+		t.Errorf("frames = %v, %v", got.Signals.Frames, err)
+	}
+}

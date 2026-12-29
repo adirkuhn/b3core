@@ -140,10 +140,16 @@ func Load(path string) (Settings, error) {
 		return Settings{}, err
 	}
 	s := Default()
+	// The frames of the file replace the defaults, not merge into them: a
+	// frame left out is off.
+	s.Signals.Frames = nil
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&s); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if s.Signals.Frames == nil {
+		s.Signals.Frames = Default().Signals.Frames
 	}
 	if _, err := s.Limits(); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
@@ -163,7 +169,7 @@ func Save(path string, s Settings) error {
 	if err != nil {
 		return err
 	}
-	header := []byte("# winbot settings. Amounts in reais. API keys are not kept here: run winbot save-key.\n")
+	header := []byte("# winbot settings, written by the app: change them in its Settings tab. Amounts in reais. API keys are kept in the Windows Credential Manager, never here.\n")
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".winbot-*.yaml")
 	if err != nil {
 		return err
