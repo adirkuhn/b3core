@@ -247,7 +247,8 @@ func TestQuotesComeFromTheKeyThirtyTimesAMinute(t *testing.T) {
 	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
 		t.Errorf("a 31st push in the minute: %d %s", w.Code, w.Body)
 	}
-	for err, want := range map[error]string{realtime.ErrInvalid: "400 INVALID_QUOTES", realtime.ErrBusy: "503 SERVICE_BUSY"} {
+	for err, want := range map[error]string{realtime.ErrInvalid: "400 INVALID_QUOTES", realtime.ErrBusy: "503 SERVICE_BUSY",
+		&realtime.QuoteError{Index: 1, Field: "bid", Code: "INVALID_PRICE"}: `400 "field":"quotes[1].bid","code":"INVALID_PRICE"`} {
 		other := newFakes()
 		other.account.grant = profit
 		other.quotes.pushErr = fmt.Errorf("wrapped: %w", err)

@@ -879,7 +879,10 @@ paths:
         Only a key of the realtime kind may send quotes, thirty times a minute at most. A push carries at most 2000
         quotes, one for each ticker, each read in the last ten minutes. A field Profit does not have, such as the bid of
         an option nobody offers, is null. Quotes of tickers you do not follow, shares outside your watchlist and focus
-        and options of other shares or of no open trade, are left out; at most 4000 tickers of yours are kept. An older quote never replaces a newer one, and the last quote
+        and options of other shares or of no open trade, are left out; at most 4000 tickers of yours are kept. A time
+        of the last trade more than a year back or ahead of the clock, such as the zero date Profit gives an option that
+        never traded, is left out of the quote. A quote that breaks a rule refuses the push with INVALID_QUOTES, and the
+        field error names it, such as quotes[3].bid with INVALID_PRICE. An older quote never replaces a newer one, and the last quote
         of each minute is kept for the days an admin sets, 30 by default. The quotes are yours: no other user and no
         market data route reads them. When the database is busy the push answers 503 with Retry-After; send it again.
       security: [{ apiKey: [] }]

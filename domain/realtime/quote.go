@@ -3,6 +3,7 @@ package realtime
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"time"
@@ -75,37 +76,81 @@ type Quote struct {
 	FreshFor time.Duration
 }
 
-func (q Quote) valid(now time.Time) bool {
-	if !IsTicker(q.Ticker) || q.QuotedAt.Before(now.Add(-QuoteAge)) || q.QuotedAt.After(now.Add(QuoteAhead)) {
-		return false
+// QuoteError tells which quote of a push broke a rule, the field and why. It
+// is ErrInvalid.
+type QuoteError struct {
+	Index       int
+	Field, Code string
+}
+
+func (e *QuoteError) Error() string {
+	return fmt.Sprintf("realtime: quote %d: %s %s", e.Index, e.Field, e.Code)
+}
+
+// Unwrap makes a QuoteError ErrInvalid.
+func (e *QuoteError) Unwrap() error { return ErrInvalid }
+
+// check returns the field and code of the first rule the quote breaks, or
+// empty ones.
+func (q Quote) check(now time.Time) (string, string) {
+	switch {
+	case !IsTicker(q.Ticker):
+		return "ticker", "INVALID_TICKER"
+	case q.QuotedAt.Before(now.Add(-QuoteAge)):
+		return "quoted_at", "TOO_OLD"
+	case q.QuotedAt.After(now.Add(QuoteAhead)):
+		return "quoted_at", "AHEAD_OF_TIME"
 	}
-	for _, p := range []*float64{q.Last, q.Bid, q.Ask, q.Open, q.High, q.Low, q.PreviousClose} {
+	for field, p := range map[string]*float64{"last": q.Last, "bid": q.Bid, "ask": q.Ask, "open": q.Open, "high": q.High, "low": q.Low,
+		"previous_close": q.PreviousClose} {
 		if p != nil && !price(*p) {
-			return false
+			return field, "INVALID_PRICE"
 		}
 	}
-	if q.Volume != nil && !(*q.Volume >= 0 && *q.Volume <= maxVolume) {
-		return false
+	switch {
+	case q.Volume != nil && !(*q.Volume >= 0 && *q.Volume <= maxVolume):
+		return "volume", "INVALID_VOLUME"
+	case q.Trades != nil && *q.Trades < 0:
+		return "trades", "INVALID_TRADES"
+	case q.FreshFor != 0 && (q.FreshFor < MinFresh || q.FreshFor > MaxFresh):
+		return "fresh_for", "INVALID_FRESH_FOR"
+	case !tradedInReach(q.TradedAt, now):
+		return "traded_at", "OUT_OF_REACH"
 	}
-	if q.Trades != nil && *q.Trades < 0 {
-		return false
+	return "", ""
+}
+
+func tradedInReach(at *time.Time, now time.Time) bool {
+	return at == nil || !at.After(now.Add(QuoteAhead)) && !at.Before(now.Add(-tradedWithin))
+}
+
+// CleanQuotes returns the quotes with the time of a last trade out of reach
+// left out: Profit gives the zero date of OLE for an option that never
+// traded, and that time only informs. The quotes given are not changed.
+func CleanQuotes(quotes []Quote, now time.Time) []Quote {
+	out := slices.Clone(quotes)
+	for i := range out {
+		if !tradedInReach(out[i].TradedAt, now) {
+			out[i].TradedAt = nil
+		}
 	}
-	if q.FreshFor != 0 && (q.FreshFor < MinFresh || q.FreshFor > MaxFresh) {
-		return false
-	}
-	return q.TradedAt == nil || !q.TradedAt.After(now.Add(QuoteAhead)) && !q.TradedAt.Before(now.Add(-tradedWithin))
+	return out
 }
 
 // CheckQuotes returns ErrInvalid unless every quote is a recent quote of a
-// share or option, once each, and the push is within MaxQuotes.
+// share or option, once each, and the push is within MaxQuotes; a
+// QuoteError names the first that is not.
 func CheckQuotes(quotes []Quote, now time.Time) error {
 	if len(quotes) == 0 || len(quotes) > MaxQuotes {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(quotes))
-	for _, q := range quotes {
-		if !q.valid(now) || seen[q.Ticker] {
-			return ErrInvalid
+	for i, q := range quotes {
+		if field, code := q.check(now); code != "" {
+			return &QuoteError{Index: i, Field: field, Code: code}
+		}
+		if seen[q.Ticker] {
+			return &QuoteError{Index: i, Field: "ticker", Code: "DUPLICATE_TICKER"}
 		}
 		seen[q.Ticker] = true
 	}

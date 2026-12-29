@@ -166,7 +166,7 @@ func (b *Book) Ack(sent []Pending) {
 func quoteOf(ticker string, v map[string]any, now time.Time) (Quote, bool) {
 	q := Quote{Ticker: ticker, QuotedAt: now.UTC(), Last: price(v["ULT"]), Bid: price(v["OCP"]), Ask: price(v["OVD"]), Open: price(v["ABE"]),
 		High: price(v["MAX"]), Low: price(v["MIN"]), PreviousClose: price(v["FEC"]), Volume: volume(v["VOL"]), Trades: whole(v["NEG"]),
-		TradedAt: tradedAt(v["DAT"], v["HOR"])}
+		TradedAt: tradedAt(v["DAT"], v["HOR"], now)}
 	return q, q.Last != nil || q.Bid != nil || q.Ask != nil
 }
 
@@ -213,15 +213,24 @@ func whole(v any) *int64 {
 	return new(int64(n))
 }
 
-// tradedAt reads DAT and HOR, which Profit gives in the time of B3.
-func tradedAt(date, clock any) *time.Time {
+// tradedWithin and tradedAhead bound the time of a last trade that b3core
+// takes; past them Profit has none, such as the zero date of OLE, 30/12/1899,
+// for an option that never traded.
+const (
+	tradedWithin = 366 * 24 * time.Hour
+	tradedAhead  = time.Minute
+)
+
+// tradedAt reads DAT and HOR, which Profit gives in the time of B3, and
+// leaves out a time out of reach.
+func tradedAt(date, clock any, now time.Time) *time.Time {
 	d, ok1 := date.(string)
 	c, ok2 := clock.(string)
 	if !ok1 || !ok2 {
 		return nil
 	}
 	t, err := time.ParseInLocation("02/01/2006 15:04:05", strings.TrimSpace(d)+" "+strings.TrimSpace(c), b3Time)
-	if err != nil || t.Year() >= 9999 {
+	if err != nil || t.Before(now.Add(-tradedWithin)) || t.After(now.Add(tradedAhead)) {
 		return nil
 	}
 	return new(t.UTC())

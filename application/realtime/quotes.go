@@ -213,6 +213,7 @@ func NewPushQuotes(deps Deps) *PushQuotes { return &PushQuotes{deps} }
 // realtime.ErrBusy when the database could not store it in time.
 func (uc *PushQuotes) Execute(ctx context.Context, in PushQuotesInput) (PushedQuotes, error) {
 	now := uc.deps.Clock.Now()
+	in.Quotes = realtime.CleanQuotes(in.Quotes, now)
 	if err := realtime.CheckQuotes(in.Quotes, now); err != nil {
 		return PushedQuotes{}, err
 	}

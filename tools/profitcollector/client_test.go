@@ -110,3 +110,17 @@ func TestTheClientWaitsWhenB3coreIsBusyAndStopsWhenTheKeyIsRefused(t *testing.T)
 		t.Errorf("refused: %v", err)
 	}
 }
+
+func TestARefusedPushNamesTheQuote(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"code":"INVALID_QUOTES","errors":[{"field":"quotes[1].bid","code":"INVALID_PRICE"}]}`))
+	}))
+	defer server.Close()
+	c, _ := NewClient(server.URL, key, server.Client())
+	_, err := c.Push(t.Context(), []Quote{{Ticker: "PETR4", QuotedAt: at}, {Ticker: "PETRA1W1", QuotedAt: at}})
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "PETRA1W1 bid INVALID_PRICE") {
+		t.Errorf("refused: %v", err)
+	}
+}

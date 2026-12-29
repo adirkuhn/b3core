@@ -31,6 +31,11 @@ const (
 	maxAnswer = 1 << 20
 )
 
+var fieldPattern = regexp.MustCompile(`^[a-z_]{1,30}(\[[0-9]{1,4}\])?(\.[a-z_]{1,30})?$`)
+
+// quoteField reads a field error of a push, such as quotes[3].bid.
+var quoteField = regexp.MustCompile(` quotes\[([0-9]{1,4})\]\.([a-z_]{1,30}) ([A-Z][A-Z0-9_]{2,39})`)
+
 var tickerPattern = regexp.MustCompile(`^([A-Z][A-Z0-9]{3}[0-9]{1,2}|[A-Z][A-Z0-9]{3}[A-X][0-9]{1,4}(W[0-9]|[A-Z])?)$`)
 
 // ErrRefused means b3core refused the key or the push: running again will not
@@ -129,7 +134,16 @@ func (c *Client) Push(ctx context.Context, quotes []Quote) (Pushed, error) {
 		Source string  `json:"source"`
 		Quotes []Quote `json:"quotes"`
 	}{"profit", quotes[:min(len(quotes), maxPush)]}
-	return got, c.do(ctx, http.MethodPost, "/api/v1/realtime/quotes", body, &got)
+	err := c.do(ctx, http.MethodPost, "/api/v1/realtime/quotes", body, &got)
+	// b3core names a refused quote by its place in the push: tell its ticker.
+	if err != nil && errors.Is(err, ErrRefused) {
+		if m := quoteField.FindStringSubmatch(err.Error()); m != nil {
+			if i, _ := strconv.Atoi(m[1]); i < len(body.Quotes) {
+				return got, fmt.Errorf("%w: %s %s %s", err, body.Quotes[i].Ticker, m[2], m[3])
+			}
+		}
+	}
+	return got, err
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body, into any) error {
@@ -168,12 +182,20 @@ func (c *Client) do(ctx context.Context, method, path string, body, into any) er
 	default:
 		// The problem names a code; nothing else of the answer is repeated.
 		var problem struct {
-			Code string `json:"code"`
+			Code   string `json:"code"`
+			Errors []struct {
+				Field string `json:"field"`
+				Code  string `json:"code"`
+			} `json:"errors"`
 		}
 		_ = json.Unmarshal(answer, &problem)
 		code := ""
 		if codePattern(problem.Code) {
 			code = " " + problem.Code
+		}
+		// The first field error, when it is plain, tells what was refused.
+		if len(problem.Errors) > 0 && fieldPattern.MatchString(problem.Errors[0].Field) && codePattern(problem.Errors[0].Code) {
+			code += " " + problem.Errors[0].Field + " " + problem.Errors[0].Code
 		}
 		if resp.StatusCode >= 500 {
 			return fmt.Errorf("%s %s: HTTP %d%s", method, path, resp.StatusCode, code)

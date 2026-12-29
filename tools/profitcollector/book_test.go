@@ -104,3 +104,19 @@ func TestATickerWithoutAnyPriceIsNotSent(t *testing.T) {
 		t.Errorf("pending = %+v", got)
 	}
 }
+
+func TestATradeTimeOutOfReachIsNotSent(t *testing.T) {
+	b := NewBook()
+	// Profit tells an option that never traded with the zero date of OLE.
+	for field, v := range map[string]any{"DAT": "30/12/1899", "HOR": "00:00:00", "OCP": 0.01} {
+		b.Apply("PETRA1W1", field, v, at)
+	}
+	for field, v := range map[string]any{"DAT": "30/12/2026", "HOR": "10:00:00", "OCP": 0.02} {
+		b.Apply("PETRA2W1", field, v, at)
+	}
+	for _, p := range b.Pending(at, 10) {
+		if p.Quote.TradedAt != nil {
+			t.Errorf("%s traded at %v", p.Quote.Ticker, p.Quote.TradedAt)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"slices"
@@ -138,7 +139,11 @@ func (d API) pushRealtimeQuotes(c *gin.Context) {
 	}
 	got, err := d.RealtimePushQuotes.Execute(c.Request.Context(), apprealtime.PushQuotesInput{User: userOf(c), KeyID: grant.KeyID,
 		Quotes: quotes, Origin: originOf(c)})
+	var bad *realtime.QuoteError
 	switch {
+	case errors.As(err, &bad):
+		// The index and field name the quote, so that a collector can tell it.
+		abort(c, http.StatusBadRequest, "INVALID_QUOTES", fieldError{Field: fmt.Sprintf("quotes[%d].%s", bad.Index, bad.Field), Code: bad.Code})
 	case errors.Is(err, realtime.ErrInvalid):
 		abort(c, http.StatusBadRequest, "INVALID_QUOTES")
 	case errors.Is(err, realtime.ErrBusy):

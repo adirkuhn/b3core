@@ -33,8 +33,6 @@ func TestPushedQuotesAreChecked(t *testing.T) {
 		"huge":            {Ticker: "PETR4", QuotedAt: now, Ask: new(2e6)},
 		"negative trades": {Ticker: "PETR4", QuotedAt: now, Trades: new(int64(-1))},
 		"negative volume": {Ticker: "PETR4", QuotedAt: now, Volume: new(-1.0)},
-		"traded later":    {Ticker: "PETR4", QuotedAt: now, TradedAt: new(now.Add(5 * time.Minute))},
-		"traded long ago": {Ticker: "PETR4", QuotedAt: now, TradedAt: new(now.AddDate(-2, 0, 0))},
 	} {
 		if err := realtime.CheckQuotes([]realtime.Quote{q}, now); !errors.Is(err, realtime.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
@@ -164,5 +162,51 @@ func TestTheWeekliesAroundTheMoneyLeaveOutTheMonthlies(t *testing.T) {
 	got := realtime.WeekliesAround(chain, 1)
 	if want := []string{"PETRA41W2", "PETRA42W2"}; !slices.Equal(got, want) {
 		t.Errorf("WeekliesAround() = %v, want %v", got, want)
+	}
+}
+
+func TestAnInvalidQuoteTellsWhichAndWhy(t *testing.T) {
+	quotes := []realtime.Quote{quote("PETR4", now), {Ticker: "PETRA359", QuotedAt: now, Bid: new(-1.0)}}
+	err := realtime.CheckQuotes(quotes, now)
+	var bad *realtime.QuoteError
+	if !errors.Is(err, realtime.ErrInvalid) || !errors.As(err, &bad) || bad.Index != 1 || bad.Field != "bid" || bad.Code != "INVALID_PRICE" {
+		t.Fatalf("CheckQuotes() = %v", err)
+	}
+	for name, tt := range map[string]struct {
+		q           realtime.Quote
+		field, code string
+	}{
+		"too old":   {quote("PETR4", now.Add(-11*time.Minute)), "quoted_at", "TOO_OLD"},
+		"ahead":     {quote("PETR4", now.Add(2*time.Minute)), "quoted_at", "AHEAD_OF_TIME"},
+		"ticker":    {quote("BOVA", now), "ticker", "INVALID_TICKER"},
+		"volume":    {realtime.Quote{Ticker: "PETR4", QuotedAt: now, Volume: new(-1.0)}, "volume", "INVALID_VOLUME"},
+		"trades":    {realtime.Quote{Ticker: "PETR4", QuotedAt: now, Trades: new(int64(-1))}, "trades", "INVALID_TRADES"},
+		"fresh for": {realtime.Quote{Ticker: "PETR4", QuotedAt: now, FreshFor: time.Second}, "fresh_for", "INVALID_FRESH_FOR"},
+	} {
+		err := realtime.CheckQuotes([]realtime.Quote{tt.q}, now)
+		if !errors.As(err, &bad) || bad.Index != 0 || bad.Field != tt.field || bad.Code != tt.code {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	err = realtime.CheckQuotes([]realtime.Quote{quote("PETR4", now), quote("PETR4", now)}, now)
+	if !errors.As(err, &bad) || bad.Index != 1 || bad.Code != "DUPLICATE_TICKER" {
+		t.Errorf("twice: %v", err)
+	}
+}
+
+func TestATradeTimeOutOfReachIsLeftOutNotRefused(t *testing.T) {
+	// Profit tells an option that never traded with the zero date of OLE.
+	never := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+	quotes := []realtime.Quote{
+		{Ticker: "PETRA1W1", Bid: new(0.01), QuotedAt: now, TradedAt: &never},
+		{Ticker: "PETRA2W1", Bid: new(0.01), QuotedAt: now, TradedAt: new(now.Add(5 * time.Minute))},
+		{Ticker: "PETRA359", Bid: new(7.66), QuotedAt: now, TradedAt: new(now.Add(-time.Hour))},
+	}
+	got := realtime.CleanQuotes(quotes, now)
+	if got[0].TradedAt != nil || got[1].TradedAt != nil || got[2].TradedAt == nil || quotes[0].TradedAt == nil {
+		t.Errorf("CleanQuotes() = %+v", got)
+	}
+	if err := realtime.CheckQuotes(got, now); err != nil {
+		t.Errorf("clean quotes: %v", err)
 	}
 }

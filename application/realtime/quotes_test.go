@@ -431,3 +431,14 @@ func TestTheStatsOfAShareAreItsIntradayVolatilityAndTheSpreadsOfItsOptions(t *te
 		t.Errorf("an option: %v", err)
 	}
 }
+
+func TestAPushKeepsAQuoteWhoseTradeTimeIsOutOfReachWithoutIt(t *testing.T) {
+	b := &board{}
+	b.items = []watch.Item{{Ticker: "PETR4"}}
+	never := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+	push := []realtime.Quote{{Ticker: "PETRA1W1", Bid: new(0.01), QuotedAt: now, TradedAt: &never}}
+	got, err := apprealtime.NewPushQuotes(quoteDeps(b)).Execute(t.Context(), apprealtime.PushQuotesInput{User: user, Quotes: push, Origin: origin})
+	if err != nil || got.Kept != 1 || len(b.saved) != 1 || b.saved[0].TradedAt != nil {
+		t.Errorf("Execute() = %+v, %v, saved %+v", got, err, b.saved)
+	}
+}
