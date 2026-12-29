@@ -325,3 +325,33 @@ func TestFinishClosesAtTheEnd(t *testing.T) {
 		t.Errorf("position %+v trades %+v", st.Position, r.journal.trades)
 	}
 }
+
+// A closed trade keeps why it was entered and how far it moved while open.
+func TestTradeKeepsItsContextAndExcursions(t *testing.T) {
+	r := newRig(t, config(t), 1, []market.Tick{})
+	r.run(t) // opens
+	pos := r.engine.State().Position
+	if pos == nil || pos.Context == nil {
+		t.Fatalf("position %+v has no context", pos)
+	}
+	c := pos.Context
+	if c.Advice == nil || len(c.Votes) == 0 || c.Score != 100 || c.StopPoints <= 0 || c.ATR <= 0 || c.Why == "" {
+		t.Errorf("context = %+v", c)
+	}
+	at := lastTick(r).At
+	up, down := pos.Plan.Entry+80, pos.Plan.Entry-30
+	r.feed.batches = [][]market.Tick{{
+		{At: at.Add(time.Second), Last: up, Bid: up, Ask: up + 5, Volume: 1},
+		{At: at.Add(2 * time.Second), Last: down, Bid: down, Ask: down + 5, Volume: 1},
+	}}
+	r.broker.exit = &application.Fill{Price: down, At: at.Add(2 * time.Second)}
+	r.broker.why = trade.ExitManual
+	r.run(t)
+	if len(r.journal.trades) != 1 {
+		t.Fatalf("trades %d", len(r.journal.trades))
+	}
+	tr := r.journal.trades[0]
+	if tr.MaxFavorable != 80 || tr.MaxAdverse != 30 || tr.Context == nil {
+		t.Errorf("trade favorable %d adverse %d context %v", tr.MaxFavorable, tr.MaxAdverse, tr.Context)
+	}
+}

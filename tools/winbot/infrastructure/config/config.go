@@ -90,7 +90,10 @@ type AdvisorSettings struct {
 
 // MT5Settings run the bridge.
 type MT5Settings struct {
-	Python              string `yaml:"python"`
+	Python string `yaml:"python"`
+	// Terminal is the terminal64.exe to open, when MetaTrader 5 does not find
+	// the one running by itself.
+	Terminal            string `yaml:"terminal"`
 	Bridge              string `yaml:"bridge"`
 	ServerOffsetMinutes int    `yaml:"server_offset_minutes"`
 	PollMillis          int    `yaml:"poll_millis"`
@@ -122,7 +125,7 @@ func Default() Settings {
 			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
 		}},
 		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30},
-		MT5:      MT5Settings{Python: "py", Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
+		MT5:      MT5Settings{Python: `.venv\Scripts\python.exe`, Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
 		Simulate: SimulateSettings{SlippagePoints: 5},
 
 		CooldownMinutes: 5,

@@ -31,3 +31,15 @@ func Check(provider, key string) (string, error) {
 	}
 	return key, nil
 }
+
+// Credentials is the Credential Manager as the app uses it.
+type Credentials struct{}
+
+// Has tells whether a key of the provider is saved.
+func (Credentials) Has(provider string) bool {
+	_, err := Load(provider)
+	return err == nil
+}
+
+// Store checks and keeps the key of a provider.
+func (Credentials) Store(provider, key string) error { return Store(provider, key) }

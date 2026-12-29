@@ -202,14 +202,27 @@ def serve(bridge: Bridge, stdin, stdout) -> None:
         stdout.flush()
 
 
+def connect(mt5: Any, terminal: str, stdout) -> bool:
+    """Opens the terminal, or tells the bot why not in an answer with no id."""
+    ok = mt5.initialize(terminal) if terminal else mt5.initialize()
+    if not ok:
+        reason = (
+            f"MetaTrader 5 did not connect: {mt5.last_error()}. "
+            "open MetaTrader 5 and log in to your account, or set the terminal path in the app"
+        )
+        stdout.write(json.dumps({"id": None, "ok": False, "error": reason}) + "\n")
+        stdout.flush()
+    return bool(ok)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="allow orders")
+    parser.add_argument("--terminal", default="", help="terminal64.exe to open")
     args = parser.parse_args()
     import MetaTrader5 as mt5  # only on Windows, next to the terminal
 
-    if not mt5.initialize():
-        print(json.dumps({"id": None, "ok": False, "error": f"terminal not found: {mt5.last_error()}"}), flush=True)
+    if not connect(mt5, args.terminal, sys.stdout):
         return 1
     try:
         serve(Bridge(mt5, args.live), sys.stdin, sys.stdout)

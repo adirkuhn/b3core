@@ -119,3 +119,6 @@ func (s Schedule) MustFlatten(t time.Time) bool {
 
 // Day names the trading day of t, as YYYY-MM-DD on the clock of Brasília.
 func (s Schedule) Day(t time.Time) string { return t.In(s.loc).Format(time.DateOnly) }
+
+// Location is the time zone of the session.
+func (s Schedule) Location() *time.Location { return s.loc }

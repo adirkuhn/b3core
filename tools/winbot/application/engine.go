@@ -82,6 +82,8 @@ type State struct {
 	Decisions   []Decision
 	TodayTrades []trade.Trade
 	Today, All  trade.Stats
+	// Analysis splits every trade of the mode, to show what works.
+	Analysis trade.Analysis
 }
 
 type command int
@@ -391,6 +393,8 @@ func (e *Engine) addBar(b market.Bar) {
 }
 
 func (e *Engine) checkExit(ctx context.Context, t market.Tick) {
+	tracked := e.pos.Track(t)
+	e.pos = &tracked
 	fill, reason, closed, err := e.broker.Exited(ctx, *e.pos, t)
 	if err != nil {
 		e.status = fmt.Sprintf("broker: %v", err)
@@ -538,9 +542,27 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	if at.IsZero() {
 		at = now
 	}
-	e.pos = &trade.Position{ID: fill.ID, Symbol: e.cfg.Symbol, Plan: plan, OpenedAt: at, Live: e.cfg.Mode == "live"}
+	e.pos = &trade.Position{ID: fill.ID, Symbol: e.cfg.Symbol, Plan: plan, OpenedAt: at, Live: e.cfg.Mode == "live",
+		Context: entryContext(a, plan, atr, d.Advice, d.Reason)}
 	d.Outcome = OutcomeOpened
 	e.log.Info("opened", "side", plan.Side, "entry", plan.Entry, "stop", plan.Stop, "target", plan.Target, "contracts", plan.Contracts)
+}
+
+// entryContext keeps the decision to enter with the trade, for the analysis
+// of what went right and wrong.
+func entryContext(a signal.Assessment, plan risk.Plan, atr float64, adv *advice.Advice, reason string) *trade.Context {
+	var votes []signal.Vote
+	for _, f := range a.Frames {
+		votes = append(votes, f.Votes...)
+	}
+	why := fmt.Sprintf("%s: all %d signs agree (score %d), ATR %.0f, stop %d points, %d contracts", plan.Side, len(votes), a.Score, atr, plan.StopPoints(), plan.Contracts)
+	if adv != nil {
+		why += fmt.Sprintf("; %s %d%%: %s", adv.Model, adv.Confidence, reason)
+	} else {
+		why += "; no advisor"
+	}
+	return &trade.Context{Why: why, Votes: votes, Score: a.Score, ATR: market.Points(math.Round(atr)),
+		StopPoints: plan.StopPoints(), Advice: adv}
 }
 
 func (e *Engine) ask(ctx context.Context, a signal.Assessment, plan risk.Plan, in signal.Input, atr float64) (advice.Advice, error) {
@@ -605,5 +627,6 @@ func (e *Engine) publishLocked() {
 		}
 	}
 	s.Today, s.All = trade.Summarize(s.TodayTrades), trade.Summarize(e.trades)
+	s.Analysis = trade.Analyze(e.trades, e.cfg.Schedule.Location())
 	e.state.Store(&s)
 }

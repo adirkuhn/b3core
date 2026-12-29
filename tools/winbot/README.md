@@ -40,33 +40,40 @@ trades of the day again, so it does not reset the daily loss.
 
 ## Install
 
-1. Install Python 3.11+ for Windows and, in this folder:
+1. Install Python 3.11+ for Windows. In the folder of the bot, such as
+   `C:\b3core-profit`, give it the MetaTrader 5 package:
 
    ```
    py -m venv .venv
    .venv\Scripts\pip install MetaTrader5
    ```
 
-   Set `mt5.python` to `.venv\Scripts\python.exe`.
 2. Build on any computer with Go: `make winbot`, and copy `bin/winbot.exe` and
-   the `bridge` folder here.
-3. `winbot init` writes `winbot.yaml` with cautious defaults. Review it.
-4. Save the key of the advisor in the Windows Credential Manager (it is never
-   in a file or on the command line):
+   the `bridge` folder there.
+3. Open MetaTrader 5, log in and add the current WIN contract to Market
+   Watch.
+4. Run `winbot`. Everything is set inside the app; there is no file to edit.
+   The first start opens the **Settings** tab with cautious defaults in
+   simulation. There:
+   - type the API key of Claude or Gemini: it is hidden and kept in the
+     Windows Credential Manager;
+   - check the risk, the session, the signs of every frame and the advisor;
+   - if MetaTrader 5 is not found by itself, give the path of its
+     `terminal64.exe`.
 
-   ```
-   winbot save-key claude     # an Anthropic API key, sk-ant-...
-   winbot save-key gemini     # and set advisor.model, such as gemini-2.5-pro
-   ```
+   Press `s` to start. When the bot cannot start, such as with no key or
+   MetaTrader 5 closed, the app stays open on Settings and tells why; fix it
+   and press `s` again. After a change, `s` restarts the bot with it (when
+   flat).
 
-   The default Claude model is `claude-opus-5-6`, which needs 30-day data
-   retention on your Anthropic account; set `advisor.model` to another, such
-   as `claude-opus-5-5`, if your account has zero retention. Every check that
-   reaches the advisor is a paid API call.
-5. Open MetaTrader 5, log in and add the current WIN contract to Market
-   Watch. `symbol: auto` picks it (the contract of the next even month, rolled
-   `roll_days` before expiry); set it by hand when a holiday moves an expiry.
-6. Run `winbot`.
+The default Claude model is `claude-opus-5-6`, which needs 30-day data
+retention on your Anthropic account; set the model to another, such as
+`claude-opus-5-5`, if your account has zero retention. For Gemini, name the
+model, such as `gemini-2.5-pro`. Every check that reaches the advisor is a
+paid API call.
+
+`symbol: auto` picks the contract of the next even month, rolled `roll_days`
+before expiry; set it by hand when a holiday moves an expiry.
 
 ## The screen
 
@@ -76,11 +83,20 @@ trades of the day again, so it does not reset the daily loss.
 - **2 Stats**: today and all trades of the mode: win and loss rate, net, gross
   profit and loss, average win and loss, payoff, profit factor, best, worst,
   max drawdown, and the trades of the day.
-- **3 Settings**: edit `winbot.yaml`. Risk settings apply at once when flat
-  and are locked while a position is open; the rest on the next start.
-- `k` kill switch (closes the position and halts the day), `f` close the
-  position, `r` resume after a kill switch (a daily loss halt stays), `q`
-  quit. Every action asks for `y`.
+- **2 Stats** also shows what works, over every trade of the mode: the
+  results by exit, hour, side and AI confidence; how far the losers went in
+  favour before the stop (and how many were 1R up), and how far the winners
+  went against. `e` exports every trade to `data\export\trades-<mode>-<time>.csv`
+  for a spreadsheet: one row a trade, with the entry, stop, target, exit, net,
+  R, the excursions, the advice and its reasons, the decision to enter and one
+  column for every sign read at the entry.
+- **3 Settings**: every setting, by section, and the API
+  keys. Enter edits a value or moves to the next choice. Risk settings apply
+  at once when flat and are locked while a position is open; the rest on the
+  next start.
+- `s` start or restart, `k` kill switch (closes the position and halts the
+  day), `f` close the position, `r` resume after a kill switch (a daily loss
+  halt stays), `q` quit. Every action asks for `y`.
 
 Logs go to `data/winbot.log`, decisions to `data/decisions-<mode>-<day>.jsonl`
 and trades to `data/trades-<mode>.jsonl`. Simulation and live keep apart.
@@ -94,13 +110,13 @@ again with the same engine and simulated fills:
 winbot replay -day 2026-12-29
 ```
 
-With `advisor.provider: none` the replay trades on the signs alone, at no API
+With the advisor provider set to `none` in Settings, the replay trades on the signs alone, at no API
 cost. Live mode always needs an advisor.
 
 ## Live mode
 
-Set `mode: live`. At the start the bot shows the account kind (demo or real)
-and your limits, and you type `LIVE`. The bridge only accepts orders when
+Choose `live` as the mode in Settings and press `s`. The app shows your limits
+and you type `LIVE`. The bridge only accepts orders when
 started that way; in simulation it refuses every order. Algo Trading must be
 on in MetaTrader 5. Try a demo account first.
 

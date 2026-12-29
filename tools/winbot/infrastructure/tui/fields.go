@@ -3,21 +3,44 @@ package tui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
 )
 
-// field is one editable setting.
+// field is one setting of winbot.yaml, or an API key, as the app edits it.
 type field struct {
-	label string
-	risk  bool
-	get   func(config.Settings) string
-	set   func(*config.Settings, string) error
+	section string
+	label   string
+	// path names the setting in winbot.yaml; empty for an API key.
+	path string
+	// risk settings apply at once when flat; the rest on the next start.
+	risk bool
+	// choices, when set, are the only values; enter moves to the next one.
+	choices []string
+	// key names the provider of an API key field, kept in the Credential
+	// Manager and never in the file.
+	key string
+	get func(config.Settings) string
+	set func(*config.Settings, string) error
 }
 
-func moneyField(label string, ptr func(*config.Settings) *string) field {
-	return field{label: label, risk: true,
+func text(section, label, path string, ptr func(*config.Settings) *string) field {
+	return field{section: section, label: label, path: path,
+		get: func(s config.Settings) string { return *ptr(&s) },
+		set: func(s *config.Settings, v string) error { *ptr(s) = v; return nil }}
+}
+
+func choice(section, label, path string, choices []string, ptr func(*config.Settings) *string) field {
+	f := text(section, label, path, ptr)
+	f.choices = choices
+	return f
+}
+
+func moneyText(section, label, path string, ptr func(*config.Settings) *string) field {
+	return field{section: section, label: label, path: path, risk: true,
 		get: func(s config.Settings) string { return *ptr(&s) },
 		set: func(s *config.Settings, v string) error {
 			if _, err := risk.ParseMoney(v); err != nil {
@@ -28,8 +51,8 @@ func moneyField(label string, ptr func(*config.Settings) *string) field {
 		}}
 }
 
-func intField(label string, isRisk bool, ptr func(*config.Settings) *int) field {
-	return field{label: label, risk: isRisk,
+func whole(section, label, path string, isRisk bool, ptr func(*config.Settings) *int) field {
+	return field{section: section, label: label, path: path, risk: isRisk,
 		get: func(s config.Settings) string { return strconv.Itoa(*ptr(&s)) },
 		set: func(s *config.Settings, v string) error {
 			n, err := strconv.Atoi(v)
@@ -41,8 +64,8 @@ func intField(label string, isRisk bool, ptr func(*config.Settings) *int) field 
 		}}
 }
 
-func int64Field(label string, ptr func(*config.Settings) *int64) field {
-	return field{label: label, risk: true,
+func whole64(section, label, path string, isRisk bool, ptr func(*config.Settings) *int64) field {
+	return field{section: section, label: label, path: path, risk: isRisk,
 		get: func(s config.Settings) string { return strconv.FormatInt(*ptr(&s), 10) },
 		set: func(s *config.Settings, v string) error {
 			n, err := strconv.ParseInt(v, 10, 64)
@@ -54,11 +77,11 @@ func int64Field(label string, ptr func(*config.Settings) *int64) field {
 		}}
 }
 
-func floatField(label string, ptr func(*config.Settings) *float64) field {
-	return field{label: label, risk: true,
+func number(section, label, path string, ptr func(*config.Settings) *float64) field {
+	return field{section: section, label: label, path: path, risk: true,
 		get: func(s config.Settings) string { return strconv.FormatFloat(*ptr(&s), 'f', -1, 64) },
 		set: func(s *config.Settings, v string) error {
-			n, err := strconv.ParseFloat(v, 64)
+			n, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64)
 			if err != nil {
 				return fmt.Errorf("%q is not a number", v)
 			}
@@ -67,27 +90,116 @@ func floatField(label string, ptr func(*config.Settings) *float64) field {
 		}}
 }
 
-func textField(label string, ptr func(*config.Settings) *string) field {
-	return field{label: label,
-		get: func(s config.Settings) string { return *ptr(&s) },
-		set: func(s *config.Settings, v string) error { *ptr(s) = v; return nil }}
+// list edits a list as values split by commas.
+func list(section, label, path string, ptr func(*config.Settings) *[]string) field {
+	return field{section: section, label: label, path: path,
+		get: func(s config.Settings) string { return strings.Join(*ptr(&s), ", ") },
+		set: func(s *config.Settings, v string) error { *ptr(s) = split(v); return nil }}
 }
 
-var fields = []field{
-	moneyField("risk per trade (R$)", func(s *config.Settings) *string { return &s.Risk.RiskPerTrade }),
-	moneyField("max daily loss (R$)", func(s *config.Settings) *string { return &s.Risk.MaxDailyLoss }),
-	intField("max contracts", true, func(s *config.Settings) *int { return &s.Risk.MaxContracts }),
-	intField("max trades a day", true, func(s *config.Settings) *int { return &s.Risk.MaxTrades }),
-	intField("max losses in a row", true, func(s *config.Settings) *int { return &s.Risk.MaxConsecutiveLosses }),
-	floatField("reward to risk (3 = 1:3)", func(s *config.Settings) *float64 { return &s.Risk.RewardRisk }),
-	moneyField("cost per contract a side", func(s *config.Settings) *string { return &s.Risk.CostPerContractSide }),
-	floatField("stop: ATR multiplier", func(s *config.Settings) *float64 { return &s.Risk.ATRMultiplier }),
-	int64Field("stop: minimum points", func(s *config.Settings) *int64 { return &s.Risk.MinStopPoints }),
-	int64Field("stop: maximum points", func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
-	intField("advisor: min confidence %", false, func(s *config.Settings) *int { return &s.Advisor.MinConfidence }),
-	textField("advisor: provider", func(s *config.Settings) *string { return &s.Advisor.Provider }),
-	textField("advisor: model", func(s *config.Settings) *string { return &s.Advisor.Model }),
-	intField("cooldown minutes", false, func(s *config.Settings) *int { return &s.CooldownMinutes }),
-	textField("mode", func(s *config.Settings) *string { return &s.Mode }),
-	textField("symbol (auto or WING27)", func(s *config.Settings) *string { return &s.Symbol }),
+func split(v string) []string {
+	out := []string{}
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// signs edits the signs of one frame. The map is copied, so that a refused
+// edit leaves the settings as they were.
+func signs(frame market.Timeframe) field {
+	name := frame.String()
+	return field{section: "Signals", label: "signs of " + name + " (off = skip)", path: "signals.frames." + name,
+		get: func(s config.Settings) string {
+			if checks, on := s.Signals.Frames[name]; on {
+				return strings.Join(checks, ", ")
+			}
+			return "off"
+		},
+		set: func(s *config.Settings, v string) error {
+			frames := make(map[string][]string, len(s.Signals.Frames))
+			for k, x := range s.Signals.Frames {
+				frames[k] = x
+			}
+			if checks := split(v); len(checks) == 0 || strings.EqualFold(v, "off") {
+				delete(frames, name)
+			} else {
+				frames[name] = checks
+			}
+			s.Signals.Frames = frames
+			return nil
+		}}
+}
+
+func apiKey(provider, label string) field {
+	return field{section: "Advisor", label: label, key: provider}
+}
+
+var frameNames = []string{"5s", "30s", "1m", "5m", "15m", "30m", "60m"}
+
+var fields = func() []field {
+	f := []field{
+		choice("General", "mode", "mode", []string{config.Simulation, config.Live, config.Replay}, func(s *config.Settings) *string { return &s.Mode }),
+		text("General", "symbol (auto or WING27)", "symbol", func(s *config.Settings) *string { return &s.Symbol }),
+		whole("General", "roll days before expiry", "roll_days", false, func(s *config.Settings) *int { return &s.RollDays }),
+		text("General", "data folder", "data_dir", func(s *config.Settings) *string { return &s.DataDir }),
+		whole("General", "cooldown minutes", "cooldown_minutes", false, func(s *config.Settings) *int { return &s.CooldownMinutes }),
+
+		moneyText("Risk", "risk per trade (R$)", "risk.risk_per_trade", func(s *config.Settings) *string { return &s.Risk.RiskPerTrade }),
+		moneyText("Risk", "max daily loss (R$)", "risk.max_daily_loss", func(s *config.Settings) *string { return &s.Risk.MaxDailyLoss }),
+		whole("Risk", "max contracts", "risk.max_contracts", true, func(s *config.Settings) *int { return &s.Risk.MaxContracts }),
+		whole("Risk", "max trades a day", "risk.max_trades", true, func(s *config.Settings) *int { return &s.Risk.MaxTrades }),
+		whole("Risk", "max losses in a row", "risk.max_consecutive_losses", true, func(s *config.Settings) *int { return &s.Risk.MaxConsecutiveLosses }),
+		number("Risk", "reward to risk (3 = 1:3)", "risk.reward_risk", func(s *config.Settings) *float64 { return &s.Risk.RewardRisk }),
+		moneyText("Risk", "cost per contract a side", "risk.cost_per_contract_side", func(s *config.Settings) *string { return &s.Risk.CostPerContractSide }),
+		number("Risk", "stop: ATR multiplier", "risk.atr_multiplier", func(s *config.Settings) *float64 { return &s.Risk.ATRMultiplier }),
+		whole64("Risk", "stop: minimum points", "risk.min_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MinStopPoints }),
+		whole64("Risk", "stop: maximum points", "risk.max_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
+
+		text("Session", "open (HH:MM)", "session.open", func(s *config.Settings) *string { return &s.Session.Open }),
+		text("Session", "close (HH:MM)", "session.close", func(s *config.Settings) *string { return &s.Session.Close }),
+		whole("Session", "no entry, first minutes", "session.no_entry_first_minutes", false, func(s *config.Settings) *int { return &s.Session.NoEntryFirstMinutes }),
+		whole("Session", "no entry, last minutes", "session.no_entry_last_minutes", false, func(s *config.Settings) *int { return &s.Session.NoEntryLastMinutes }),
+		whole("Session", "flatten before close, minutes", "session.flatten_before_close_minutes", false, func(s *config.Settings) *int { return &s.Session.FlattenBeforeCloseMinutes }),
+		list("Session", "blackouts (10:00-10:05, ...)", "session.blackouts", func(s *config.Settings) *[]string { return &s.Session.Blackouts }),
+		list("Session", "holidays (2026-12-31, ...)", "session.holidays", func(s *config.Settings) *[]string { return &s.Session.Holidays }),
+
+		choice("Signals", "trigger frame", "signals.trigger_frame", []string{"5s", "30s", "1m", "5m"}, func(s *config.Settings) *string { return &s.Signals.TriggerFrame }),
+		choice("Signals", "stop frame", "signals.stop_frame", frameNames, func(s *config.Settings) *string { return &s.Signals.StopFrame }),
+	}
+	for _, frame := range market.Frames {
+		f = append(f, signs(frame))
+	}
+	f = append(f,
+		choice("Advisor", "provider", "advisor.provider", []string{"claude", "gemini", "none"}, func(s *config.Settings) *string { return &s.Advisor.Provider }),
+		text("Advisor", "model (empty = default)", "advisor.model", func(s *config.Settings) *string { return &s.Advisor.Model }),
+		choice("Advisor", "effort (Claude)", "advisor.effort", []string{"low", "medium", "high", "xhigh", "max"}, func(s *config.Settings) *string { return &s.Advisor.Effort }),
+		whole("Advisor", "min confidence %", "advisor.min_confidence", false, func(s *config.Settings) *int { return &s.Advisor.MinConfidence }),
+		whole("Advisor", "timeout seconds", "advisor.timeout_seconds", false, func(s *config.Settings) *int { return &s.Advisor.TimeoutSeconds }),
+		apiKey("claude", "Claude API key"),
+		apiKey("gemini", "Gemini API key"),
+
+		text("MetaTrader 5", "python", "mt5.python", func(s *config.Settings) *string { return &s.MT5.Python }),
+		text("MetaTrader 5", "terminal64.exe (empty = the open one)", "mt5.terminal", func(s *config.Settings) *string { return &s.MT5.Terminal }),
+		text("MetaTrader 5", "bridge script", "mt5.bridge", func(s *config.Settings) *string { return &s.MT5.Bridge }),
+		whole("MetaTrader 5", "server offset minutes", "mt5.server_offset_minutes", false, func(s *config.Settings) *int { return &s.MT5.ServerOffsetMinutes }),
+		whole("MetaTrader 5", "poll milliseconds", "mt5.poll_millis", false, func(s *config.Settings) *int { return &s.MT5.PollMillis }),
+		whole("MetaTrader 5", "tick backlog minutes", "mt5.backlog_minutes", false, func(s *config.Settings) *int { return &s.MT5.BacklogMinutes }),
+		whole("MetaTrader 5", "order deviation points", "mt5.deviation_points", false, func(s *config.Settings) *int { return &s.MT5.DeviationPoints }),
+
+		whole64("Simulation", "slippage points", "simulation.slippage_points", false, func(s *config.Settings) *int64 { return &s.Simulate.SlippagePoints }),
+	)
+	return f
+}()
+
+// next is the choice after the current one.
+func (f field) next(current string) string {
+	for i, c := range f.choices {
+		if c == current {
+			return f.choices[(i+1)%len(f.choices)]
+		}
+	}
+	return f.choices[0]
 }

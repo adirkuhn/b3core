@@ -65,7 +65,17 @@ func Save(provider string) error {
 	if err != nil {
 		return err
 	}
-	if key, err = Check(provider, key); err != nil {
+	if err := Store(provider, key); err != nil {
+		return err
+	}
+	fmt.Println("Saved in the Windows Credential Manager.")
+	return nil
+}
+
+// Store checks and keeps the key of a provider.
+func Store(provider, key string) error {
+	key, err := Check(provider, key)
+	if err != nil {
 		return err
 	}
 	name, err := syscall.UTF16PtrFromString(Providers[provider])
@@ -77,7 +87,6 @@ func Save(provider string) error {
 	if r, _, callErr := credWrite.Call(uintptr(unsafe.Pointer(&c)), 0); r == 0 {
 		return fmt.Errorf("save the key in the Credential Manager: %w", callErr)
 	}
-	fmt.Println("Saved in the Windows Credential Manager.")
 	return nil
 }
 

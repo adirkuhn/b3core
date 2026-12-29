@@ -1,6 +1,7 @@
 package keystore_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/keystore"
@@ -17,5 +18,12 @@ func TestCheck(t *testing.T) {
 		if _, err := keystore.Check(bad[0], bad[1]); err == nil {
 			t.Errorf("Check(%q, %q) error = nil", bad[0], bad[1])
 		}
+	}
+}
+
+func TestStoreChecksTheKeyFirst(t *testing.T) {
+	err := keystore.Credentials{}.Store("claude", "not-a-key")
+	if err == nil || !strings.Contains(err.Error(), "sk-ant-") {
+		t.Errorf("Store() error = %v, want the check of the key", err)
 	}
 }

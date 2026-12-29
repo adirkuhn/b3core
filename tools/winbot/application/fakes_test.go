@@ -113,7 +113,8 @@ func (b *fakeBroker) Close(_ context.Context, pos trade.Position, last market.Ti
 }
 
 func (b *fakeBroker) Exited(_ context.Context, pos trade.Position, last market.Tick) (application.Fill, trade.ExitReason, bool, error) {
-	if b.exit != nil {
+	// The exit comes at its time, so that the ticks before it are followed.
+	if b.exit != nil && !last.At.Before(b.exit.At) {
 		fill := *b.exit
 		b.exit = nil
 		return fill, b.why, true, nil

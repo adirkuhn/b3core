@@ -5,6 +5,7 @@ package trade
 import (
 	"time"
 
+	"github.com/adirkuhn/b3core/tools/winbot/domain/advice"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
@@ -31,6 +32,35 @@ type Position struct {
 	OpenedAt time.Time
 	// Live is true when the position is in the broker, not simulated.
 	Live bool
+	// MaxFavorable and MaxAdverse are the most points the position went in
+	// its favour and against it while open.
+	MaxFavorable, MaxAdverse market.Points
+	// Context is why the bot entered.
+	Context *Context
+}
+
+// Context is the decision to enter: what every sign read, how volatile the
+// market was and what the advisor answered.
+type Context struct {
+	// Why sums up the decision in one line.
+	Why   string
+	Votes []signal.Vote
+	Score int
+	// ATR is of the stop frame; StopPoints the distance to the stop.
+	ATR, StopPoints market.Points
+	Advice          *advice.Advice
+}
+
+// Track notes how far a tick takes the position in its favour and against it.
+func (p Position) Track(t market.Tick) Position {
+	price := p.exitPrice(t)
+	if price == 0 {
+		return p
+	}
+	move := (price - p.Plan.Entry) * market.Points(p.Plan.Side)
+	p.MaxFavorable = max(p.MaxFavorable, move)
+	p.MaxAdverse = max(p.MaxAdverse, -move)
+	return p
 }
 
 // exitPrice is the price the position closes at: the bid for a long, the ask
@@ -85,3 +115,11 @@ type Trade struct {
 
 // Win tells whether the trade made money.
 func (t Trade) Win() bool { return t.Net > 0 }
+
+// R is the result in units of the risk taken: -1 is a full stop.
+func (t Trade) R() float64 {
+	if t.Plan.Risk <= 0 {
+		return 0
+	}
+	return float64(t.Net) / float64(t.Plan.Risk)
+}

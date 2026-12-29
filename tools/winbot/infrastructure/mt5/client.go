@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,6 +31,12 @@ type Client struct {
 	next    int64
 	timeout time.Duration
 	closer  func() error
+
+	// stderrDone closes when the error output of the bridge ends; lastErr is
+	// its last line.
+	stderrDone chan struct{}
+	errMu      sync.Mutex
+	lastErr    string
 }
 
 // ErrBridgeGone means the bridge program stopped.
@@ -37,7 +44,32 @@ var ErrBridgeGone = errors.New("the MetaTrader 5 bridge stopped")
 
 // NewClient speaks with a bridge over a reader and a writer.
 func NewClient(r io.Reader, w io.Writer, timeout time.Duration) *Client {
-	c := &Client{w: w, lines: make(chan []byte, 16), done: make(chan struct{}), timeout: timeout, closer: func() error { return nil }}
+	return newClient(r, w, nil, timeout, nil)
+}
+
+// newClient also reads the error output of the bridge, to the log and to the
+// error given when the bridge stops.
+func newClient(r io.Reader, w io.Writer, stderr io.Reader, timeout time.Duration, log *slog.Logger) *Client {
+	c := &Client{w: w, lines: make(chan []byte, 16), done: make(chan struct{}), timeout: timeout,
+		closer: func() error { return nil }, stderrDone: make(chan struct{})}
+	go func() {
+		defer close(c.stderrDone)
+		if stderr == nil {
+			return
+		}
+		scan := bufio.NewScanner(stderr)
+		for scan.Scan() {
+			line := strings.TrimSpace(scan.Text())
+			if log != nil {
+				log.Warn("bridge", "line", line)
+			}
+			if line != "" {
+				c.errMu.Lock()
+				c.lastErr = line
+				c.errMu.Unlock()
+			}
+		}
+	}()
 	go func() {
 		defer close(c.done)
 		scan := bufio.NewScanner(r)
@@ -51,8 +83,10 @@ func NewClient(r io.Reader, w io.Writer, timeout time.Duration) *Client {
 
 // Start runs the bridge with python. With live false the bridge refuses
 // every order.
-func Start(python, script string, live bool, timeout time.Duration, log *slog.Logger) (*Client, error) {
-	cmd := exec.Command(python, bridgeArgs(script, live)...)
+// terminal, when set, is the terminal64.exe to open; otherwise MetaTrader 5
+// finds the one running.
+func Start(python, script, terminal string, live bool, timeout time.Duration, log *slog.Logger) (*Client, error) {
+	cmd := exec.Command(python, bridgeArgs(script, live, terminal)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -68,13 +102,7 @@ func Start(python, script string, live bool, timeout time.Duration, log *slog.Lo
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start the bridge: %w", err)
 	}
-	go func() {
-		scan := bufio.NewScanner(stderr)
-		for scan.Scan() {
-			log.Warn("bridge", "line", scan.Text())
-		}
-	}()
-	c := NewClient(stdout, stdin, timeout)
+	c := newClient(stdout, stdin, stderr, timeout, log)
 	c.closer = func() error {
 		_ = stdin.Close()
 		wait := make(chan error, 1)
@@ -91,12 +119,34 @@ func Start(python, script string, live bool, timeout time.Duration, log *slog.Lo
 
 // bridgeArgs runs python isolated (-I): no PYTHON variables, no user site and
 // not the folder of the script on the path.
-func bridgeArgs(script string, live bool) []string {
+func bridgeArgs(script string, live bool, terminal string) []string {
 	args := []string{"-I", script}
 	if live {
 		args = append(args, "--live")
 	}
+	if terminal != "" {
+		args = append(args, "--terminal", terminal)
+	}
 	return args
+}
+
+// why tells the last error of a bridge that stopped, with a hint when the
+// MetaTrader5 package is missing.
+func (c *Client) why() string {
+	select {
+	case <-c.stderrDone:
+	case <-time.After(time.Second):
+	}
+	c.errMu.Lock()
+	defer c.errMu.Unlock()
+	if c.lastErr == "" {
+		return ""
+	}
+	out := ": " + c.lastErr
+	if strings.Contains(c.lastErr, "No module named 'MetaTrader5'") {
+		out += ". Create a venv with the package (py -m venv .venv, then .venv\\Scripts\\pip install MetaTrader5) and set mt5.python to .venv\\Scripts\\python.exe"
+	}
+	return out
 }
 
 // Close stops the bridge.
@@ -136,11 +186,18 @@ func (c *Client) Call(ctx context.Context, op string, args map[string]any, out a
 		case <-timer.C:
 			return fmt.Errorf("%s: the bridge did not answer in %s", op, c.timeout)
 		case <-c.done:
-			return fmt.Errorf("%s: %w", op, ErrBridgeGone)
+			return fmt.Errorf("%s: %w%s", op, ErrBridgeGone, c.why())
 		case raw := <-c.lines:
 			var a answer
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return fmt.Errorf("%s: bad answer: %w", op, err)
+			}
+			if a.ID == nil && !a.OK && a.Error != "" {
+				// The bridge's own failure, such as no terminal, before it stops.
+				c.errMu.Lock()
+				c.lastErr = a.Error
+				c.errMu.Unlock()
+				continue
 			}
 			if a.ID == nil || *a.ID != id {
 				continue

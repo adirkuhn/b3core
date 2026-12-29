@@ -134,3 +134,25 @@ class BridgeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartTest(unittest.TestCase):
+    def test_initialize_with_and_without_path(self):
+        calls = []
+
+        class T:
+            def initialize(self, *args, **kw):
+                calls.append((args, kw))
+                return False
+
+            def last_error(self):
+                return (-6, "Terminal: Authorization failed")
+
+        out = io.StringIO()
+        self.assertFalse(mt5bridge.connect(T(), "", out))
+        self.assertFalse(mt5bridge.connect(T(), r"C:\MT5\terminal64.exe", out))
+        self.assertEqual(calls, [((), {}), ((r"C:\MT5\terminal64.exe",), {})])
+        first = json.loads(out.getvalue().splitlines()[0])
+        self.assertIsNone(first["id"])
+        self.assertIn("Authorization failed", first["error"])
+        self.assertIn("open MetaTrader 5", first["error"])

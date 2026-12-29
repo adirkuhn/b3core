@@ -119,3 +119,15 @@ func TestUnknownCommand(t *testing.T) {
 		t.Error("unknown command accepted")
 	}
 }
+
+// The first start writes the settings, so that everything is set in the app.
+func TestFirstStartWritesTheSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "winbot.yaml")
+	err := run([]string{"-config", path, "-no-screen"}, strings.NewReader(""), &bytes.Buffer{})
+	if err == nil {
+		t.Fatal("started without an advisor key")
+	}
+	if _, statErr := config.Load(path); statErr != nil {
+		t.Errorf("no settings written: %v", statErr)
+	}
+}

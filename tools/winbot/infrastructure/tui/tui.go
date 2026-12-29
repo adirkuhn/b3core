@@ -30,6 +30,19 @@ type Controller interface {
 // SaveFunc writes new settings to winbot.yaml.
 type SaveFunc func(config.Settings) error
 
+// Runner starts and stops the bot from the app, with the settings as saved.
+// A live start needs the trader to have typed LIVE.
+type Runner interface {
+	Start(s config.Settings, liveConfirmed bool) (Controller, error)
+	Stop()
+}
+
+// KeyStore keeps the API keys of the advisors, out of winbot.yaml.
+type KeyStore interface {
+	Has(provider string) bool
+	Store(provider, key string) error
+}
+
 type tab int
 
 const (
@@ -60,6 +73,14 @@ type Model struct {
 	confirm  confirm
 	message  string
 	width    int
+	height   int
+	keys     KeyStore
+	runner   Runner
+
+	export func() (string, error)
+
+	// typingLive waits for LIVE before a live start.
+	typingLive bool
 
 	field   int
 	editing bool
@@ -67,8 +88,70 @@ type Model struct {
 }
 
 // New builds the screen.
-func New(ctl Controller, settings config.Settings, save SaveFunc) Model {
-	return Model{ctl: ctl, settings: settings, save: save, state: ctl.State(), width: 100}
+func New(ctl Controller, settings config.Settings, save SaveFunc, keys KeyStore) Model {
+	return NewApp(ctl, nil, settings, save, keys)
+}
+
+// NewApp builds the screen with a runner, so that the bot starts and restarts
+// inside it. ctl is nil while the bot is not running.
+func NewApp(ctl Controller, runner Runner, settings config.Settings, save SaveFunc, keys KeyStore) Model {
+	m := Model{ctl: ctl, runner: runner, settings: settings, save: save, keys: keys, width: 100, height: 40}
+	m.state = m.read()
+	return m
+}
+
+// read is what the bot knows, or the settings while it is not running.
+func (m Model) read() application.State {
+	if m.ctl != nil {
+		return m.ctl.State()
+	}
+	limits, _ := m.settings.Limits()
+	now := time.Now()
+	return application.State{Mode: m.settings.Mode, Symbol: m.settings.SymbolOn(now), Now: now, Limits: limits, Status: "not running: press s to start"}
+}
+
+// WithExport lets e write every trade to a CSV file; it returns the path.
+func (m Model) WithExport(export func() (string, error)) Model {
+	m.export = export
+	return m
+}
+
+// Begin starts the bot when the app opens, unless it is live, which waits for
+// s and LIVE typed.
+func (m Model) Begin() Model {
+	if m.runner == nil {
+		return m
+	}
+	if m.settings.Mode == config.Live {
+		m.message = "live mode: press s and type LIVE to start"
+		return m
+	}
+	m.start(false)
+	return m
+}
+
+// start stops the bot if it runs and starts it with the saved settings.
+func (m *Model) start(liveConfirmed bool) {
+	if m.ctl != nil {
+		m.runner.Stop()
+		m.ctl = nil
+	}
+	c, err := m.runner.Start(m.settings, liveConfirmed)
+	if err != nil {
+		m.state = m.read()
+		m.tab, m.message = tabSettings, "The bot did not start: "+err.Error()
+		return
+	}
+	m.ctl = c
+	m.state = m.read()
+	m.tab, m.message = tabTrading, "started in "+m.settings.Mode
+}
+
+// Settings opens on the settings tab, as at the first start or when the bot
+// could not start.
+func (m Model) Settings(message string) Model {
+	m.tab, m.message = tabSettings, message
+	return m
 }
 
 // Init starts the refresh.
@@ -82,10 +165,10 @@ func refresh() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tickMsg:
-		m.state = m.ctl.State()
+		m.state = m.read()
 		return m, refresh()
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
+		m.width, m.height = msg.Width, msg.Height
 		return m, nil
 	case tea.KeyMsg:
 		return m.key(msg)
@@ -94,6 +177,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.typingLive {
+		return m.liveKey(k)
+	}
 	if m.editing {
 		return m.editKey(k)
 	}
@@ -103,6 +189,10 @@ func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.confirm = confirmNone
 		if key != "y" {
 			m.message = "cancelled"
+			return m, nil
+		}
+		if m.ctl == nil && action != confirmQuit {
+			m.message = "the bot is not running"
 			return m, nil
 		}
 		switch action {
@@ -136,7 +226,32 @@ func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.confirm = confirmFlatten
 			m.message = "close the position at market? y/n"
 		}
+	case "e":
+		if m.export == nil {
+			return m, nil
+		}
+		if path, err := m.export(); err != nil {
+			m.message = "export failed: " + err.Error()
+		} else {
+			m.message = "trades exported to " + path
+		}
+	case "s":
+		switch {
+		case m.runner == nil:
+		case m.state.Position != nil:
+			m.message = "close the position before restarting"
+		case m.settings.Mode == config.Live:
+			limits, _ := m.settings.Limits()
+			m.typingLive, m.input = true, ""
+			m.message = fmt.Sprintf("LIVE: real orders, risk %s a trade, %s a day, %d contracts at most. type LIVE and enter, esc cancels",
+				limits.RiskPerTrade, limits.MaxDailyLoss, limits.MaxContracts)
+		default:
+			m.start(false)
+		}
 	case "r":
+		if m.ctl == nil {
+			return m, nil
+		}
 		m.ctl.Resume()
 		m.message = "resume asked: a halt by the daily loss stays for the day"
 	case "q", "ctrl+c":
@@ -157,7 +272,37 @@ func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.message = "close the position before changing the risk"
 				return m, nil
 			}
-			m.editing, m.input = true, f.get(m.settings)
+			switch {
+			case f.choices != nil:
+				m.message = m.commit(f, f.next(f.get(m.settings)))
+			case f.key != "":
+				m.editing, m.input = true, ""
+			default:
+				m.editing, m.input = true, f.get(m.settings)
+			}
+		}
+	}
+	return m, nil
+}
+
+func (m Model) liveKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch k.Type {
+	case tea.KeyEsc:
+		m.typingLive, m.message = false, "cancelled"
+	case tea.KeyEnter:
+		m.typingLive = false
+		if m.input != "LIVE" {
+			m.message = "live mode not confirmed"
+			return m, nil
+		}
+		m.start(true)
+	case tea.KeyBackspace:
+		if r := []rune(m.input); len(r) > 0 {
+			m.input = string(r[:len(r)-1])
+		}
+	case tea.KeyRunes:
+		if len(m.input) < 10 {
+			m.input += string(k.Runes)
 		}
 	}
 	return m, nil
@@ -180,17 +325,38 @@ func (m Model) editKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.editing, m.message = false, "not changed"
 	case tea.KeyEnter:
 		m.editing = false
-		m.message = m.commit(fields[m.field], m.input)
+		f := fields[m.field]
+		if f.key != "" {
+			m.message = m.storeKey(f.key, m.input)
+			m.input = ""
+		} else {
+			m.message = m.commit(f, m.input)
+		}
 	case tea.KeyBackspace:
 		if r := []rune(m.input); len(r) > 0 {
 			m.input = string(r[:len(r)-1])
 		}
 	case tea.KeyRunes, tea.KeySpace:
-		if len(m.input) < 40 {
+		limit := 200
+		if fields[m.field].key != "" {
+			limit = 600
+		}
+		if len(m.input)+len(string(k.Runes)) <= limit {
 			m.input += string(k.Runes)
 		}
 	}
 	return m, nil
+}
+
+// storeKey keeps an API key; it is never shown or written to the file.
+func (m *Model) storeKey(provider, key string) string {
+	if m.keys == nil {
+		return "no key store"
+	}
+	if err := m.keys.Store(provider, strings.TrimSpace(key)); err != nil {
+		return "key not saved: " + err.Error()
+	}
+	return provider + " key saved in the Credential Manager: applies on the next start"
 }
 
 // commit applies an edit: the file first, then the limits of the engine.
@@ -202,12 +368,15 @@ func (m *Model) commit(f field, value string) string {
 	if err := next.Validate(); err != nil {
 		return "not saved: " + err.Error()
 	}
+	if m.save == nil {
+		return "not saved: no settings file"
+	}
 	if err := m.save(next); err != nil {
 		return "not saved: " + err.Error()
 	}
 	m.settings = next
-	if !f.risk {
-		return "saved: applies on the next start"
+	if !f.risk || m.ctl == nil {
+		return "saved: press s to start or restart with it"
 	}
 	limits, _ := next.Limits()
 	if err := m.ctl.SetLimits(limits); err != nil {
@@ -270,7 +439,10 @@ func (m Model) View() string {
 	if m.message != "" {
 		b.WriteString(warn.Render(plain(m.message)) + "\n")
 	}
-	b.WriteString(faint.Render("k kill switch · f flatten · r resume · 1-3 tabs · q quit · status: " + plain(s.Status)))
+	if m.typingLive {
+		b.WriteString("> " + plain(m.input) + "▏\n")
+	}
+	b.WriteString(faint.Render("s start · k kill switch · f flatten · r resume · 1-3 tabs · q quit · status: " + plain(s.Status)))
 	return b.String()
 }
 
@@ -340,6 +512,9 @@ func (m Model) trading(b *strings.Builder) {
 		if d.AdviceErr != "" {
 			line += " · " + d.AdviceErr
 		}
+		if len(d.Against) > 0 {
+			line += " · against: " + strings.Join(d.Against, "; ")
+		}
 		b.WriteString(cut(plain(line), m.width) + "\n")
 	}
 }
@@ -387,6 +562,28 @@ func (m Model) stats(b *strings.Builder) {
 	if len(s.TodayTrades) == 0 {
 		b.WriteString("none yet\n")
 	}
+	analysis(b, s.Analysis)
+}
+
+// analysis shows what works and what does not, over every trade of the mode.
+func analysis(b *strings.Builder, a trade.Analysis) {
+	b.WriteString("\n" + title.Render("What works") + faint.Render("  e export every trade to CSV, with the signs and the advice at the entry") + "\n")
+	groups := []struct {
+		name   string
+		groups []trade.Group
+	}{{"By exit", a.ByExit}, {"By hour", a.ByHour}, {"By side", a.BySide}, {"By AI confidence", a.ByConfidence}}
+	for _, g := range groups {
+		if len(g.groups) == 0 {
+			continue
+		}
+		parts := make([]string, 0, len(g.groups))
+		for _, x := range g.groups {
+			parts = append(parts, fmt.Sprintf("%s %d · %.0f%% · %s", x.Key, x.Stats.Trades, x.Stats.WinRate, money(x.Stats.Net)))
+		}
+		fmt.Fprintf(b, "%-17s %s\n", g.name, strings.Join(parts, "   "))
+	}
+	fmt.Fprintf(b, "losers went %.1fR in favour on average; %d losers were 1R up before the stop\n", a.LoserFavorableR, a.LosersUpOneR)
+	fmt.Fprintf(b, "winners went %.1fR against on average · %.0f minutes a trade\n", a.WinnerAdverseR, a.AverageMinutes)
 }
 
 func statsBlock(b *strings.Builder, name string, s trade.Stats) {
@@ -404,16 +601,49 @@ func tradeLine(t trade.Trade) string {
 }
 
 func (m Model) settingsView(b *strings.Builder) {
-	b.WriteString(faint.Render("↑↓ choose · enter edit · esc cancel. Risk applies at once when flat; the rest on the next start.") + "\n\n")
-	for i, f := range fields {
-		value := f.get(m.settings)
-		if m.editing && i == m.field {
-			value = m.input + "▏"
+	b.WriteString(faint.Render("↑↓ choose · enter edit or next choice · esc cancel. Risk applies at once when flat; the rest on the next start.") + "\n\n")
+	// Leave room for the header, the help and the footer.
+	rows := max(m.height-10, 5)
+	first := min(max(m.field-rows/2, 0), max(len(fields)-rows, 0))
+	section := ""
+	if first > 0 {
+		section = fields[first-1].section
+	}
+	for i := first; i < len(fields) && i < first+rows; i++ {
+		f := fields[i]
+		if f.section != section {
+			section = f.section
+			b.WriteString(title.Render(section) + "\n")
 		}
-		line := fmt.Sprintf("%-28s %s", f.label, value)
+		value := m.value(f)
+		if m.editing && i == m.field {
+			value = m.input
+			if f.key != "" {
+				value = strings.Repeat("•", min(len([]rune(m.input)), 20))
+			}
+			value += "▏"
+		}
+		if f.choices != nil {
+			value += faint.Render("  (" + strings.Join(f.choices, " / ") + ")")
+		}
+		mark := "  "
+		if i == m.field {
+			mark = "▶ "
+		}
+		line := fmt.Sprintf("%s%-32s %s", mark, f.label, plain(value))
 		if i == m.field {
 			line = chosen.Render(line)
 		}
 		b.WriteString(line + "\n")
 	}
+}
+
+func (m Model) value(f field) string {
+	if f.key == "" {
+		return f.get(m.settings)
+	}
+	if m.keys != nil && m.keys.Has(f.key) {
+		return "saved"
+	}
+	return "not saved"
 }
