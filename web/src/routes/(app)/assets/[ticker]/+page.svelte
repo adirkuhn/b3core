@@ -112,7 +112,10 @@
 	let chosen = $state<string>();
 	let odds = $state<Odds>('theoretical');
 	const listed = $derived(suggestions && sortByOdds(suggestions, odds));
-	const picked = $derived(suggestions?.find((s) => s.id === chosen));
+	let liveChosen = $state<Schemas['Suggestion']>();
+	const picked = $derived(
+		liveChosen && liveChosen.id === chosen ? liveChosen : suggestions?.find((s) => s.id === chosen)
+	);
 	const idea = $derived(picked?.levels);
 	let drawing = $state<HTMLElement>();
 
@@ -331,7 +334,18 @@
 					<button type="button" onclick={suggestLive} disabled={liveAction.busy}>{t('live.find')}</button>
 				</div>
 				<Notice error={liveAction.error} />
-				{#if liveIdeas}<LiveIdeas ideas={liveIdeas} spreads={stats?.spreads} />{/if}
+				{#if liveIdeas}
+					<LiveIdeas
+						ideas={liveIdeas}
+						spreads={stats?.spreads}
+						quote={fresh}
+						{chosen}
+						onchoose={(card) => {
+							liveChosen = card;
+							show(card.id);
+						}}
+					/>
+				{/if}
 			{/if}
 			{#if suggestions?.length}
 				<div class="row">

@@ -88,3 +88,12 @@ export const illiquidSpread = 0.1;
 
 export const illiquid = (stat: Schemas['SpreadStat'] | undefined) =>
 	stat?.median !== undefined && stat.median > illiquidSpread;
+
+/**
+ * An idea at the prices of Profit in the shape of a saved one, for its card:
+ * it is not saved, so its id only names it in the page.
+ */
+export function liveCard(idea: Schemas['LiveIdea'], i: number, quotedAt: string): Schemas['Suggestion'] {
+	const { priced: _priced, ...rest } = idea;
+	return { ...rest, id: `live-${i}`, uri: '', status: 'open', created_at: quotedAt };
+}

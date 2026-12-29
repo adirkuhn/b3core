@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/svelte';
-import { expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { expect, it, vi } from 'vitest';
 import type { Schemas } from '#lib/api/client.ts';
 import LiveIdeas from './LiveIdeas.svelte';
 
@@ -28,7 +28,10 @@ const ideas: Schemas['LiveIdeas'] = {
 			],
 			cost: 1.35,
 			breakevens: [42.35],
-			levels: { entry: 1.35 },
+			levels: { entry: 1.35, target_upper: 44, stop_lower: 39 },
+			max_profit: 1.65,
+			max_loss: 1.35,
+			plan: { exit_by: '2027-01-08', take_profit: 2.5 },
 			prob_chart: 0.75,
 			prob_theoretical: 0.41
 		}
@@ -37,9 +40,9 @@ const ideas: Schemas['LiveIdeas'] = {
 
 it('shows each leg with where its price came from, and the three odds apart', () => {
 	render(LiveIdeas, { props: { ideas } });
-	expect(screen.getByText('PETRA41')).toBeTruthy();
-	expect(screen.getByText('2.10')).toBeTruthy();
-	expect(screen.getByText('close')).toBeTruthy();
+	const legs = screen.getAllByRole('listitem').map((li) => li.textContent);
+	expect(legs[0]).toMatch(/PETRA41.*2\.10.*Profit, /);
+	expect(legs[1]).toMatch(/PETRA44.*0\.75.*close/);
 	expect(screen.getByText(/You pay/)).toBeTruthy();
 	expect(screen.getByText('75%')).toBeTruthy();
 	expect(screen.getByText('41%')).toBeTruthy();
@@ -55,4 +58,17 @@ it('warns of a leg whose book was thin over the minutes kept', () => {
 	const spreads = new Map([['PETRA44', { ticker: 'PETRA44', minutes: 300, both_sides: 200, median: 0.15 }]]);
 	render(LiveIdeas, { props: { ideas, spreads } });
 	expect(screen.getByText('thin book: median spread 15.0%')).toBeTruthy();
+});
+
+it('shows a live idea in the card of every idea, without the actions of a saved one', async () => {
+	const onchoose = vi.fn();
+	render(LiveIdeas, { props: { ideas, onchoose } });
+	expect(screen.getByRole('region', { name: 'Plan' })).toBeTruthy();
+	expect(screen.getByText(/^Profit, /)).toBeTruthy();
+	expect(screen.queryByRole('button', { name: 'I executed this' })).toBeNull();
+	expect(screen.queryByRole('button', { name: 'Ignore' })).toBeNull();
+	await fireEvent.click(screen.getByRole('button', { name: 'Show on the chart' }));
+	expect(onchoose).toHaveBeenCalledWith(
+		expect.objectContaining({ id: 'live-0', structure: 'bull_call_spread' })
+	);
 });

@@ -5,13 +5,14 @@
 	import Info from '#lib/components/Info.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatMoney, formatPercent, formatWhole } from '#lib/i18n/format.ts';
+	import { formatMoney, formatPercent, formatTime, formatWhole } from '#lib/i18n/format.ts';
 	import { formatDay, formatPrice, formatShare, scopeName, structureHelp, structureName } from './format.ts';
 	import Distances from './Distances.svelte';
 	import Payoff from './Payoff.svelte';
 	import { isEngineStructure } from './ideas.ts';
 	import { fitUnits, lot } from './sizing.ts';
 	import { outlookLines } from './outlook.ts';
+	import { illiquid } from '#lib/realtime/live.ts';
 
 	type Props = {
 		suggestion: Schemas['Suggestion'];
@@ -22,8 +23,10 @@
 		named?: boolean;
 		/** The delayed quote, only while it is newer than the last close. */
 		quote?: Schemas['DelayedQuote'] | undefined;
+		/** An idea at the prices of Profit: where each leg was priced. It is not saved, so it is not executed or ignored. */
+		live?: { priced: Schemas['LiveLegPrice'][]; spreads?: Map<string, Schemas['SpreadStat']> | undefined };
 	};
-	let { suggestion, chosen = false, onchoose, size = 100, named = false, quote }: Props = $props();
+	let { suggestion, chosen = false, onchoose, size = 100, named = false, quote, live }: Props = $props();
 
 	const action = new Action();
 	let decided = $state<Schemas['SuggestionStatus']>();
@@ -207,7 +210,7 @@
 		{/if}
 	</div>
 	<ul>
-		{#each suggestion.legs as leg (leg.ticker)}
+		{#each suggestion.legs as leg, j (leg.ticker)}
 			<li>
 				{t(leg.side === 'buy' ? 'idea.buy' : 'idea.sell')}
 				{formatWhole(units * (leg.quantity ?? 1))}
@@ -218,6 +221,7 @@
 					})}{/if}
 				{t('idea.at', { price: formatPrice(leg.price) })}
 				{#if leg.expiry}{t('idea.later', { day: formatDay(leg.expiry) })}{/if}
+				{#if live}{@render source(live.priced[j], live.spreads?.get(leg.ticker))}{/if}
 			</li>
 		{/each}
 	</ul>
@@ -355,7 +359,9 @@
 		</div>
 	</div>
 	<div class="end">
-		{#if status === 'open'}
+		{#if live}
+			<!-- Not saved: it is executed or ignored from the idea of the list. -->
+		{:else if status === 'open'}
 			{#if executing}
 				<form class="stack" onsubmit={execute}>
 					<label class="check">
@@ -457,7 +463,32 @@
 	<Notice error={action.error} />
 </article>
 
+{#snippet source(priced: Schemas['LiveLegPrice'] | undefined, spread: Schemas['SpreadStat'] | undefined)}
+	<span class={['source', { profit: priced?.priced === 'profit' }]}>
+		{priced?.priced === 'profit' && priced.quoted_at
+			? t('live.priced_profit', { time: formatTime(priced.quoted_at) })
+			: t('live.priced_close')}
+	</span>
+	{#if illiquid(spread)}
+		<span class="thin">{t('live.illiquid', { value: formatPercent(spread?.median ?? 0) })}</span>
+	{/if}
+{/snippet}
+
 <style>
+	.source {
+		margin-left: 0.4rem;
+		color: var(--muted);
+		font-size: 0.85em;
+	}
+	.source.profit {
+		color: var(--ink);
+		font-weight: 600;
+	}
+	.thin {
+		margin-left: 0.4rem;
+		color: var(--fall-text);
+		font-size: 0.85em;
+	}
 	.outlook {
 		display: grid;
 		gap: 0.15rem;
