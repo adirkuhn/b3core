@@ -764,11 +764,13 @@ paths:
     get:
       tags: [market]
       operationId: listSignals
-      summary: List the setups of the last ten sessions in every liquid share
+      summary: List the setups of the last ten sessions in the most traded stocks and those you watch
       description: >-
-        The signals job scans every stock and fund whose average traded value reaches signals.min_liquidity after each
-        session, for every setup. A signal stays in the list for the ten sessions in which a close beyond its level can
-        still confirm it. Newest first. It is no investment advice.
+        The signals job scans every stock, funds left out, whose average traded value reaches signals.min_liquidity
+        after each session, for every setup. The list shows the signals of the signals.top_shares stocks of the highest
+        average traded value, 50 by default, and of the stocks of your watchlist, which come first; then newest first.
+        A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it. It is
+        no investment advice.
       security: [{ session: [] }, { apiKey: [] }]
       parameters:
         - name: setup
@@ -3914,9 +3916,10 @@ components:
       type: object
       description: A setup that the scan after a session found in a liquid share. It is no investment advice
       additionalProperties: false
-      required: [uri, ticker, name, setup, close, liquidity]
+      required: [uri, ticker, name, setup, close, liquidity, watched]
       properties:
         uri: { type: string, maxLength: 120 }
+        watched: { type: boolean, description: The share is in your watchlist }
         ticker: { $ref: "#/components/schemas/Ticker" }
         name: { type: string, maxLength: 300 }
         setup: { $ref: "#/components/schemas/Setup" }
@@ -3929,7 +3932,7 @@ components:
       example: { uri: "urn:b3lab:signal:PETR4:rsi_early_breakout:bullish:2026-12-18", ticker: PETR4, name: PETROBRAS PN,
         setup: { name: rsi_early_breakout, direction: bullish, date: "2026-12-18", level: 38.5, status: pending,
           rsi_line: { from: { date: "2026-10-01", value: 68.2 }, to: { date: "2026-12-18", value: 51.4 } } },
-        close: 37.2, liquidity: 1250000000, distance: -0.0338 }
+        close: 37.2, liquidity: 1250000000, distance: -0.0338, watched: true }
     SignalPage:
       type: object
       additionalProperties: false

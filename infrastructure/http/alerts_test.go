@@ -22,17 +22,18 @@ import (
 type fakeAlerts struct {
 	*fakes
 	filter chart.SignalFilter
+	reader identity.Identity
 	saved  appalerts.SaveRuleInput
 }
 
-func (f *fakeAlerts) List(_ context.Context, filter chart.SignalFilter) ([]chart.ListedSignal, int, error) {
-	f.filter = filter
+func (f *fakeAlerts) List(_ context.Context, user identity.Identity, filter chart.SignalFilter) ([]chart.ListedSignal, int, error) {
+	f.filter, f.reader = filter, user
 	level := 40.0
 	day := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
 	return []chart.ListedSignal{{Signal: chart.Signal{Ticker: "PETR4", Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bullish,
 		Date: day, Level: &level, Status: chart.SetupConfirmed, ConfirmedOn: new(day.AddDate(0, 0, 3)),
 		Line: &chart.Line{From: chart.Point{Date: day.AddDate(0, 0, -30), Price: 68.234}, To: chart.Point{Date: day, Price: 51.4}}}},
-		Name: "PETROBRAS PN", Close: 41, Liquidity: 1.25e9}}, 3, f.err
+		Name: "PETROBRAS PN", Close: 41, Liquidity: 1.25e9, Watched: true}}, 3, f.err
 }
 
 func (f *fakeAlerts) Get(context.Context, identity.Identity) (alerts.Rule, error) {
@@ -128,12 +129,13 @@ func TestSignalsShowTheDistanceToTheLevel(t *testing.T) {
 	f := newFakes()
 	r, w := withSession(jsonRequest("GET", "/api/v1/signals?direction=bearish&cursor=1", "")), httptest.NewRecorder()
 	f.api(t).ServeHTTP(w, r)
-	for _, want := range []string{`"distance":0.025`, `"confirmed_on":"2026-12-21"`, `"value":68.23`, `"next_cursor":"2"`, `"name":"PETROBRAS PN"`} {
+	for _, want := range []string{`"distance":0.025`, `"confirmed_on":"2026-12-21"`, `"value":68.23`, `"next_cursor":"2"`, `"name":"PETROBRAS PN"`,
+		`"watched":true`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("body %s lacks %s", w.Body, want)
 		}
 	}
-	if f.alerts.filter.Direction != chart.Bearish || f.alerts.filter.Offset != 1 || f.alerts.filter.Setup != "" {
+	if f.alerts.filter.Direction != chart.Bearish || f.alerts.filter.Offset != 1 || f.alerts.filter.Setup != "" || f.alerts.reader != f.user {
 		t.Errorf("filter = %+v", f.alerts.filter)
 	}
 }

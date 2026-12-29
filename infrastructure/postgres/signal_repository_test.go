@@ -18,8 +18,8 @@ func resetSignals(t *testing.T) {
 	exec(t, pgtest.ConnectAsAdmin(t), "TRUNCATE chart_signals")
 }
 
-// tradedDays stores sessions of a stock and a fund; the stock trades ten
-// times more than the fund.
+// tradedDays stores sessions of two stocks and a fund; ABCD3 trades five
+// times more than EFGH3 and ten times more than the fund.
 func tradedDays(t *testing.T, dates ...time.Time) {
 	t.Helper()
 	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
@@ -27,6 +27,8 @@ func tradedDays(t *testing.T, dates ...time.Time) {
 			day := market.Day{Date: date, Assets: []market.AssetBar{
 				{Asset: market.Asset{Ticker: "ABCD3", ISIN: "BRABCD3", Name: "ABCD ON", Class: "ON", Kind: market.Stock},
 					Bar: chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 5e6}},
+				{Asset: market.Asset{Ticker: "EFGH3", ISIN: "BREFGH3", Name: "EFGH ON", Class: "ON", Kind: market.Stock},
+					Bar: chart.Bar{Date: date, Open: 20, High: 22, Low: 19, Close: 21, Volume: 1e6}},
 				{Asset: market.Asset{Ticker: "XFUN11", ISIN: "BRXFUN11", Name: "XFUN", Class: "CI", Kind: market.Fund},
 					Bar: chart.Bar{Date: date, Open: 10, High: 12, Low: 9, Close: 11, Volume: 5e5}},
 				{Asset: market.Asset{Ticker: "IBOV11", ISIN: "BRIBOV11", Name: "IBOVESPA", Class: "", Kind: market.Index},
@@ -45,7 +47,8 @@ func TestLiquidSharesOfASession(t *testing.T) {
 	tradedDays(t, thursday, friday)
 	var r postgres.SignalRepository
 	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
-		for minimum, want := range map[float64][]string{1e6: {"ABCD3"}, 1e5: {"ABCD3", "XFUN11"}, 1e7: nil} {
+		// Only stocks are scanned: the fund is left out however much it trades.
+		for minimum, want := range map[float64][]string{2e6: {"ABCD3"}, 1e5: {"ABCD3", "EFGH3"}, 1e7: nil} {
 			got, err := r.Liquid(ctx, friday, 21, minimum)
 			if err != nil {
 				return err
@@ -70,7 +73,7 @@ func TestSignalRepositoryTellsWhatChanged(t *testing.T) {
 	pending := chart.Signal{Ticker: "ABCD3", Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bullish, Date: thursday,
 		Level: &level, Status: chart.SetupPending,
 		Line: &chart.Line{From: chart.Point{Date: thursday.AddDate(0, 0, -20), Price: 70}, To: chart.Point{Date: thursday, Price: 52}}}}
-	bearish := chart.Signal{Ticker: "XFUN11", Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bearish, Date: friday,
+	bearish := chart.Signal{Ticker: "EFGH3", Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bearish, Date: friday,
 		Level: &level, Status: chart.SetupPending}}
 	write := asSystem(t, pgtest.IngestRole)
 	write(func(ctx context.Context) error {
@@ -94,7 +97,7 @@ func TestSignalRepositoryTellsWhatChanged(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if total != 2 || len(got) != 2 || got[0].Ticker != "XFUN11" || got[1].Name != "ABCD ON" || got[1].Close != 11 ||
+		if total != 2 || len(got) != 2 || got[0].Ticker != "EFGH3" || got[1].Name != "ABCD ON" || got[1].Close != 11 ||
 			got[1].Liquidity != 5e6 || got[1].Setup.ConfirmedOn == nil || !got[1].Setup.ConfirmedOn.Equal(friday) ||
 			got[1].Setup.Line == nil || got[1].Setup.Line.From.Price != 70 || !got[1].Setup.Line.To.Date.Equal(thursday) ||
 			got[0].Setup.Line != nil || *got[0].Setup.Level != level {
@@ -190,5 +193,47 @@ func TestFalseBreakoutsAreStored(t *testing.T) {
 			t.Errorf("Save() = %+v", saved)
 		}
 		return err
+	})
+}
+
+func TestTheListShowsOnlyTheMostTradedStocksAndTheWatchedOnesFirst(t *testing.T) {
+	resetSignals(t)
+	tradedDays(t, thursday, friday)
+	var r postgres.SignalRepository
+	level := 12.5
+	signal := func(ticker string, date time.Time) chart.Signal {
+		return chart.Signal{Ticker: ticker, Setup: chart.Setup{Name: chart.RSIEarlyBreakout, Direction: chart.Bullish, Date: date,
+			Level: &level, Status: chart.SetupPending}}
+	}
+	asSystem(t, pgtest.IngestRole)(func(ctx context.Context) error {
+		_, err := r.Save(ctx, []chart.Signal{signal("ABCD3", friday), signal("EFGH3", thursday), signal("XFUN11", friday)})
+		return err
+	})
+	asSystem(t, pgtest.AppRole)(func(ctx context.Context) error {
+		for name, tt := range map[string]struct {
+			f    chart.SignalFilter
+			want []string
+		}{
+			"every stock, no fund": {chart.SignalFilter{Since: thursday, Limit: 10}, []string{"ABCD3", "EFGH3"}},
+			"the most traded":      {chart.SignalFilter{Since: thursday, Limit: 10, Top: 1}, []string{"ABCD3"}},
+			"and the watched first": {chart.SignalFilter{Since: thursday, Limit: 10, Top: 1, First: []string{"EFGH3", "XFUN11"}},
+				[]string{"EFGH3", "ABCD3"}},
+		} {
+			got, total, err := r.List(ctx, tt.f)
+			if err != nil {
+				return err
+			}
+			var tickers []string
+			for _, s := range got {
+				tickers = append(tickers, s.Ticker)
+				if s.Watched != slices.Contains(tt.f.First, s.Ticker) {
+					t.Errorf("%s: %s watched = %v", name, s.Ticker, s.Watched)
+				}
+			}
+			if !slices.Equal(tickers, tt.want) || total != len(tt.want) {
+				t.Errorf("%s: List() = %v (%d), want %v", name, tickers, total, tt.want)
+			}
+		}
+		return nil
 	})
 }

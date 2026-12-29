@@ -23,11 +23,12 @@ type signalView struct {
 	Close       float64   `json:"close"`
 	Liquidity   float64   `json:"liquidity"`
 	Distance    *float64  `json:"distance,omitempty"`
+	Watched     bool      `json:"watched"`
 }
 
 func viewSignal(s chart.ListedSignal) signalView {
 	v := signalView{URI: s.URI(), Ticker: s.Ticker, Name: s.Name, Setup: viewSetup(s.Setup), Close: s.Close,
-		Liquidity: math.Round(s.Liquidity)}
+		Liquidity: math.Round(s.Liquidity), Watched: s.Watched}
 	if s.Setup.ConfirmedOn != nil {
 		v.ConfirmedOn = formatDate(*s.Setup.ConfirmedOn)
 	}
@@ -79,7 +80,7 @@ func (d API) listSignals(c *gin.Context) {
 		f.Offset = n
 	}
 	f.Limit = limit
-	found, total, err := d.Signals.List(c.Request.Context(), f)
+	found, total, err := d.Signals.List(c.Request.Context(), userOf(c), f)
 	if err != nil {
 		d.fail(c, err)
 		return

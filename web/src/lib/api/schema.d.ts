@@ -500,8 +500,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the setups of the last ten sessions in every liquid share
-         * @description The signals job scans every stock and fund whose average traded value reaches signals.min_liquidity after each session, for every setup. A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it. Newest first. It is no investment advice.
+         * List the setups of the last ten sessions in the most traded stocks and those you watch
+         * @description The signals job scans every stock, funds left out, whose average traded value reaches signals.min_liquidity after each session, for every setup. The list shows the signals of the signals.top_shares stocks of the highest average traded value, 50 by default, and of the stocks of your watchlist, which come first; then newest first. A signal stays in the list for the ten sessions in which a close beyond its level can still confirm it. It is no investment advice.
          */
         get: operations["listSignals"];
         put?: never;
@@ -3483,11 +3483,14 @@ export interface components {
          *       },
          *       "close": 37.2,
          *       "liquidity": 1250000000,
-         *       "distance": -0.0338
+         *       "distance": -0.0338,
+         *       "watched": true
          *     }
          */
         Signal: {
             uri: string;
+            /** @description The share is in your watchlist */
+            watched: boolean;
             ticker: components["schemas"]["Ticker"];
             name: string;
             setup: components["schemas"]["Setup"];

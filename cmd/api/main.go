@@ -151,7 +151,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 
 		Screener: screener,
 
-		Signals:       market.NewBrowseSignals(transactor, postgres.SignalRepository{}, now),
+		Signals:       market.NewBrowseSignals(transactor, postgres.SignalRepository{}, values, postgres.WatchRepository{}, now),
 		AlertRules:    alerts.NewRules(alertDeps),
 		Notifications: alerts.NewInbox(alertDeps),
 		Telegram:      alerts.NewTelegram(alertDeps),

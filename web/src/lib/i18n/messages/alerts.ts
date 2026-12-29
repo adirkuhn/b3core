@@ -49,8 +49,9 @@ const en = {
 	'common.alerts_unread': 'Alerts, {count} unread',
 	'signals.title': 'Signals',
 	'signals.intro':
-		'The setups of the chart in every share traded above the minimum of the platform, found after each session. In an early breakout the RSI (IFR) broke the line of its last two falling highs, or rising lows, while the price is still short of its high, or low, of the same stretch. A close beyond the level within 10 sessions confirms the RSI setups.',
+		'The setups of the chart in the most traded shares, funds left out, and in those you watch, which come first, found after each session. In an early breakout the RSI (IFR) broke the line of its last two falling highs, or rising lows, while the price is still short of its high, or low, of the same stretch. A close beyond the level within 10 sessions confirms the RSI setups.',
 	'signals.setup': 'Setup',
+	'signals.watched': 'Watching',
 	'signals.advice': 'It is no investment advice.',
 	'signals.direction': 'Direction',
 	'signals.status': 'Status',
@@ -214,8 +215,9 @@ const pt: Record<keyof typeof en, string> = {
 	'common.alerts_unread': 'Alertas, {count} não lidos',
 	'signals.title': 'Sinais',
 	'signals.intro':
-		'Os setups do gráfico em todas as ações negociadas acima do mínimo da plataforma, achados depois de cada pregão. No rompimento antecipado, o IFR rompeu a linha dos seus dois últimos topos descendentes, ou fundos ascendentes, enquanto o preço ainda não passou da máxima, ou mínima, do mesmo trecho. Um fechamento além do nível em até 10 pregões confirma os setups do IFR.',
+		'Os setups do gráfico nas ações mais negociadas, sem os fundos, e nas que acompanhas, que vêm primeiro, achados depois de cada pregão. No rompimento antecipado, o IFR rompeu a linha dos seus dois últimos topos descendentes, ou fundos ascendentes, enquanto o preço ainda não passou da máxima, ou mínima, do mesmo trecho. Um fechamento além do nível em até 10 pregões confirma os setups do IFR.',
 	'signals.setup': 'Setup',
+	'signals.watched': 'Acompanhando',
 	'signals.advice': 'Não é recomendação de investimento.',
 	'signals.direction': 'Direção',
 	'signals.status': 'Situação',

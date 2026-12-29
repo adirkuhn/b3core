@@ -19,8 +19,8 @@ var _ chart.Signals = SignalRepository{}
 // averaged over.
 const listedSessions = 21
 
-// Liquid returns the stocks and funds traded in the session whose average
-// traded value over the last sessions up to it is at least the minimum.
+// Liquid returns the stocks traded in the session whose average traded value
+// over the last sessions up to it is at least the minimum. Funds are left out.
 func (SignalRepository) Liquid(ctx context.Context, date time.Time, sessions int, minimum float64) ([]string, error) {
 	tx, err := txctx.FromContext(ctx)
 	if err != nil {
@@ -28,7 +28,7 @@ func (SignalRepository) Liquid(ctx context.Context, date time.Time, sessions int
 	}
 	var tickers []string
 	err = tx.Raw(`SELECT b.ticker FROM daily_bars b JOIN assets a USING (ticker)
-		WHERE b.date = ? AND a.kind IN ('stock', 'fund')
+		WHERE b.date = ? AND a.kind = 'stock'
 			AND (SELECT avg(volume) FROM (SELECT volume FROM daily_bars v WHERE v.ticker = b.ticker AND v.date <= b.date
 				ORDER BY v.date DESC LIMIT ?) last) >= ?
 		ORDER BY b.ticker`, date, sessions, minimum).Scan(&tickers).Error
@@ -83,6 +83,7 @@ type readSignal struct {
 	Close       float64
 	Liquidity   float64
 	Total       int
+	Watched     bool
 }
 
 func (r readSignal) toDomain() chart.Signal {
@@ -175,32 +176,42 @@ func (SignalRepository) List(ctx context.Context, f chart.SignalFilter) ([]chart
 	if err != nil {
 		return nil, 0, err
 	}
+	tickers, first := tickerList(f.Tickers), tickerList(append([]string{}, f.First...))
+	// Only stocks are listed; with Top, the most traded of them over the last
+	// sessions of the latest day of prices, and the first ones whatever.
+	const where = `s.date >= ? AND (? = '' OR s.direction = ?) AND (? = '' OR s.status = ?) AND (? = '' OR s.setup = ?)
+		AND (?::json IS NULL OR s.ticker IN (SELECT json_array_elements_text(?::json)))
+		AND a.kind = 'stock'
+		AND (?::int = 0 OR s.ticker IN (SELECT json_array_elements_text(?::json)) OR s.ticker IN (
+			SELECT b.ticker FROM daily_bars b JOIN assets t USING (ticker)
+			WHERE t.kind = 'stock' AND b.date = (SELECT max(date) FROM daily_bars)
+			ORDER BY (SELECT avg(volume) FROM (SELECT volume FROM daily_bars v WHERE v.ticker = b.ticker ORDER BY v.date DESC LIMIT ?) x)
+				DESC NULLS LAST, b.ticker
+			LIMIT ?))`
+	args := []any{f.Since, string(f.Direction), string(f.Direction), string(f.Status), string(f.Status), string(f.Setup), string(f.Setup),
+		tickers, tickers, f.Top, *first, listedSessions, f.Top}
 	var rows []readSignal
-	err = tx.Raw(`SELECT s.*, a.name, last.close, liquidity.value AS liquidity, count(*) OVER () AS total
+	err = tx.Raw(`SELECT s.*, a.name, last.close, liquidity.value AS liquidity, count(*) OVER () AS total,
+			s.ticker IN (SELECT json_array_elements_text(?::json)) AS watched
 		FROM chart_signals s
 		JOIN assets a USING (ticker)
 		CROSS JOIN LATERAL (SELECT close FROM daily_bars b WHERE b.ticker = s.ticker ORDER BY date DESC LIMIT 1) last
 		CROSS JOIN LATERAL (SELECT avg(volume) AS value FROM (
 			SELECT volume FROM daily_bars b WHERE b.ticker = s.ticker ORDER BY date DESC LIMIT ?) v) liquidity
-		WHERE s.date >= ? AND (? = '' OR s.direction = ?) AND (? = '' OR s.status = ?) AND (? = '' OR s.setup = ?)
-			AND (?::json IS NULL OR s.ticker IN (SELECT json_array_elements_text(?::json)))
-		ORDER BY s.date DESC, s.ticker, s.setup, s.direction
-		LIMIT ? OFFSET ?`, listedSessions, f.Since, string(f.Direction), string(f.Direction), string(f.Status), string(f.Status),
-		string(f.Setup), string(f.Setup), tickerList(f.Tickers), tickerList(f.Tickers), f.Limit, f.Offset).Scan(&rows).Error
+		WHERE `+where+`
+		ORDER BY watched DESC, s.date DESC, s.ticker, s.setup, s.direction
+		LIMIT ? OFFSET ?`, append(append([]any{*first, listedSessions}, args...), f.Limit, f.Offset)...).Scan(&rows).Error
 	if err != nil {
 		return nil, 0, fmt.Errorf("list signals: %w", err)
 	}
 	out := make([]chart.ListedSignal, len(rows))
 	total := 0
 	for i, r := range rows {
-		out[i] = chart.ListedSignal{Signal: r.toDomain(), Name: r.Name, Close: r.Close, Liquidity: r.Liquidity}
+		out[i] = chart.ListedSignal{Signal: r.toDomain(), Name: r.Name, Close: r.Close, Liquidity: r.Liquidity, Watched: r.Watched}
 		total = r.Total
 	}
 	if len(rows) == 0 && f.Offset > 0 {
-		err = tx.Raw(`SELECT count(*) FROM chart_signals s WHERE s.date >= ? AND (? = '' OR s.direction = ?) AND (? = '' OR s.status = ?)
-			AND (? = '' OR s.setup = ?) AND (?::json IS NULL OR s.ticker IN (SELECT json_array_elements_text(?::json)))`,
-			f.Since, string(f.Direction), string(f.Direction), string(f.Status), string(f.Status),
-			string(f.Setup), string(f.Setup), tickerList(f.Tickers), tickerList(f.Tickers)).Scan(&total).Error
+		err = tx.Raw(`SELECT count(*) FROM chart_signals s JOIN assets a USING (ticker) WHERE `+where, args...).Scan(&total).Error
 	}
 	return out, total, err
 }

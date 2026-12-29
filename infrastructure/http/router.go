@@ -245,7 +245,7 @@ type (
 	}
 	// Signals lists the signals of the recent scans.
 	Signals interface {
-		List(ctx context.Context, f chart.SignalFilter) ([]chart.ListedSignal, int, error)
+		List(ctx context.Context, user identity.Identity, f chart.SignalFilter) ([]chart.ListedSignal, int, error)
 	}
 	// AlertRules reads and changes the alert rule of a user.
 	AlertRules interface {

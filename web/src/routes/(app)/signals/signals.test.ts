@@ -16,6 +16,7 @@ const signal: Schemas['Signal'] = {
 	close: 41,
 	distance: 0.025,
 	liquidity: 1.25e9,
+	watched: false,
 	confirmed_on: '2026-12-21',
 	setup: {
 		name: 'rsi_early_breakout',
@@ -46,6 +47,14 @@ it('lists each signal with its link, level and state', () => {
 	expect(screen.getByText('Waiting for the price', { selector: 'td' })).toBeTruthy();
 	expect(screen.getAllByText(/68\.2 → 51\.4/).length).toBe(2);
 	expect(screen.getByText('It is no investment advice.')).toBeTruthy();
+});
+
+it('marks the shares of the watchlist, which come first', () => {
+	show([{ ...signal, ticker: 'VALE3', uri: 'y', watched: true }, signal]);
+	const rows = screen.getAllByRole('row').slice(1);
+	expect(rows[0]?.textContent).toContain('VALE3');
+	expect(rows[0]?.textContent).toContain('Watching');
+	expect(rows[1]?.textContent).not.toContain('Watching');
 });
 
 it('shows a re-entry without a level', () => {

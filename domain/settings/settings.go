@@ -77,6 +77,7 @@ const (
 	ScreenMaxNetDebt       = "screener.max_net_debt_to_ebitda"
 
 	SignalsMinLiquidity = "signals.min_liquidity"
+	SignalsTopShares    = "signals.top_shares"
 	TelegramBotToken    = "telegram.bot_token"
 	TelegramBotUsername = "telegram.bot_username"
 )
@@ -163,6 +164,7 @@ var definitions = func() []Definition {
 		{Key: ScreenMinPE, Group: GroupScreener, Kind: KindNumber, Description: "Lowest price to earnings that passes", Default: "3"},
 		{Key: ScreenMinROE, Group: GroupScreener, Kind: KindShare, Description: "Least return on equity that passes: 0.12 is 12%", Default: "0.12"},
 		{Key: SignalsMinLiquidity, Group: GroupAlerts, Kind: KindNumber, Description: "Least average traded value per session, in reais, for a share to be scanned for signals after each session", Default: "2500000"},
+		{Key: SignalsTopShares, Group: GroupAlerts, Kind: KindWhole, Description: "How many of the most traded shares the Sinais page lists, besides those each user watches", Default: "50"},
 		{Key: CheapIVPercentile, Group: GroupStrategy, Kind: KindShare, Description: "IV Percentile below which options count as cheap, if the IV Rank agrees", Default: "0.3"},
 		{Key: CheapIVRank, Group: GroupStrategy, Kind: KindShare, Description: "IV Rank below which options count as cheap, if the IV Percentile agrees, and are suggested to buy", Default: "0.25"},
 		{Key: DebitMinSessions, Group: GroupStrategy, Kind: KindWhole, Description: "Fewest sessions from a suggested debit spread to its expiry", Default: "30"},
@@ -189,7 +191,7 @@ var definitions = func() []Definition {
 		OptionFee: {0, 0.01}, StockFee: {0, 0.01}, BoxFee: {0, 0.01},
 		// Cheap stays below rich, so that no reading is both.
 		CheapIVRank: {0.05, 0.5}, CheapIVPercentile: {0.05, 0.5}, RichIVRank: {0.5, 0.95}, RichIVPercentile: {0.5, 0.95},
-		ScreenMinLiquidity: {0, 1e10}, SignalsMinLiquidity: {0, 1e10}, ScreenSessions: {5, 252}, ScreenMinDividendYield: {0, 0.5}, ScreenMinPE: {0, 100},
+		ScreenMinLiquidity: {0, 1e10}, SignalsMinLiquidity: {0, 1e10}, SignalsTopShares: {10, 300}, ScreenSessions: {5, 252}, ScreenMinDividendYield: {0, 0.5}, ScreenMinPE: {0, 100},
 		ScreenMaxPE: {1, 200}, ScreenMinROE: {0, 1}, ScreenMinNetMargin: {0, 1}, ScreenMaxNetDebt: {0, 20},
 	}
 	for i := range d {

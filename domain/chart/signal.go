@@ -72,8 +72,14 @@ type SignalFilter struct {
 	Setup     SetupName
 	// Tickers is nil for every share.
 	Tickers []string
-	Limit   int
-	Offset  int
+	// Top keeps only the stocks of that many with the highest traded value;
+	// zero keeps every one.
+	Top int
+	// First are stocks kept whatever Top says and listed before the rest,
+	// such as those a user watches.
+	First  []string
+	Limit  int
+	Offset int
 }
 
 // ListedSignal is a signal with what a list shows of its share.
@@ -82,6 +88,8 @@ type ListedSignal struct {
 	Name      string
 	Close     float64
 	Liquidity float64
+	// Watched is true for a stock of First.
+	Watched bool
 }
 
 // Signals stores the signals of the scans.

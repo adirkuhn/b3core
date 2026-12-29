@@ -106,6 +106,7 @@
 	<tr>
 		<th scope="row">
 			<a href="/assets/{encodeURIComponent(s.ticker)}">{s.ticker}</a>
+			{#if s.watched}<span class="small watched">{t('signals.watched')}</span>{/if}
 			<span class="small name">{s.name}</span>
 		</th>
 		<td>{t(`setup.${s.setup.name}`)}</td>
@@ -134,6 +135,11 @@
 {/snippet}
 
 <style>
+	.watched {
+		margin-left: 0.4rem;
+		color: var(--accent);
+		font-weight: 600;
+	}
 	.filters {
 		display: flex;
 		flex-wrap: wrap;
