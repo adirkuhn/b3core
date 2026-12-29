@@ -1,12 +1,14 @@
 package memory_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/realtime"
 	"github.com/adirkuhn/b3core/infrastructure/memory"
 )
 
@@ -29,5 +31,24 @@ func TestTheLiveIdeasAreKeptByUserAndShareWithinABound(t *testing.T) {
 	}
 	if got, _, ok := keep.Kept(b, "PETR4"); !ok || got.Spot != 42 {
 		t.Errorf("Kept(b) = %+v %v", got, ok)
+	}
+}
+
+func TestTheLegsOfTheIdeasKeptAreGivenToTheFocus(t *testing.T) {
+	keep := memory.NewLiveIdeas(5)
+	a := uuid.New()
+	at := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	keep.Keep(a, "PETR4", appstrategy.LiveIdeas{Items: []appstrategy.LiveIdea{
+		{Priced: []realtime.LegPrice{{Ticker: "PETRA41"}, {Ticker: "PETRA44"}}},
+		{Priced: []realtime.LegPrice{{Ticker: "PETRA44"}, {Ticker: "PETR4"}}},
+	}}, at)
+	if got := keep.Legs(a, "PETR4", at.Add(-time.Minute)); !slices.Equal(got, []string{"PETRA41", "PETRA44", "PETR4"}) {
+		t.Errorf("Legs() = %v", got)
+	}
+	if got := keep.Legs(a, "PETR4", at.Add(time.Second)); got != nil {
+		t.Errorf("ideas kept before the time: %v", got)
+	}
+	if got := keep.Legs(uuid.New(), "PETR4", at.Add(-time.Minute)); got != nil {
+		t.Errorf("another user: %v", got)
 	}
 }

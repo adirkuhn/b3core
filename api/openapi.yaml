@@ -2611,6 +2611,13 @@ components:
         ticker: { $ref: "#/components/schemas/QuoteTicker" }
         priced: { type: string, enum: [profit, close], description: Profit, or the close of the session when Profit did not send it }
         quoted_at: { type: string, format: date-time, description: When Profit quoted it }
+        kept:
+          type: string
+          enum: [not_followed, stale, no_ask, no_bid]
+          description: >-
+            Why a leg kept the close: the collector does not follow it, its quote is no longer fresh, or nobody offers
+            the side it trades at, the ask for a leg bought and the bid for one sold
+      example: { ticker: PETRA44, priced: close, kept: no_ask }
     LiveIdea:
       type: object
       description: An idea at the prices of your Profit, which is not stored. For information only. It is not investment advice

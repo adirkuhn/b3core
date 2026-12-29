@@ -28,6 +28,9 @@ const (
 	// Horizon is how far ahead the expiries a collector follows go: eight
 	// weeks.
 	Horizon = 56 * 24 * time.Hour
+	// KeepIdeas is how long the ideas built at the prices of Profit are kept,
+	// priced again, and their legs followed in the focus.
+	KeepIdeas = 10 * time.Minute
 )
 
 // FocusOptions picks, from the options of a share, at most limit whose

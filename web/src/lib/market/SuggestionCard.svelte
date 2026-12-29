@@ -73,6 +73,8 @@
 	]);
 
 	const plan = $derived(suggestion.plan);
+	// Legs of a live idea that kept the close: its cost mixes two books.
+	const closed = $derived(live?.priced.filter((p) => p.priced !== 'profit').length ?? 0);
 	const outlook = $derived(suggestion.outlook && outlookLines(suggestion.outlook));
 	const returns = $derived(suggestion.returns);
 	let risk = $state<number>();
@@ -134,6 +136,11 @@
 			<button type="button" aria-pressed={chosen} onclick={onchoose}>{t('idea.show_levels')}</button>
 		{/if}
 	</header>
+	{#if closed}
+		<p class="mixed" role="note">
+			{closed === 1 ? t('live.mixed_one') : t('live.mixed_many', { count: closed })}
+		</p>
+	{/if}
 	{#if outlook && suggestion.outlook}
 		<div class={['outlook', suggestion.outlook.fit]} role="group" aria-label={t('outlook.label')}>
 			<strong>{outlook.aim}</strong>
@@ -467,7 +474,9 @@
 	<span class={['source', { profit: priced?.priced === 'profit' }]}>
 		{priced?.priced === 'profit' && priced.quoted_at
 			? t('live.priced_profit', { time: formatTime(priced.quoted_at) })
-			: t('live.priced_close')}
+			: priced?.kept
+				? t(`live.kept.${priced.kept}`)
+				: t('live.priced_close')}
 	</span>
 	{#if illiquid(spread)}
 		<span class="thin">{t('live.illiquid', { value: formatPercent(spread?.median ?? 0) })}</span>
@@ -475,6 +484,13 @@
 {/snippet}
 
 <style>
+	.mixed {
+		margin: 0;
+		padding: 0.4rem 0.75rem;
+		border-left: 4px solid var(--warn);
+		border-radius: var(--radius);
+		background: var(--warn-tint);
+	}
 	.source {
 		margin-left: 0.4rem;
 		color: var(--muted);

@@ -24,7 +24,7 @@ const ideas: Schemas['LiveIdeas'] = {
 			],
 			priced: [
 				{ ticker: 'PETRA41', priced: 'profit', quoted_at: '2026-12-28T15:00:00Z' },
-				{ ticker: 'PETRA44', priced: 'close' }
+				{ ticker: 'PETRA44', priced: 'close', kept: 'no_bid' }
 			],
 			cost: 1.35,
 			breakevens: [42.35],
@@ -71,4 +71,10 @@ it('shows a live idea in the card of every idea, without the actions of a saved 
 	expect(onchoose).toHaveBeenCalledWith(
 		expect.objectContaining({ id: 'live-0', structure: 'bull_call_spread' })
 	);
+});
+
+it('tells why a leg kept the close and warns that the cost mixes it in', () => {
+	render(LiveIdeas, { props: { ideas } });
+	expect(screen.getByText('close: nobody bids in Profit')).toBeTruthy();
+	expect(screen.getByText('The cost and the profit use the close in 1 leg.')).toBeTruthy();
 });

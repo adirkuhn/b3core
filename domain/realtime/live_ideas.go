@@ -32,12 +32,27 @@ func LiveOptions(options []market.OptionQuote, quotes map[string]Quote, spot, se
 	return out
 }
 
+// KeptReason tells why a leg kept the close.
+type KeptReason string
+
+// Why a leg kept the close: the collector does not follow it, its quote is
+// no longer fresh, or nobody offers the side it trades at: the ask for a leg
+// bought, the bid for one sold.
+const (
+	NotFollowed KeptReason = "not_followed"
+	Stale       KeptReason = "stale"
+	NoAsk       KeptReason = "no_ask"
+	NoBid       KeptReason = "no_bid"
+)
+
 // LegPrice tells where the price of a leg came from.
 type LegPrice struct {
 	Ticker string
 	// Live is true for a price of Profit, false for the close kept.
 	Live     bool
 	QuotedAt time.Time
+	// Kept tells why a leg that is not Live kept the close.
+	Kept KeptReason
 }
 
 // Reprice prices the legs of a position at the book of Profit: an option
@@ -53,11 +68,17 @@ func Reprice(legs strategy.Position, quotes map[string]Quote, spot float64, now 
 			continue
 		}
 		q, sent := quotes[l.Ticker]
-		if !sent || !q.Fresh(now) {
-			continue
-		}
-		if price, ok := q.PriceFor(l.Side == strategy.Buy, now); ok {
+		switch price, ok := q.PriceFor(l.Side == strategy.Buy, now); {
+		case !sent:
+			priced[i].Kept = NotFollowed
+		case !q.Fresh(now):
+			priced[i].Kept = Stale
+		case ok:
 			out[i].Price, priced[i].Live, priced[i].QuotedAt = price, true, q.QuotedAt
+		case l.Side == strategy.Buy:
+			priced[i].Kept = NoAsk
+		default:
+			priced[i].Kept = NoBid
 		}
 	}
 	return out, priced

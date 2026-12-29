@@ -24,23 +24,25 @@ import (
 // board keeps the ports of the quotes in memory.
 type board struct {
 	desk
-	saved    []realtime.Quote
-	latest   map[string]realtime.Quote
-	pruned   time.Time
-	trades   []journal.Trade
-	ideas    []strategy.Scenario
-	ideasOn  time.Time
-	expiries []time.Time
-	chains   map[time.Time][]market.OptionQuote
-	read     []time.Time
-	listed   map[string]bool
-	since    time.Time
-	rateOn   time.Time
-	spreads  []realtime.SpreadStat
-	minutes  []realtime.Quote
-	stored   int
-	focus    []realtime.Focus
-	tick     time.Duration
+	live      map[string][]string
+	liveSince time.Time
+	saved     []realtime.Quote
+	latest    map[string]realtime.Quote
+	pruned    time.Time
+	trades    []journal.Trade
+	ideas     []strategy.Scenario
+	ideasOn   time.Time
+	expiries  []time.Time
+	chains    map[time.Time][]market.OptionQuote
+	read      []time.Time
+	listed    map[string]bool
+	since     time.Time
+	rateOn    time.Time
+	spreads   []realtime.SpreadStat
+	minutes   []realtime.Quote
+	stored    int
+	focus     []realtime.Focus
+	tick      time.Duration
 }
 
 func (b *board) ListedOptions(ctx context.Context, tickers []string, _ time.Time) (map[string]bool, error) {
@@ -177,7 +179,7 @@ func (w watched) List(ctx context.Context, _ uuid.UUID) ([]watch.Item, error) {
 
 func quoteDeps(b *board) apprealtime.Deps {
 	return apprealtime.Deps{Transactor: b, Watchlist: watched{b.items}, Settings: settingsOf{&b.desk}, Recorder: b, Clock: ticking{b},
-		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b, Listed: b, Rates: b, Focus: focusStore{b}}
+		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b, Listed: b, Rates: b, Focus: focusStore{b}, LiveLegs: b}
 }
 
 func openTrade(legs ...journal.Leg) journal.Trade { return journal.Trade{ID: uuid.New(), Legs: legs} }
@@ -441,4 +443,29 @@ func TestAPushKeepsAQuoteWhoseTradeTimeIsOutOfReachWithoutIt(t *testing.T) {
 	if err != nil || got.Kept != 1 || len(b.saved) != 1 || b.saved[0].TradedAt != nil {
 		t.Errorf("Execute() = %+v, %v, saved %+v", got, err, b.saved)
 	}
+}
+
+func TestTheLegsOfTheLiveIdeasComeFirstInTheFocus(t *testing.T) {
+	week := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	b := &board{
+		expiries: []time.Time{week},
+		chains:   map[time.Time][]market.OptionQuote{week: {{Ticker: "PETRL41W5", Kind: pricing.Call, Strike: 41, Spot: 41, Expiry: week}}},
+		focus:    []realtime.Focus{{Ticker: "PETR4", Until: now.Add(time.Minute)}},
+		live:     map[string][]string{"PETR4": {"PETRC60", "PETRL41W5"}},
+	}
+	got, err := apprealtime.NewFocus(quoteDeps(b)).Read(t.Context(), user)
+	if want := []string{"PETRC60", "PETRL41W5"}; err != nil || !slices.Equal(got.Options, want) {
+		t.Errorf("options = %v, %v, want %v", got.Options, err, want)
+	}
+	if b.liveSince != now.Add(-10*time.Minute) {
+		t.Errorf("legs of ideas since %v", b.liveSince)
+	}
+}
+
+func (b *board) Legs(u uuid.UUID, ticker string, since time.Time) []string {
+	b.liveSince = since
+	if u != user.UserID {
+		return nil
+	}
+	return b.live[ticker]
 }

@@ -22,7 +22,7 @@ const (
 	// again, instead of running the engine.
 	ReuseLiveIdeas = 30 * time.Second
 	// KeepLiveIdeas is how long the ideas built may be priced again.
-	KeepLiveIdeas = 10 * time.Minute
+	KeepLiveIdeas = realtime.KeepIdeas
 )
 
 // LiveKeeper keeps the last ideas built for a user and share, in memory.

@@ -55,3 +55,26 @@ func TestTheLegsArePricedAtTheBookOfProfitAndTellWhichKeptTheClose(t *testing.T)
 		t.Error("the legs given were changed")
 	}
 }
+
+func TestALegKeptAtTheCloseTellsWhy(t *testing.T) {
+	legs := strategy.Position{
+		{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "PETRA41", Price: 2, Quantity: 1},
+		{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "PETRA44", Price: 0.8, Quantity: 1},
+		{Side: strategy.Sell, Instrument: strategy.Put, Ticker: "PETRM38", Price: 0.5, Quantity: 1},
+		{Side: strategy.Sell, Instrument: strategy.Put, Ticker: "PETRM36", Price: 0.3, Quantity: 1},
+		{Side: strategy.Buy, Instrument: strategy.Call, Ticker: "PETRA42", Price: 1.5, Quantity: 1},
+	}
+	quotes := map[string]realtime.Quote{
+		"PETRA44": {Ticker: "PETRA44", QuotedAt: liveNow.Add(-time.Hour), Ask: new(0.85)},
+		"PETRM38": {Ticker: "PETRM38", QuotedAt: liveNow, Ask: new(0.6)},
+		"PETRM36": {Ticker: "PETRM36", QuotedAt: liveNow, Bid: new(0.25)},
+		"PETRA42": {Ticker: "PETRA42", QuotedAt: liveNow, Bid: new(1.4)},
+	}
+	_, priced := realtime.Reprice(legs, quotes, 41.5, liveNow)
+	want := []realtime.KeptReason{realtime.NotFollowed, realtime.Stale, realtime.NoBid, "", realtime.NoAsk}
+	for i, w := range want {
+		if priced[i].Kept != w {
+			t.Errorf("%s kept %q, want %q", priced[i].Ticker, priced[i].Kept, w)
+		}
+	}
+}

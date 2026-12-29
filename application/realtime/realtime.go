@@ -65,6 +65,14 @@ type Deps struct {
 	Rates Rates
 	// Focus keeps the shares a user has open in the page.
 	Focus realtime.FocusStore
+	// LiveLegs gives the legs of the ideas built at the prices of Profit.
+	LiveLegs LiveLegs
+}
+
+// LiveLegs gives the tickers of the legs of the ideas a user built for a
+// share at the prices of Profit since a time, so that the focus follows them.
+type LiveLegs interface {
+	Legs(user uuid.UUID, ticker string, since time.Time) []string
 }
 
 // PushInput is a push of bars by an API key of the realtime kind.

@@ -44,10 +44,11 @@ func (uc *Focus) Mark(ctx context.Context, user identity.Identity, ticker string
 	})
 }
 
-// Read returns the shares in focus now and, for each, the options up to
-// realtime.Horizon within realtime.FocusRange of the spot of the last
-// session, nearest expiry and strike first, at most realtime.MaxFocusOptions
-// in all.
+// Read returns the shares in focus now and, for each, the options of the
+// legs of its ideas at the prices of Profit, kept for realtime.KeepIdeas,
+// then those up to realtime.Horizon within realtime.FocusRange of the spot
+// of the last session, nearest expiry and strike first, at most
+// realtime.MaxFocusOptions in all.
 func (uc *Focus) Read(ctx context.Context, user identity.Identity) (Followed, error) {
 	now := uc.deps.Clock.Now()
 	var out Followed
@@ -75,9 +76,31 @@ func (uc *Focus) Read(ctx context.Context, user identity.Identity) (Followed, er
 				}
 				all = append(all, chain...)
 			}
-			out.Options = append(out.Options, realtime.FocusOptions(all, spot, realtime.MaxFocusOptions/len(out.Shares))...)
+			room := realtime.MaxFocusOptions / len(out.Shares)
+			var legs []string
+			if uc.deps.LiveLegs != nil {
+				legs = uc.deps.LiveLegs.Legs(user.UserID, share, now.Add(-realtime.KeepIdeas))
+			}
+			out.Options = append(out.Options, legsFirst(legs, realtime.FocusOptions(all, spot, room), room)...)
 		}
 		return nil
 	})
 	return out, err
+}
+
+// legsFirst returns the options of the legs and then the others, once each
+// and at most room of them.
+func legsFirst(legs, others []string, room int) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, room)
+	for _, t := range slices.Concat(legs, others) {
+		if len(out) == room {
+			break
+		}
+		if realtime.IsOption(t) && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	return out
 }

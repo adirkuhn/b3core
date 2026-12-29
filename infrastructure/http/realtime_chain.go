@@ -80,6 +80,7 @@ type legPriceView struct {
 	Ticker   string     `json:"ticker"`
 	Priced   string     `json:"priced"`
 	QuotedAt *time.Time `json:"quoted_at,omitempty"`
+	Kept     string     `json:"kept,omitempty"`
 }
 
 type liveIdeaView struct {
@@ -169,7 +170,7 @@ func viewLiveIdea(idea appstrategy.LiveIdea) liveIdeaView {
 		Breakevens: v.Breakevens, Levels: v.Levels, ProbChart: v.ProbChart, ProbTheoretical: v.ProbTheoretical,
 		ProbHistorical: v.ProbHistorical, Plan: v.Plan, Returns: v.Returns, Outlook: v.Outlook, Priced: make([]legPriceView, len(idea.Priced))}
 	for i, p := range idea.Priced {
-		out.Priced[i] = legPriceView{Ticker: p.Ticker, Priced: "close"}
+		out.Priced[i] = legPriceView{Ticker: p.Ticker, Priced: "close", Kept: string(p.Kept)}
 		if p.Live {
 			out.Priced[i].Priced = realtime.Profit
 			if !p.QuotedAt.IsZero() {

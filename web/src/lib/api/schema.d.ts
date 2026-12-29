@@ -1852,6 +1852,13 @@ export interface components {
             volatility?: number;
             spreads: components["schemas"]["SpreadStat"][];
         };
+        /**
+         * @example {
+         *       "ticker": "PETRA44",
+         *       "priced": "close",
+         *       "kept": "no_ask"
+         *     }
+         */
         LiveLegPrice: {
             ticker: components["schemas"]["QuoteTicker"];
             /**
@@ -1864,6 +1871,11 @@ export interface components {
              * @description When Profit quoted it
              */
             quoted_at?: string;
+            /**
+             * @description Why a leg kept the close: the collector does not follow it, its quote is no longer fresh, or nobody offers the side it trades at, the ask for a leg bought and the bid for one sold
+             * @enum {string}
+             */
+            kept?: "not_followed" | "stale" | "no_ask" | "no_bid";
         };
         /** @description An idea at the prices of your Profit, which is not stored. For information only. It is not investment advice */
         LiveIdea: {

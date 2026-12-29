@@ -78,10 +78,12 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		limiter      = ratelimit.NewLogins(time.Now)
 		now          = clock.System{}
 		values       = postgres.NewSettingsRepository(box)
+		liveIdeas    = memory.NewLiveIdeas(liveIdeasKept)
 		realtimeDeps = realtime.Deps{Transactor: transactor, Bars: postgres.RealtimeRepository{}, Watchlist: postgres.WatchRepository{},
 			Alerts: postgres.AlertRepository{}, Daily: postgres.MarketRepository{}, Settings: values, Recorder: recorder, Clock: now,
 			Sink: postgres.RealtimeQuoteRepository{}, Quotes: postgres.RealtimeQuoteRepository{}, Trades: postgres.TradeRepository{},
-			Ideas: postgres.ScenarioRepository{}, Chains: postgres.MarketRepository{}, Listed: postgres.MarketRepository{}, Rates: postgres.MarketRepository{}, Focus: postgres.RealtimeFocusRepository{}}
+			Ideas: postgres.ScenarioRepository{}, Chains: postgres.MarketRepository{}, Listed: postgres.MarketRepository{}, Rates: postgres.MarketRepository{}, Focus: postgres.RealtimeFocusRepository{},
+			LiveLegs: liveIdeas}
 	)
 	currentSettings := func(ctx context.Context) (current map[string]string, err error) {
 		err = transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
@@ -164,7 +166,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		RealtimeQuotes:     realtime.NewReadQuotes(realtimeDeps),
 		RealtimeLiveChain:  realtime.NewLiveChain(realtimeDeps),
 		RealtimeIdeas: strategy.NewSuggestLive(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, rules, now,
-			screener, realtime.NewReadQuotes(realtimeDeps), memory.NewLiveIdeas(liveIdeasKept)),
+			screener, realtime.NewReadQuotes(realtimeDeps), liveIdeas),
 		RealtimeFocus: realtime.NewFocus(realtimeDeps),
 		RealtimeBars:  realtime.NewBrowse(realtimeDeps),
 

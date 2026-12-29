@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	apprealtime "github.com/adirkuhn/b3core/application/realtime"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
 )
 
@@ -29,7 +30,10 @@ type LiveIdeas struct {
 	entries map[liveKey]liveEntry
 }
 
-var _ appstrategy.LiveKeeper = (*LiveIdeas)(nil)
+var (
+	_ appstrategy.LiveKeeper = (*LiveIdeas)(nil)
+	_ apprealtime.LiveLegs   = (*LiveIdeas)(nil)
+)
 
 // NewLiveIdeas keeps at most bound entries.
 func NewLiveIdeas(bound int) *LiveIdeas {
@@ -60,4 +64,26 @@ func (l *LiveIdeas) Kept(user uuid.UUID, ticker string) (appstrategy.LiveIdeas, 
 	defer l.mu.Unlock()
 	e, ok := l.entries[liveKey{user, ticker}]
 	return e.ideas, e.at, ok
+}
+
+// Legs implements apprealtime.LiveLegs: the tickers of the legs of the ideas
+// kept for the user and share at or after a time, once each.
+func (l *LiveIdeas) Legs(user uuid.UUID, ticker string, since time.Time) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.entries[liveKey{user, ticker}]
+	if !ok || e.at.Before(since) {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, idea := range e.ideas.Items {
+		for _, p := range idea.Priced {
+			if !seen[p.Ticker] {
+				seen[p.Ticker] = true
+				out = append(out, p.Ticker)
+			}
+		}
+	}
+	return out
 }

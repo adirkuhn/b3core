@@ -9153,7 +9153,22 @@
 						"type": "string",
 						"format": "date-time",
 						"description": "When Profit quoted it"
+					},
+					"kept": {
+						"type": "string",
+						"enum": [
+							"not_followed",
+							"stale",
+							"no_ask",
+							"no_bid"
+						],
+						"description": "Why a leg kept the close: the collector does not follow it, its quote is no longer fresh, or nobody offers the side it trades at, the ask for a leg bought and the bid for one sold"
 					}
+				},
+				"example": {
+					"ticker": "PETRA44",
+					"priced": "close",
+					"kept": "no_ask"
 				}
 			},
 			"RealtimeFocus": {

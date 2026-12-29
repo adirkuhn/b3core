@@ -94,7 +94,7 @@ func (f liveIdeas) Execute(_ context.Context, user identity.Identity, share stri
 		Idea: strategy.Idea{Structure: strategy.BullCallSpread, Expiry: time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC), Legs: legs,
 			ProbChart: 0.75, ProbTheoretical: 0.41}}
 	return appstrategy.LiveIdeas{Spot: 41.5, QuotedAt: at, Date: s.Date, Items: []appstrategy.LiveIdea{{Suggestion: s,
-		Priced: []realtime.LegPrice{{Ticker: "PETRA41", Live: true, QuotedAt: at}, {Ticker: "PETRA44"}}}}}, nil
+		Priced: []realtime.LegPrice{{Ticker: "PETRA41", Live: true, QuotedAt: at}, {Ticker: "PETRA44", Kept: realtime.NoBid}}}}}, nil
 }
 
 func (f liveIdeas) Priced(ctx context.Context, user identity.Identity, share string) (appstrategy.LiveIdeas, error) {
@@ -370,5 +370,13 @@ func TestTheFocusAndThePricedIdeasAreReadThirtyTimesAMinuteAtMost(t *testing.T) 
 		if want := map[bool]int{true: 429, false: 200}[i == 30]; w.Code != want {
 			t.Fatalf("focus, call %d: %d", i, w.Code)
 		}
+	}
+}
+
+func TestALiveLegKeptAtTheCloseTellsWhy(t *testing.T) {
+	w := httptest.NewRecorder()
+	newFakes().api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/realtime/ideas/PETR4", "")))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `{"ticker":"PETRA44","priced":"close","kept":"no_bid"}`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 }
