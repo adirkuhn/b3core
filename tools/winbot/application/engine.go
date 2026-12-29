@@ -1,0 +1,609 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/adirkuhn/b3core/tools/winbot/domain/advice"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/indicator"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/session"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
+)
+
+// Config is how the engine trades.
+type Config struct {
+	// Mode names the run in the journal and the screen: simulation, live or
+	// replay. The broker decides whether orders are real.
+	Mode     string
+	Symbol   string
+	Limits   risk.Limits
+	Rules    signal.Rules
+	Schedule session.Schedule
+	// TriggerFrame is the frame whose close checks for an entry, and StopFrame
+	// the frame whose ATR places the stop.
+	TriggerFrame, StopFrame market.Timeframe
+	// MinConfidence is the least confidence of the advisor, from 0 to 100.
+	MinConfidence  int
+	AdvisorTimeout time.Duration
+	// AdvisorOptional trades on the signs alone when there is no advisor. It is
+	// for replays; live trading always asks.
+	AdvisorOptional bool
+	// Cooldown is the wait after a trade closes before the next may open.
+	Cooldown time.Duration
+	// HistoryBars is how many bars of each frame are read at the start.
+	HistoryBars int
+	// PollEvery is the wait between reads of the feed; zero for a replay.
+	PollEvery time.Duration
+}
+
+// ErrPositionOpen refuses a change of the limits while a position is open.
+var ErrPositionOpen = errors.New("a position is open: change the limits when flat")
+
+// haltForeign halts the day when the broker holds a position the bot did not
+// open, since its risk is unknown.
+const haltForeign = "the broker holds a position of the symbol the bot did not open"
+
+// haltDailyLoss is the reason of a halt by the daily loss, which Resume keeps.
+const haltDailyLoss = "daily loss reached"
+
+const (
+	atrBars      = 14
+	recentBars   = 20
+	keptDecision = 30
+	// feedRetry is the wait after the feed fails.
+	feedRetry = 2 * time.Second
+)
+
+// State is what the screen shows. It is a copy: reading it never blocks the
+// engine.
+type State struct {
+	Mode, Symbol, Advisor string
+	Status                string
+	Now                   time.Time
+	Last                  market.Tick
+	Position              *trade.Position
+	OpenResult            risk.Money
+	Day                   risk.Day
+	Limits                risk.Limits
+	Halted                bool
+	HaltReason            string
+	Assessment            signal.Assessment
+	// Decisions are the latest checks, the newest first.
+	Decisions   []Decision
+	TodayTrades []trade.Trade
+	Today, All  trade.Stats
+}
+
+type command int
+
+const (
+	cmdHalt command = iota
+	cmdResume
+	cmdFlatten
+)
+
+type request struct {
+	cmd    command
+	reason string
+}
+
+// Engine runs the trading day.
+type Engine struct {
+	cfg     Config
+	feed    Feed
+	clock   Clock
+	broker  Broker
+	advisor Advisor
+	journal Journal
+	log     *slog.Logger
+
+	mu         sync.Mutex
+	aggs       map[market.Timeframe]*market.Aggregator
+	series     map[market.Timeframe]*market.Series
+	warmEnd    map[market.Timeframe]time.Time
+	sessionDay string
+	sessionM1  []market.Bar
+	last       market.Tick
+	pos        *trade.Position
+	day        risk.Day
+	dayKey     string
+	haltReason string
+	lastExit   time.Time
+	trades     []trade.Trade
+	assessment signal.Assessment
+	decisions  []Decision
+	status     string
+
+	requests chan request
+	state    atomic.Pointer[State]
+}
+
+// NewEngine wires an engine. The advisor may be nil only when the config
+// makes it optional; log may be nil.
+func NewEngine(cfg Config, feed Feed, clock Clock, broker Broker, advisor Advisor, journal Journal, log *slog.Logger) *Engine {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	e := &Engine{
+		cfg: cfg, feed: feed, clock: clock, broker: broker, advisor: advisor, journal: journal, log: log,
+		aggs: map[market.Timeframe]*market.Aggregator{}, series: map[market.Timeframe]*market.Series{},
+		warmEnd: map[market.Timeframe]time.Time{}, requests: make(chan request, 8), status: "starting",
+	}
+	size := max(cfg.HistoryBars, 100)
+	for _, f := range market.Frames {
+		e.aggs[f] = market.NewAggregator(f)
+		e.series[f] = market.NewSeries(f, size)
+	}
+	e.publish()
+	return e
+}
+
+// Halt closes the position and stops new trades until Resume.
+func (e *Engine) Halt(reason string) { e.send(request{cmd: cmdHalt, reason: reason}) }
+
+// Resume lifts a halt by hand. A halt by the daily loss stays for the day.
+func (e *Engine) Resume() { e.send(request{cmd: cmdResume}) }
+
+// Flatten closes the position and keeps trading.
+func (e *Engine) Flatten() { e.send(request{cmd: cmdFlatten}) }
+
+func (e *Engine) send(r request) {
+	select {
+	case e.requests <- r:
+	default:
+		e.log.Warn("command dropped: the engine is busy")
+	}
+}
+
+// SetLimits changes the risk limits while flat.
+func (e *Engine) SetLimits(l risk.Limits) error {
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.pos != nil {
+		return ErrPositionOpen
+	}
+	e.cfg.Limits = l
+	e.publishLocked()
+	return nil
+}
+
+// Finish closes the open position at the last price, as a replay does when
+// its data ends. Call it after Run returns.
+func (e *Engine) Finish(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.closePosition(ctx, trade.ExitSession)
+	e.publishLocked()
+}
+
+// State is the latest copy of what the engine knows.
+func (e *Engine) State() State { return *e.state.Load() }
+
+// Run trades until the context ends or a replay runs out.
+func (e *Engine) Run(ctx context.Context) error {
+	if err := e.start(ctx); err != nil {
+		return err
+	}
+	for {
+		e.handleRequests(ctx)
+		ticks, err := e.feed.Ticks(ctx, e.cfg.Symbol)
+		switch {
+		case errors.Is(err, io.EOF):
+			e.mu.Lock()
+			e.manage(ctx)
+			e.status = "replay ended"
+			e.publishLocked()
+			e.mu.Unlock()
+			return nil
+		case ctx.Err() != nil:
+			return nil
+		case err != nil:
+			e.setStatus(fmt.Sprintf("feed: %v", err))
+			e.log.Error("feed", "err", err)
+			if !sleep(ctx, feedRetry) {
+				return nil
+			}
+			continue
+		}
+		e.step(ctx, ticks)
+		if e.cfg.PollEvery > 0 && !sleep(ctx, e.cfg.PollEvery) {
+			return nil
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func (e *Engine) start(ctx context.Context) error {
+	if e.advisor == nil && !e.cfg.AdvisorOptional {
+		e.log.Warn("no advisor: no trade will open")
+	}
+	trades, err := e.journal.Trades(ctx)
+	if err != nil {
+		return fmt.Errorf("read the journal: %w", err)
+	}
+	foreign, err := e.broker.Positions(ctx, e.cfg.Symbol)
+	if err != nil {
+		return fmt.Errorf("read the positions of the broker: %w", err)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.trades = trades
+	e.rebuildDay(e.clock.Now())
+	if foreign > 0 && e.pos == nil {
+		e.halt(haltForeign)
+	}
+	for _, f := range market.Frames {
+		if f < market.M1 || !e.warmEnd[f].IsZero() {
+			continue
+		}
+		bars, err := e.feed.History(ctx, e.cfg.Symbol, f, e.cfg.HistoryBars)
+		if err != nil {
+			return fmt.Errorf("read the history of %s: %w", f, err)
+		}
+		for _, b := range bars {
+			e.addBar(b)
+		}
+		if len(bars) > 0 {
+			e.warmEnd[f] = bars[len(bars)-1].End()
+		}
+	}
+	e.status = "running"
+	e.publishLocked()
+	return nil
+}
+
+// rebuildDay sums the trades of the day of now, so that a restart keeps the
+// loss of the day.
+func (e *Engine) rebuildDay(now time.Time) {
+	key := e.cfg.Schedule.Day(now)
+	// A halt by hand or by a foreign position lasts the day; the daily loss is
+	// summed again from the trades.
+	keep := key == e.dayKey && e.day.Halted && e.haltReason != haltDailyLoss
+	e.dayKey = key
+	e.day = risk.Day{Halted: keep}
+	if !keep {
+		e.haltReason = ""
+	}
+	for _, t := range e.trades {
+		if e.cfg.Schedule.Day(t.ClosedAt) == e.dayKey {
+			e.day = e.day.Record(t.Net)
+		}
+	}
+	if risk.DailyLossHit(e.cfg.Limits, e.day, 0) {
+		e.halt(haltDailyLoss)
+	}
+}
+
+func (e *Engine) handleRequests(ctx context.Context) {
+	for {
+		select {
+		case r := <-e.requests:
+			e.mu.Lock()
+			switch r.cmd {
+			case cmdHalt:
+				e.closePosition(ctx, trade.ExitManual)
+				e.halt(r.reason)
+			case cmdResume:
+				if e.haltReason != haltDailyLoss && !risk.DailyLossHit(e.cfg.Limits, e.day, 0) {
+					e.day.Halted, e.haltReason = false, ""
+				}
+			case cmdFlatten:
+				e.closePosition(ctx, trade.ExitManual)
+			}
+			e.publishLocked()
+			e.mu.Unlock()
+		default:
+			return
+		}
+	}
+}
+
+func (e *Engine) halt(reason string) {
+	e.day.Halted = true
+	e.haltReason = reason
+	e.log.Warn("halted", "reason", reason)
+}
+
+func (e *Engine) setStatus(s string) {
+	e.mu.Lock()
+	e.status = s
+	e.publishLocked()
+	e.mu.Unlock()
+}
+
+// step takes the new ticks, follows the position and checks for an entry.
+func (e *Engine) step(ctx context.Context, ticks []market.Tick) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.clock.Now()
+	if key := e.cfg.Schedule.Day(now); key != e.dayKey {
+		e.rebuildDay(now)
+	}
+	e.status = "running"
+	triggered := false
+	for _, t := range ticks {
+		e.last = t
+		for _, f := range market.Frames {
+			if t.At.Before(e.warmEnd[f]) {
+				continue
+			}
+			for _, b := range e.aggs[f].Add(t) {
+				e.addBar(b)
+				triggered = triggered || f == e.cfg.TriggerFrame
+			}
+		}
+		if e.pos != nil {
+			e.checkExit(ctx, t)
+		}
+	}
+	for _, f := range market.Frames {
+		for _, b := range e.aggs[f].CloseUntil(now) {
+			e.addBar(b)
+			triggered = triggered || f == e.cfg.TriggerFrame
+		}
+	}
+	e.manage(ctx)
+	if triggered && e.pos == nil && e.last.Last > 0 {
+		e.tryEntry(ctx, now)
+	}
+	e.publishLocked()
+}
+
+func (e *Engine) addBar(b market.Bar) {
+	e.series[b.Frame].Append(b)
+	if b.Frame != market.M1 {
+		return
+	}
+	day := e.cfg.Schedule.Day(b.Start)
+	if day != e.sessionDay {
+		e.sessionDay, e.sessionM1 = day, nil
+	}
+	if !b.Start.Before(e.cfg.Schedule.Start(b.Start)) {
+		if n := len(e.sessionM1); n > 0 && e.sessionM1[n-1].Start.Equal(b.Start) {
+			e.sessionM1[n-1] = b
+		} else {
+			e.sessionM1 = append(e.sessionM1, b)
+		}
+	}
+}
+
+func (e *Engine) checkExit(ctx context.Context, t market.Tick) {
+	fill, reason, closed, err := e.broker.Exited(ctx, *e.pos, t)
+	if err != nil {
+		e.status = fmt.Sprintf("broker: %v", err)
+		e.log.Error("check exit", "err", err)
+		return
+	}
+	if closed {
+		e.finish(fill, reason)
+	}
+}
+
+// manage closes the position at the daily loss or the end of the session.
+func (e *Engine) manage(ctx context.Context) {
+	if e.pos == nil {
+		return
+	}
+	if e.cfg.Mode == "live" {
+		e.checkExit(ctx, e.last)
+		if e.pos == nil {
+			return
+		}
+	}
+	open := e.pos.OpenResult(e.last, e.cfg.Limits.CostPerContractSide)
+	switch {
+	case risk.DailyLossHit(e.cfg.Limits, e.day, open):
+		e.closePosition(ctx, trade.ExitDailyLoss)
+		e.halt(haltDailyLoss)
+	case e.cfg.Schedule.MustFlatten(e.clock.Now()):
+		e.closePosition(ctx, trade.ExitSession)
+	}
+}
+
+func (e *Engine) closePosition(ctx context.Context, reason trade.ExitReason) {
+	if e.pos == nil {
+		return
+	}
+	fill, err := e.broker.Close(ctx, *e.pos, e.last)
+	if err != nil {
+		// The stop and target stay in the broker; the next step tries again.
+		e.status = fmt.Sprintf("close failed: %v", err)
+		e.log.Error("close", "err", err)
+		return
+	}
+	e.finish(fill, reason)
+}
+
+func (e *Engine) finish(fill Fill, reason trade.ExitReason) {
+	at := fill.At
+	if at.IsZero() {
+		at = e.clock.Now()
+	}
+	t := e.pos.Close(at, fill.Price, reason, e.cfg.Limits.CostPerContractSide)
+	if err := e.journal.RecordTrade(context.WithoutCancel(context.Background()), t); err != nil {
+		e.log.Error("journal trade", "err", err)
+	}
+	e.trades = append(e.trades, t)
+	e.day = e.day.Record(t.Net)
+	e.lastExit = at
+	e.pos = nil
+	e.log.Info("closed", "reason", reason, "exit", fill.Price, "net", t.Net.String())
+	if risk.DailyLossHit(e.cfg.Limits, e.day, 0) {
+		e.halt(haltDailyLoss)
+	}
+}
+
+func (e *Engine) input() signal.Input {
+	in := signal.Input{Bars: map[market.Timeframe][]market.Bar{}, Session: e.sessionM1}
+	for f, s := range e.series {
+		in.Bars[f] = s.Bars()
+	}
+	return in
+}
+
+// tryEntry runs the checks of an entry, the cheapest first, and records the
+// decision.
+func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
+	d := Decision{At: now, Symbol: e.cfg.Symbol, Mode: e.cfg.Mode}
+	defer func() { e.record(ctx, d) }()
+
+	if ok, why := e.cfg.Schedule.CanEnter(now); !ok {
+		d.Outcome, d.Reason = OutcomeSkipped, why
+		return
+	}
+	if e.day.Halted {
+		d.Outcome, d.Reason = OutcomeSkipped, "halted: "+e.haltReason
+		return
+	}
+	if !e.lastExit.IsZero() && now.Sub(e.lastExit) < e.cfg.Cooldown {
+		d.Outcome, d.Reason = OutcomeSkipped, "cooldown after the last trade"
+		return
+	}
+	in := e.input()
+	a := signal.Assess(in, e.cfg.Rules)
+	e.assessment = a
+	d.Side, d.Score = a.Direction, a.Score
+	if !a.Agree {
+		d.Outcome, d.Reason, d.Against = OutcomeSkipped, "the signs do not all agree", a.Against()
+		return
+	}
+	entry := e.last.Ask
+	if a.Direction == signal.Short {
+		entry = e.last.Bid
+	}
+	if entry <= 0 {
+		entry = e.last.Last
+	}
+	atr := indicator.ATR(in.Bars[e.cfg.StopFrame], atrBars)
+	plan, err := risk.Propose(e.cfg.Limits, e.day, a.Direction, entry, atr)
+	if err != nil {
+		d.Outcome, d.Reason = OutcomeRefused, err.Error()
+		return
+	}
+	d.Plan = &plan
+
+	if e.advisor == nil {
+		if !e.cfg.AdvisorOptional {
+			d.Outcome, d.Reason = OutcomeRefused, "no advisor configured"
+			return
+		}
+	} else {
+		adv, err := e.ask(ctx, a, plan, in, atr)
+		if err != nil {
+			d.Outcome, d.Reason, d.AdviceErr = OutcomeRefused, "the advisor did not answer: no trade", err.Error()
+			return
+		}
+		d.Advice = &adv
+		ok, why := advice.Concur(a.Direction, adv, e.cfg.MinConfidence)
+		d.Reason = why
+		if !ok {
+			d.Outcome = OutcomeRefused
+			return
+		}
+	}
+
+	fill, err := e.broker.Open(ctx, e.cfg.Symbol, plan, e.last)
+	if err != nil {
+		d.Outcome, d.Reason = OutcomeError, fmt.Sprintf("order failed: %v", err)
+		return
+	}
+	// The stop and target keep their distance from the price filled.
+	shift := fill.Price - plan.Entry
+	plan.Entry, plan.Stop, plan.Target = plan.Entry+shift, plan.Stop+shift, plan.Target+shift
+	d.Plan = &plan
+	at := fill.At
+	if at.IsZero() {
+		at = now
+	}
+	e.pos = &trade.Position{ID: fill.ID, Symbol: e.cfg.Symbol, Plan: plan, OpenedAt: at, Live: e.cfg.Mode == "live"}
+	d.Outcome = OutcomeOpened
+	e.log.Info("opened", "side", plan.Side, "entry", plan.Entry, "stop", plan.Stop, "target", plan.Target, "contracts", plan.Contracts)
+}
+
+func (e *Engine) ask(ctx context.Context, a signal.Assessment, plan risk.Plan, in signal.Input, atr float64) (advice.Advice, error) {
+	req := AdviceRequest{
+		Symbol: e.cfg.Symbol, At: e.clock.Now(), Side: a.Direction, Score: a.Score, Plan: plan,
+		VWAP: indicator.VWAP(in.Session), ATR: atr, DayResult: e.day.Realized, TradesDone: e.day.Trades,
+	}
+	if math.IsNaN(req.VWAP) {
+		req.VWAP = 0
+	}
+	for _, f := range a.Frames {
+		bars := in.Bars[f.Frame]
+		req.Frames = append(req.Frames, FrameSummary{Frame: f.Frame, Votes: f.Votes, Recent: bars[max(0, len(bars)-recentBars):]})
+	}
+	timeout := e.cfg.AdvisorTimeout
+	if timeout <= 0 {
+		timeout = 20 * time.Second
+	}
+	actx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	adv, err := e.advisor.Advise(actx, req)
+	if err != nil {
+		return advice.Advice{}, err
+	}
+	adv.Model = e.advisor.Name()
+	return adv, nil
+}
+
+func (e *Engine) record(ctx context.Context, d Decision) {
+	if err := e.journal.RecordDecision(context.WithoutCancel(ctx), d); err != nil {
+		e.log.Error("journal decision", "err", err)
+	}
+	e.decisions = append([]Decision{d}, e.decisions...)
+	if len(e.decisions) > keptDecision {
+		e.decisions = e.decisions[:keptDecision]
+	}
+}
+
+func (e *Engine) publish() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.publishLocked()
+}
+
+func (e *Engine) publishLocked() {
+	s := State{
+		Mode: e.cfg.Mode, Symbol: e.cfg.Symbol, Status: e.status, Now: e.clock.Now(), Last: e.last,
+		Day: e.day, Limits: e.cfg.Limits, Halted: e.day.Halted, HaltReason: e.haltReason,
+		Assessment: e.assessment, Decisions: append([]Decision(nil), e.decisions...),
+	}
+	if e.advisor != nil {
+		s.Advisor = e.advisor.Name()
+	}
+	if e.pos != nil {
+		p := *e.pos
+		s.Position = &p
+		s.OpenResult = p.OpenResult(e.last, e.cfg.Limits.CostPerContractSide)
+	}
+	for _, t := range e.trades {
+		if e.cfg.Schedule.Day(t.ClosedAt) == e.dayKey {
+			s.TodayTrades = append(s.TodayTrades, t)
+		}
+	}
+	s.Today, s.All = trade.Summarize(s.TodayTrades), trade.Summarize(e.trades)
+	e.state.Store(&s)
+}

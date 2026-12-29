@@ -1,0 +1,263 @@
+// Command winbot trades the mini index future of B3 from the computer of the
+// trader, next to a logged-in MetaTrader 5. It runs in simulation unless
+// winbot.yaml says live and the trader confirms it at the start.
+//
+//	winbot init                 write a winbot.yaml with cautious defaults
+//	winbot save-key claude      keep an API key in the Windows Credential Manager
+//	winbot [-config winbot.yaml] [-no-screen]
+//	winbot replay -day YYYY-MM-DD
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/adirkuhn/b3core/tools/winbot/application"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/advisor"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/journal"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/keystore"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/mt5"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/recording"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/simbroker"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/tui"
+)
+
+func main() {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "winbot:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, stdin io.Reader, stdout io.Writer) error {
+	cmd := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("winbot", flag.ContinueOnError)
+	path := fs.String("config", "winbot.yaml", "settings file")
+	noScreen := fs.Bool("no-screen", false, "log to the terminal instead of the screen")
+	day := fs.String("day", "", "recorded day to replay, YYYY-MM-DD")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	switch cmd {
+	case "init":
+		if _, err := os.Stat(*path); err == nil {
+			return fmt.Errorf("%s exists: edit it or remove it first", *path)
+		}
+		if err := config.Save(*path, config.Default()); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Wrote %s in simulation mode. Review the risk, then run winbot save-key claude.\n", *path)
+		return nil
+	case "save-key":
+		if fs.NArg() != 1 {
+			return errors.New("usage: winbot save-key claude|gemini")
+		}
+		return keystore.Save(fs.Arg(0))
+	case "replay":
+		return replay(*path, *day, stdout)
+	case "":
+		return runBot(*path, *noScreen, stdin, stdout)
+	}
+	return fmt.Errorf("unknown command %q", cmd)
+}
+
+func load(path string) (config.Settings, error) {
+	s, err := config.Load(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, fmt.Errorf("no %s: run winbot init", path)
+	}
+	return s, err
+}
+
+func newAdvisor(s config.Settings) (application.Advisor, error) {
+	switch s.Advisor.Provider {
+	case "none":
+		return nil, nil
+	case "claude":
+		key, err := keystore.Load("claude")
+		if err != nil {
+			return nil, err
+		}
+		return advisor.NewClaude(key, s.Advisor.Model, s.Advisor.Effort)
+	case "gemini":
+		key, err := keystore.Load("gemini")
+		if err != nil {
+			return nil, err
+		}
+		return advisor.NewGemini(key, s.Advisor.Model, "")
+	}
+	return nil, fmt.Errorf("unknown advisor %q", s.Advisor.Provider)
+}
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now() }
+
+// confirmLive asks the trader to type LIVE before real orders.
+func confirmLive(stdin io.Reader, stdout io.Writer, s config.Settings, account mt5.Account, symbol string) error {
+	limits, _ := s.Limits()
+	fmt.Fprintf(stdout, "\n*** LIVE MODE: the bot will send REAL orders of %s to the %s account of this MetaTrader 5. ***\n", symbol, strings.ToUpper(account.Mode))
+	fmt.Fprintf(stdout, "Risk per trade %s, max daily loss %s, at most %d contracts.\n", limits.RiskPerTrade, limits.MaxDailyLoss, limits.MaxContracts)
+	fmt.Fprint(stdout, "Type LIVE to go on: ")
+	line, _ := bufio.NewReader(stdin).ReadString('\n')
+	if strings.TrimSpace(line) != "LIVE" {
+		return errors.New("live mode not confirmed")
+	}
+	return nil
+}
+
+func openLog(dir string, toTerminal bool, stdout io.Writer) (*slog.Logger, func(), error) {
+	if toTerminal {
+		return slog.New(slog.NewTextHandler(stdout, nil)), func() {}, nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "winbot.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, nil, err
+	}
+	return slog.New(slog.NewTextHandler(f, nil)), func() { _ = f.Close() }, nil
+}
+
+func runBot(path string, noScreen bool, stdin io.Reader, stdout io.Writer) error {
+	s, err := load(path)
+	if err != nil {
+		return err
+	}
+	if s.Mode == config.Replay {
+		return errors.New("mode replay: run winbot replay -day YYYY-MM-DD")
+	}
+	log, closeLog, err := openLog(s.DataDir, noScreen, stdout)
+	if err != nil {
+		return err
+	}
+	defer closeLog()
+	cfg, err := s.Engine(time.Now())
+	if err != nil {
+		return err
+	}
+	adv, err := newAdvisor(s)
+	if err != nil {
+		return fmt.Errorf("advisor: %w", err)
+	}
+
+	live := s.Mode == config.Live
+	client, err := mt5.Start(s.MT5.Python, s.MT5.Bridge, live, 30*time.Second, log)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	account, err := mt5.Hello(ctx, client)
+	if err != nil {
+		return fmt.Errorf("MetaTrader 5: %w", err)
+	}
+	offset := time.Duration(s.MT5.ServerOffsetMinutes) * time.Minute
+	var broker application.Broker = simbroker.New(market.Points(s.Simulate.SlippagePoints))
+	if live {
+		if !account.TradeAllowed || !account.Live {
+			return errors.New("MetaTrader 5 does not allow trading: turn on Algo Trading")
+		}
+		if err := confirmLive(stdin, stdout, s, account, cfg.Symbol); err != nil {
+			return err
+		}
+		broker = mt5.NewBroker(client, offset, s.MT5.DeviationPoints, time.Second)
+	}
+
+	feed := mt5.NewFeed(client, systemClock{}, offset, time.Duration(s.MT5.BacklogMinutes)*time.Minute)
+	rec, err := recording.NewRecorder(feed, filepath.Join(s.DataDir, "recordings"), time.Now())
+	if err != nil {
+		return err
+	}
+	defer rec.Close()
+	j, err := journal.Open(s.DataDir, s.Mode)
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+
+	engine := application.NewEngine(cfg, rec, systemClock{}, broker, adv, j, log)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- engine.Run(ctx) }()
+
+	if noScreen {
+		select {
+		case <-ctx.Done():
+		case err := <-done:
+			return err
+		}
+		return nil
+	}
+	save := func(next config.Settings) error { return config.Save(path, next) }
+	if _, err := tea.NewProgram(tui.New(engine, s, save), tea.WithAltScreen()).Run(); err != nil {
+		return err
+	}
+	cancel()
+	return <-done
+}
+
+func replay(path, day string, stdout io.Writer) error {
+	s, err := load(path)
+	if err != nil {
+		return err
+	}
+	if day == "" {
+		return errors.New("name the day: winbot replay -day YYYY-MM-DD")
+	}
+	s.Mode = config.Replay
+	feed, err := recording.OpenReplay(filepath.Join(s.DataDir, "recordings"), day)
+	if err != nil {
+		return err
+	}
+	t, _ := time.ParseInLocation(time.DateOnly, day, config.Brasilia)
+	cfg, err := s.Engine(t.Add(12 * time.Hour))
+	if err != nil {
+		return err
+	}
+	adv, err := newAdvisor(s)
+	if err != nil {
+		return fmt.Errorf("advisor: %w (set advisor.provider to none to replay on the signs alone)", err)
+	}
+	mem := journal.NewMemory()
+	engine := application.NewEngine(cfg, feed, feed, simbroker.New(market.Points(s.Simulate.SlippagePoints)), adv, mem, nil)
+	if err := engine.Run(context.Background()); err != nil {
+		return err
+	}
+	engine.Finish(context.Background())
+	trades, _ := mem.Trades(context.Background())
+	opened := 0
+	for _, d := range mem.Decisions() {
+		if d.Outcome == application.OutcomeOpened {
+			opened++
+		}
+	}
+	st := trade.Summarize(trades)
+	fmt.Fprintf(stdout, "Replay of %s on %s: %d checks, %d entries.\n", day, cfg.Symbol, len(mem.Decisions()), opened)
+	for _, t := range trades {
+		fmt.Fprintf(stdout, "%s %s %d × %d → %d %s %s\n", t.OpenedAt.In(config.Brasilia).Format("15:04"), t.Plan.Side, t.Plan.Contracts, t.Plan.Entry, t.Exit, t.ExitReason, t.Net)
+	}
+	fmt.Fprintf(stdout, "Net %s, win rate %.1f%%, profit factor %.2f, max drawdown %s.\n", st.Net, st.WinRate, st.ProfitFactor, st.MaxDrawdown)
+	return nil
+}

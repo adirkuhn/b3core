@@ -1,0 +1,346 @@
+// Package config reads and writes winbot.yaml, the only settings of the bot.
+// API keys are never in it: they live in the Windows Credential Manager.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/adirkuhn/b3core/tools/winbot/application"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/contract"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/session"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
+)
+
+// The modes.
+const (
+	Simulation = "simulation"
+	Live       = "live"
+	Replay     = "replay"
+)
+
+// Settings is winbot.yaml.
+type Settings struct {
+	// Mode is simulation, live or replay. Simulation is the default.
+	Mode string `yaml:"mode"`
+	// Symbol is a contract such as WING27, or auto for the current one.
+	Symbol   string `yaml:"symbol"`
+	RollDays int    `yaml:"roll_days"`
+	DataDir  string `yaml:"data_dir"`
+
+	Risk     RiskSettings     `yaml:"risk"`
+	Session  SessionSettings  `yaml:"session"`
+	Signals  SignalSettings   `yaml:"signals"`
+	Advisor  AdvisorSettings  `yaml:"advisor"`
+	MT5      MT5Settings      `yaml:"mt5"`
+	Simulate SimulateSettings `yaml:"simulation"`
+
+	CooldownMinutes int `yaml:"cooldown_minutes"`
+}
+
+// RiskSettings writes amounts in reais, as "100" or "250,50".
+type RiskSettings struct {
+	RiskPerTrade         string  `yaml:"risk_per_trade"`
+	MaxDailyLoss         string  `yaml:"max_daily_loss"`
+	MaxContracts         int     `yaml:"max_contracts"`
+	MaxTrades            int     `yaml:"max_trades"`
+	MaxConsecutiveLosses int     `yaml:"max_consecutive_losses"`
+	RewardRisk           float64 `yaml:"reward_risk"`
+	CostPerContractSide  string  `yaml:"cost_per_contract_side"`
+	ATRMultiplier        float64 `yaml:"atr_multiplier"`
+	MinStopPoints        int64   `yaml:"min_stop_points"`
+	MaxStopPoints        int64   `yaml:"max_stop_points"`
+}
+
+// SessionSettings are on the clock of Brasília.
+type SessionSettings struct {
+	Open                      string   `yaml:"open"`
+	Close                     string   `yaml:"close"`
+	NoEntryFirstMinutes       int      `yaml:"no_entry_first_minutes"`
+	NoEntryLastMinutes        int      `yaml:"no_entry_last_minutes"`
+	FlattenBeforeCloseMinutes int      `yaml:"flatten_before_close_minutes"`
+	Blackouts                 []string `yaml:"blackouts"`
+	Holidays                  []string `yaml:"holidays"`
+}
+
+// SignalSettings name the signs each frame is read by.
+type SignalSettings struct {
+	TriggerFrame string              `yaml:"trigger_frame"`
+	StopFrame    string              `yaml:"stop_frame"`
+	Frames       map[string][]string `yaml:"frames"`
+}
+
+// AdvisorSettings choose the AI model.
+type AdvisorSettings struct {
+	// Provider is claude, gemini or none. None is refused in live mode.
+	Provider       string `yaml:"provider"`
+	Model          string `yaml:"model"`
+	Effort         string `yaml:"effort"`
+	MinConfidence  int    `yaml:"min_confidence"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
+}
+
+// MT5Settings run the bridge.
+type MT5Settings struct {
+	Python              string `yaml:"python"`
+	Bridge              string `yaml:"bridge"`
+	ServerOffsetMinutes int    `yaml:"server_offset_minutes"`
+	PollMillis          int    `yaml:"poll_millis"`
+	BacklogMinutes      int    `yaml:"backlog_minutes"`
+	DeviationPoints     int    `yaml:"deviation_points"`
+}
+
+// SimulateSettings tune the simulated fills.
+type SimulateSettings struct {
+	SlippagePoints int64 `yaml:"slippage_points"`
+}
+
+// Default is a cautious start: simulation, R$100 a trade, R$300 a day.
+func Default() Settings {
+	context := []string{"trend", "momentum", "structure"}
+	entry := []string{"trend", "momentum", "vwap"}
+	return Settings{
+		Mode: Simulation, Symbol: "auto", RollDays: 3, DataDir: "data",
+		Risk: RiskSettings{
+			RiskPerTrade: "100", MaxDailyLoss: "300", MaxContracts: 5, MaxTrades: 6, MaxConsecutiveLosses: 3,
+			RewardRisk: 3, CostPerContractSide: "0,25", ATRMultiplier: 1.5, MinStopPoints: 50, MaxStopPoints: 300,
+		},
+		Session: SessionSettings{
+			Open: "09:00", Close: "18:25", NoEntryFirstMinutes: 15, NoEntryLastMinutes: 30, FlattenBeforeCloseMinutes: 10,
+			Blackouts: []string{}, Holidays: []string{},
+		},
+		Signals: SignalSettings{TriggerFrame: "1m", StopFrame: "5m", Frames: map[string][]string{
+			"60m": context, "30m": context, "15m": context,
+			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
+		}},
+		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30},
+		MT5:      MT5Settings{Python: "py", Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
+		Simulate: SimulateSettings{SlippagePoints: 5},
+
+		CooldownMinutes: 5,
+	}
+}
+
+// Load reads a settings file. Unknown keys are refused, so a typo cannot
+// leave a limit at its default.
+func Load(path string) (Settings, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Settings{}, err
+	}
+	s := Default()
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&s); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if _, err := s.Limits(); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := s.Validate(); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return s, nil
+}
+
+// Save writes the settings, replacing the file at once.
+func Save(path string, s Settings) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	raw, err := yaml.Marshal(s)
+	if err != nil {
+		return err
+	}
+	header := []byte("# winbot settings. Amounts in reais. API keys are not kept here: run winbot save-key.\n")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".winbot-*.yaml")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(append(header, raw...))
+	cerr := tmp.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// Validate checks every setting.
+func (s Settings) Validate() error {
+	switch s.Mode {
+	case Simulation, Live, Replay:
+	default:
+		return fmt.Errorf("mode %q: use simulation, live or replay", s.Mode)
+	}
+	switch s.Advisor.Provider {
+	case "claude", "gemini":
+	case "none":
+		if s.Mode == Live {
+			return errors.New("live mode needs an advisor: claude or gemini")
+		}
+	default:
+		return fmt.Errorf("advisor %q: use claude, gemini or none", s.Advisor.Provider)
+	}
+	if s.Advisor.Provider == "gemini" && s.Advisor.Model == "" {
+		return errors.New("name the gemini model in advisor.model")
+	}
+	if s.Advisor.MinConfidence < 50 || s.Advisor.MinConfidence > 100 {
+		return errors.New("advisor.min_confidence must be from 50 to 100")
+	}
+	if s.Advisor.TimeoutSeconds < 1 || s.Advisor.TimeoutSeconds > 120 {
+		return errors.New("advisor.timeout_seconds must be from 1 to 120")
+	}
+	if s.Symbol != "auto" && !validSymbol(s.Symbol) {
+		return fmt.Errorf("symbol %q: use auto or a contract such as WING27", s.Symbol)
+	}
+	if s.RollDays < 0 || s.RollDays > 10 {
+		return errors.New("roll_days must be from 0 to 10")
+	}
+	if s.CooldownMinutes < 0 {
+		return errors.New("cooldown_minutes cannot be negative")
+	}
+	if s.MT5.PollMillis < 100 || s.MT5.BacklogMinutes < 0 || s.MT5.DeviationPoints < 0 {
+		return errors.New("mt5: poll_millis at least 100, backlog and deviation not negative")
+	}
+	if s.Simulate.SlippagePoints < 0 {
+		return errors.New("simulation.slippage_points cannot be negative")
+	}
+	if _, err := s.Limits(); err != nil {
+		return err
+	}
+	if _, err := s.Schedule(); err != nil {
+		return err
+	}
+	if _, _, _, err := s.Rules(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validSymbol(s string) bool {
+	if len(s) != 6 || s[:3] != contract.Root {
+		return false
+	}
+	return s[4] >= '0' && s[4] <= '9' && s[5] >= '0' && s[5] <= '9' && s[3] >= 'A' && s[3] <= 'Z'
+}
+
+// Limits turns the risk settings into limits.
+func (s Settings) Limits() (risk.Limits, error) {
+	parse := func(name, v string) (risk.Money, error) {
+		m, err := risk.ParseMoney(v)
+		if err != nil {
+			return 0, fmt.Errorf("risk.%s: %w", name, err)
+		}
+		return m, nil
+	}
+	var l risk.Limits
+	var err error
+	if l.RiskPerTrade, err = parse("risk_per_trade", s.Risk.RiskPerTrade); err != nil {
+		return l, err
+	}
+	if l.MaxDailyLoss, err = parse("max_daily_loss", s.Risk.MaxDailyLoss); err != nil {
+		return l, err
+	}
+	if l.CostPerContractSide, err = parse("cost_per_contract_side", s.Risk.CostPerContractSide); err != nil {
+		return l, err
+	}
+	l.MaxContracts, l.MaxTrades, l.MaxConsecutiveLosses = s.Risk.MaxContracts, s.Risk.MaxTrades, s.Risk.MaxConsecutiveLosses
+	l.RewardRisk, l.ATRMultiplier = s.Risk.RewardRisk, s.Risk.ATRMultiplier
+	l.MinStop, l.MaxStop = market.Points(s.Risk.MinStopPoints), market.Points(s.Risk.MaxStopPoints)
+	return l, l.Validate()
+}
+
+// Brasilia is the clock of B3. Brazil keeps no summer time since 2019.
+var Brasilia = time.FixedZone("BRT", -3*3600)
+
+// Schedule turns the session settings into a schedule.
+func (s Settings) Schedule() (session.Schedule, error) {
+	x := s.Session
+	if x.NoEntryFirstMinutes < 0 || x.NoEntryLastMinutes < 0 || x.FlattenBeforeCloseMinutes < 0 {
+		return session.Schedule{}, errors.New("session minutes cannot be negative")
+	}
+	if x.FlattenBeforeCloseMinutes > x.NoEntryLastMinutes {
+		return session.Schedule{}, errors.New("session: entries must stop before the positions are flattened")
+	}
+	return session.New(Brasilia, x.Open, x.Close, minutes(x.NoEntryFirstMinutes), minutes(x.NoEntryLastMinutes), minutes(x.FlattenBeforeCloseMinutes), x.Blackouts, x.Holidays)
+}
+
+func minutes(n int) time.Duration { return time.Duration(n) * time.Minute }
+
+// Rules turns the signal settings into rules and frames.
+func (s Settings) Rules() (signal.Rules, market.Timeframe, market.Timeframe, error) {
+	rules := signal.Rules{Frames: map[market.Timeframe][]signal.Check{}}
+	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true}
+	for name, checks := range s.Signals.Frames {
+		frame, err := market.ParseTimeframe(name)
+		if err != nil {
+			return rules, 0, 0, fmt.Errorf("signals.frames: %w", err)
+		}
+		if len(checks) == 0 {
+			return rules, 0, 0, fmt.Errorf("signals.frames.%s: name at least one sign", name)
+		}
+		for _, c := range checks {
+			if !known[signal.Check(c)] {
+				return rules, 0, 0, fmt.Errorf("signals.frames.%s: unknown sign %q", name, c)
+			}
+			rules.Frames[frame] = append(rules.Frames[frame], signal.Check(c))
+		}
+	}
+	if len(rules.Frames) == 0 {
+		return rules, 0, 0, errors.New("signals.frames: name at least one frame")
+	}
+	trigger, err := market.ParseTimeframe(s.Signals.TriggerFrame)
+	if err != nil {
+		return rules, 0, 0, fmt.Errorf("signals.trigger_frame: %w", err)
+	}
+	if trigger > market.M5 {
+		return rules, 0, 0, errors.New("signals.trigger_frame: trades are on 5m or less")
+	}
+	stop, err := market.ParseTimeframe(s.Signals.StopFrame)
+	if err != nil {
+		return rules, 0, 0, fmt.Errorf("signals.stop_frame: %w", err)
+	}
+	return rules, trigger, stop, nil
+}
+
+// SymbolOn is the contract to trade on a day.
+func (s Settings) SymbolOn(t time.Time) string {
+	if s.Symbol == "auto" {
+		return contract.Current(t.In(Brasilia), s.RollDays)
+	}
+	return s.Symbol
+}
+
+// Engine builds the config of the engine.
+func (s Settings) Engine(now time.Time) (application.Config, error) {
+	if err := s.Validate(); err != nil {
+		return application.Config{}, err
+	}
+	limits, _ := s.Limits()
+	sched, _ := s.Schedule()
+	rules, trigger, stop, _ := s.Rules()
+	cfg := application.Config{
+		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
+		TriggerFrame: trigger, StopFrame: stop, MinConfidence: s.Advisor.MinConfidence,
+		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
+		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
+		Cooldown:        minutes(s.CooldownMinutes), HistoryBars: 300,
+		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
+	}
+	if s.Mode == Replay {
+		cfg.PollEvery = 0
+	}
+	return cfg, nil
+}
