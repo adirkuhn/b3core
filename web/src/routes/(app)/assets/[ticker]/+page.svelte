@@ -35,9 +35,17 @@
 	import Horizons from './Horizons.svelte';
 	import OptionChain from './OptionChain.svelte';
 	import { LiveFamily } from '#lib/realtime/family.svelte.ts';
-	import { readFamily, readLiveChain, readStats } from '#lib/realtime/read.ts';
+	import {
+		buildLiveIdeas,
+		markFocus,
+		priceLiveIdeas,
+		readFamily,
+		readLiveChain,
+		readStats
+	} from '#lib/realtime/read.ts';
+	import { keepFocus, LiveIdeasFeed } from '#lib/realtime/ideas.svelte.ts';
 	import { poll } from '#lib/realtime/poll.ts';
-	import { liveCandle } from '#lib/realtime/live.ts';
+	import { liveCandle, livePoll } from '#lib/realtime/live.ts';
 	import LiveIdeas from '#lib/realtime/LiveIdeas.svelte';
 	import { liveOf } from '#lib/watch/watch.ts';
 	import Ranges from './Ranges.svelte';
@@ -49,6 +57,8 @@
 	const family = new LiveFamily((share) => readFamily(share));
 	$effect.pre(() => family.seed(data.family));
 	$effect(() => family.start(asset.ticker));
+	// While the page is shown, the collector follows the share and its chain every few seconds.
+	$effect(() => keepFocus(asset.ticker, markFocus));
 	const live = $derived(liveOf(data.bars5, family.quotes.get(asset.ticker), new Date()) ?? data.live);
 	const profit = $derived(live?.source === 'profit' ? family.quotes.get(asset.ticker) : undefined);
 	const candle = $derived(liveCandle(data.bars, profit, new Date()));
@@ -71,7 +81,7 @@
 		return poll(
 			() => readLiveChain(ticker, expiry),
 			(v) => (valued = v),
-			{ now: true }
+			{ now: true, every: livePoll }
 		);
 	});
 	const quote = $derived(data.detail.delayed_quote);
@@ -149,11 +159,16 @@
 	}
 
 	const liveAction = new Action();
-	let liveIdeas = $state<Schemas['LiveIdeas']>();
+	// On the ideas tab of a live share, the ideas are built every minute and priced every 5 seconds.
+	const liveFeed = new LiveIdeasFeed(buildLiveIdeas, priceLiveIdeas);
+	const liveIdeas = $derived(liveFeed.ideas?.ticker === asset.ticker ? liveFeed.ideas : undefined);
+	$effect(() => {
+		if (tab !== 'ideas' || !liveShare) return;
+		return liveFeed.start(asset.ticker);
+	});
 	const suggestLive = () =>
 		liveAction.run(async () => {
-			const path = { ticker: asset.ticker };
-			liveIdeas = await call(api.POST('/api/v1/realtime/suggestions/{ticker}', { params: { path } }));
+			liveFeed.set(await buildLiveIdeas(asset.ticker));
 		});
 
 	const suggest = () =>

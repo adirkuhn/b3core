@@ -65,6 +65,7 @@ var realtimeRoutes = map[string]bool{
 	"POST /api/v1/realtime/bars":   true,
 	"POST /api/v1/realtime/quotes": true,
 	"GET /api/v1/realtime/tickers": true,
+	"GET /api/v1/realtime/focus":   true,
 }
 
 // limitSession follows a middleware that has found the user.

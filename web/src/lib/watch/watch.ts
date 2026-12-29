@@ -42,10 +42,14 @@ export interface Live {
 /** How long a quote of Profit counts, as the check of the server does. */
 const freshFor = 15 * 60 * 1000;
 
-/** A quote of Profit counts for 15 minutes, and only on its day in São Paulo. */
-export function isFresh(quotedAt: string, now: Date): boolean {
+/**
+ * A quote of Profit counts for 15 minutes, or until the time the server says
+ * it is fresh for, and only on its day in São Paulo.
+ */
+export function isFresh(quotedAt: string, now: Date, freshUntil?: string): boolean {
 	const at = new Date(quotedAt);
-	return now.getTime() - at.getTime() <= freshFor && saoPaulo.format(at) === saoPaulo.format(now);
+	const until = freshUntil ? new Date(freshUntil).getTime() : at.getTime() + freshFor;
+	return now.getTime() <= until && saoPaulo.format(at) === saoPaulo.format(now);
 }
 
 /**
@@ -54,10 +58,10 @@ export function isFresh(quotedAt: string, now: Date): boolean {
  */
 export function liveOf(
 	bars: { at: string; close: number }[] | undefined,
-	quote: { last: number | null; quoted_at: string } | undefined,
+	quote: { last: number | null; quoted_at: string; fresh_until?: string } | undefined,
 	now: Date
 ): Live | undefined {
-	if (quote && quote.last !== null && isFresh(quote.quoted_at, now)) {
+	if (quote && quote.last !== null && isFresh(quote.quoted_at, now, quote.fresh_until)) {
 		return { price: quote.last, at: quote.quoted_at, source: 'profit' };
 	}
 	const bar = liveBar(bars ?? [], now);

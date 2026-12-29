@@ -19,8 +19,14 @@ import (
 const (
 	// maxPush is how many quotes b3core takes in one push.
 	maxPush = 2000
-	// maxTickers is how many tickers b3core lists.
-	maxTickers = 1000
+	// maxTickers is how many tickers the collector follows at once.
+	maxTickers = 2000
+	// maxFixed is how many it follows all the time: shares, legs and
+	// monthly options.
+	maxFixed = 1400
+	// maxFocus is how many tickers of the shares in focus it follows: three
+	// shares and their options.
+	maxFocus = 403
 	// maxAnswer bounds what the collector reads of an answer.
 	maxAnswer = 1 << 20
 )
@@ -66,22 +72,48 @@ func NewClient(address, key string, h *http.Client) (*Client, error) {
 	return &Client{base: u.Scheme + "://" + u.Host + strings.TrimRight(u.Path, "/"), key: key, http: h}, nil
 }
 
+// Lists are what b3core lists to follow: Fixed all the time, Weekly in
+// turns.
+type Lists struct {
+	Fixed, Weekly []string
+}
+
 // Tickers returns the shares and options to follow, in order. With chain it
 // asks for the options around the money of each share too.
-func (c *Client) Tickers(ctx context.Context, chain bool) ([]string, error) {
+func (c *Client) Tickers(ctx context.Context, chain bool) (Lists, error) {
 	var got struct {
 		Tickers []string `json:"tickers"`
 		Options []string `json:"options"`
+		Weekly  []string `json:"weekly"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/v1/realtime/tickers?chain="+strconv.FormatBool(chain), nil, &got); err != nil {
+		return Lists{}, err
+	}
+	fixed := clean(append(got.Tickers, got.Options...), maxFixed)
+	weekly := slices.DeleteFunc(clean(got.Weekly, maxTickers), func(t string) bool { return slices.Contains(fixed, t) })
+	return Lists{Fixed: fixed, Weekly: weekly}, nil
+}
+
+// Focus returns the shares open in the pages of the user and their options,
+// in order.
+func (c *Client) Focus(ctx context.Context) ([]string, error) {
+	var got struct {
+		Shares  []string `json:"shares"`
+		Options []string `json:"options"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v1/realtime/focus", nil, &got); err != nil {
 		return nil, err
 	}
-	// Only shares and options of B3 become topics of Profit, whatever the
-	// answer says.
-	all := slices.DeleteFunc(append(got.Tickers, got.Options...), func(t string) bool { return !tickerPattern.MatchString(t) })
+	return clean(append(got.Shares, got.Options...), maxFocus), nil
+}
+
+// clean keeps, in order and once each, at most limit shares and options of
+// B3: only they become topics of Profit, whatever the answer says.
+func clean(tickers []string, limit int) []string {
+	all := slices.DeleteFunc(slices.Clone(tickers), func(t string) bool { return !tickerPattern.MatchString(t) })
 	slices.Sort(all)
 	all = slices.Compact(all)
-	return all[:min(len(all), maxTickers)], nil
+	return all[:min(len(all), limit)]
 }
 
 // Pushed is what b3core kept of a push.

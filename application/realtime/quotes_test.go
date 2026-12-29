@@ -39,6 +39,8 @@ type board struct {
 	spreads  []realtime.SpreadStat
 	minutes  []realtime.Quote
 	stored   int
+	focus    []realtime.Focus
+	tick     time.Duration
 }
 
 func (b *board) ListedOptions(ctx context.Context, tickers []string, _ time.Time) (map[string]bool, error) {
@@ -133,6 +135,40 @@ func (b *board) Chain(ctx context.Context, _ string, expiry time.Time) ([]market
 	return b.chains[expiry], in(ctx)
 }
 
+type focusStore struct{ b *board }
+
+func (f focusStore) Mark(ctx context.Context, _, _ uuid.UUID, ticker string, until time.Time) error {
+	for i, x := range f.b.focus {
+		if x.Ticker == ticker {
+			f.b.focus[i].Until = until
+			return in(ctx)
+		}
+	}
+	f.b.focus = append(f.b.focus, realtime.Focus{Ticker: ticker, Until: until})
+	return in(ctx)
+}
+
+func (f focusStore) Active(ctx context.Context, _ uuid.UUID, at time.Time) ([]realtime.Focus, error) {
+	var out []realtime.Focus
+	for _, x := range f.b.focus {
+		if !x.Until.Before(at) {
+			out = append(out, x)
+		}
+	}
+	slices.SortFunc(out, func(a, b realtime.Focus) int { return a.Until.Compare(b.Until) })
+	return out, in(ctx)
+}
+
+func (f focusStore) Remove(ctx context.Context, _ uuid.UUID, tickers []string, before time.Time) error {
+	f.b.focus = slices.DeleteFunc(f.b.focus, func(x realtime.Focus) bool { return x.Until.Before(before) || slices.Contains(tickers, x.Ticker) })
+	return in(ctx)
+}
+
+// ticking is a clock that moves on with the board.
+type ticking struct{ b *board }
+
+func (c ticking) Now() time.Time { return now.Add(c.b.tick) }
+
 type watched struct{ items []watch.Item }
 
 func (w watched) List(ctx context.Context, _ uuid.UUID) ([]watch.Item, error) {
@@ -140,8 +176,8 @@ func (w watched) List(ctx context.Context, _ uuid.UUID) ([]watch.Item, error) {
 }
 
 func quoteDeps(b *board) apprealtime.Deps {
-	return apprealtime.Deps{Transactor: b, Watchlist: watched{b.items}, Settings: settingsOf{&b.desk}, Recorder: b, Clock: clock{},
-		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b, Listed: b, Rates: b}
+	return apprealtime.Deps{Transactor: b, Watchlist: watched{b.items}, Settings: settingsOf{&b.desk}, Recorder: b, Clock: ticking{b},
+		Sink: sink{b}, Quotes: quotes{b}, Trades: b, Ideas: b, Chains: b, Listed: b, Rates: b, Focus: focusStore{b}}
 }
 
 func openTrade(legs ...journal.Leg) journal.Trade { return journal.Trade{ID: uuid.New(), Legs: legs} }
@@ -190,9 +226,9 @@ func TestAnInvalidPushOfQuotesStoresNothing(t *testing.T) {
 	}
 }
 
-func TestTheCollectorFollowsTheLegsOfTheEntriesTheTradesAndTheChain(t *testing.T) {
+func TestTheCollectorFollowsTheLegsOfTheEntriesTheTradesAndTheChainOfEightWeeks(t *testing.T) {
 	week, jan, feb, mar := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC),
-		time.Date(2027, 2, 19, 0, 0, 0, 0, time.UTC), time.Date(2027, 3, 19, 0, 0, 0, 0, time.UTC)
+		time.Date(2027, 2, 12, 0, 0, 0, 0, time.UTC), time.Date(2027, 3, 19, 0, 0, 0, 0, time.UTC)
 	call := func(ticker string, strike float64) market.OptionQuote {
 		return market.OptionQuote{Ticker: ticker, Kind: pricing.Call, Strike: strike, Spot: 41}
 	}
@@ -200,7 +236,7 @@ func TestTheCollectorFollowsTheLegsOfTheEntriesTheTradesAndTheChain(t *testing.T
 		expiries: []time.Time{week, jan, feb, mar},
 		chains: map[time.Time][]market.OptionQuote{
 			week: {call("PETRL41W5", 41)},
-			jan:  {call("PETRA40", 40), call("PETRA42", 42)},
+			jan:  {call("PETRA40", 40), call("PETRA42", 42), call("PETRA41W3", 41)},
 			feb:  {call("PETRB41", 41)},
 			mar:  {call("PETRC41", 41)},
 		},
@@ -219,7 +255,7 @@ func TestTheCollectorFollowsTheLegsOfTheEntriesTheTradesAndTheChain(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got.Shares, []string{"PETR4", "VALE3"}) || !slices.Equal(got.Options, []string{"PETRA400", "VALEA60"}) {
+	if !slices.Equal(got.Shares, []string{"PETR4", "VALE3"}) || !slices.Equal(got.Options, []string{"PETRA400", "VALEA60"}) || len(got.Weekly) != 0 {
 		t.Errorf("without the chain = %+v", got)
 	}
 	if want := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC); !b.ideasOn.Equal(want) {
@@ -229,13 +265,91 @@ func TestTheCollectorFollowsTheLegsOfTheEntriesTheTradesAndTheChain(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The chain is read up to eight weeks ahead: 12 February, not 19 March.
 	if want := []string{"PETRA40", "PETRA400", "PETRA42", "PETRB41", "VALEA60"}; !slices.Equal(got.Options, want) {
 		t.Errorf("with the chain = %v, want %v", got.Options, want)
 	}
+	if want := []string{"PETRA41W3", "PETRL41W5"}; !slices.Equal(got.Weekly, want) {
+		t.Errorf("weeklies = %v, want %v", got.Weekly, want)
+	}
 	for _, e := range b.read {
 		if e.Equal(mar) {
-			t.Error("the chain stops at the second monthly expiry")
+			t.Error("the chain stops eight weeks ahead")
 		}
+	}
+}
+
+func TestThePageOfAShareMarksItInFocusAndTheOldestGoes(t *testing.T) {
+	b := &board{}
+	mark := apprealtime.NewFocus(quoteDeps(b))
+	for _, ticker := range []string{"PETR4", "VALE3", "BOVA11"} {
+		if err := mark.Mark(t.Context(), user, ticker); err != nil {
+			t.Fatal(err)
+		}
+		b.tick += time.Second
+	}
+	if err := mark.Mark(t.Context(), user, "ITUB4"); err != nil {
+		t.Fatal(err)
+	}
+	var tickers []string
+	for _, f := range b.focus {
+		tickers = append(tickers, f.Ticker)
+	}
+	slices.Sort(tickers)
+	if want := []string{"BOVA11", "ITUB4", "VALE3"}; !slices.Equal(tickers, want) {
+		t.Errorf("in focus = %v, want %v", tickers, want)
+	}
+	if until := b.focus[len(b.focus)-1].Until; !until.Equal(now.Add(b.tick + realtime.FocusFor)) {
+		t.Errorf("until %v", until)
+	}
+	for _, bad := range []string{"PETRA359", "petr4", "BOVA"} {
+		if err := mark.Mark(t.Context(), user, bad); !errors.Is(err, realtime.ErrInvalid) {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+	if len(b.events) != 0 {
+		t.Errorf("the focus records no event: %d", len(b.events))
+	}
+}
+
+func TestTheCollectorReadsTheChainOfTheSharesInFocus(t *testing.T) {
+	week, jan, mar := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC),
+		time.Date(2027, 3, 19, 0, 0, 0, 0, time.UTC)
+	call := func(ticker string, strike float64, expiry time.Time) market.OptionQuote {
+		return market.OptionQuote{Ticker: ticker, Kind: pricing.Call, Strike: strike, Spot: 41, Expiry: expiry}
+	}
+	b := &board{
+		expiries: []time.Time{week, jan, mar},
+		chains: map[time.Time][]market.OptionQuote{
+			week: {call("PETRL41W5", 41, week), call("PETRL60W5", 60, week)},
+			jan:  {call("PETRA40", 40, jan), call("PETRA42", 42, jan)},
+			mar:  {call("PETRC41", 41, mar)},
+		},
+		focus: []realtime.Focus{{Ticker: "PETR4", Until: now.Add(time.Minute)}, {Ticker: "VALE3", Until: now.Add(-time.Second)}},
+	}
+	got, err := apprealtime.NewFocus(quoteDeps(b)).Read(t.Context(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Shares, []string{"PETR4"}) {
+		t.Errorf("shares = %v", got.Shares)
+	}
+	// Nearest expiry and strike first, within 20% of the spot, eight weeks.
+	if want := []string{"PETRL41W5", "PETRA40", "PETRA42"}; !slices.Equal(got.Options, want) {
+		t.Errorf("options = %v, want %v", got.Options, want)
+	}
+}
+
+func TestAPushTakesTheQuotesOfASharesInFocus(t *testing.T) {
+	b := &board{focus: []realtime.Focus{{Ticker: "BOVA11", Until: now.Add(time.Minute)}}}
+	push := []realtime.Quote{{Ticker: "BOVA11", Last: new(150.0), QuotedAt: now}, {Ticker: "BOVAA150", Bid: new(2.0), QuotedAt: now},
+		{Ticker: "VALE3", Last: new(60.0), QuotedAt: now}}
+	got, err := apprealtime.NewPushQuotes(quoteDeps(b)).Execute(t.Context(), apprealtime.PushQuotesInput{User: user, Quotes: push, Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kept != 2 || got.Ignored != 1 {
+		t.Errorf("Execute() = %+v", got)
 	}
 }
 
@@ -251,8 +365,8 @@ func TestTheLatestQuotesOfAUserAreRead(t *testing.T) {
 	}
 }
 
-func TestAPushKeepsOnlyListedOptionsAndAThousandTickersAUser(t *testing.T) {
-	b := &board{listed: map[string]bool{"PETRA359": true, "PETRA360": true}, stored: realtime.MaxTickers - 1,
+func TestAPushKeepsOnlyListedOptionsAndBoundsTheTickersOfAUser(t *testing.T) {
+	b := &board{listed: map[string]bool{"PETRA359": true, "PETRA360": true}, stored: realtime.MaxStored - 1,
 		latest: map[string]realtime.Quote{"PETRA360": {Ticker: "PETRA360"}}}
 	b.items = []watch.Item{{Ticker: "PETR4"}}
 	push := []realtime.Quote{
@@ -277,11 +391,12 @@ func TestAPushKeepsOnlyListedOptionsAndAThousandTickersAUser(t *testing.T) {
 func TestTheFamilyOfAShareIsItAndItsOptionsQuotedLately(t *testing.T) {
 	fresh, stale := now.Add(-time.Minute), now.Add(-realtime.Fresh-time.Second)
 	b := &board{latest: map[string]realtime.Quote{
-		"PETR4":    {Ticker: "PETR4", Last: new(41.0), QuotedAt: fresh},
-		"PETR3":    {Ticker: "PETR3", Last: new(44.0), QuotedAt: fresh}, // another share of the root
-		"PETRA359": {Ticker: "PETRA359", Bid: new(7.7), QuotedAt: fresh},
-		"PETRM48":  {Ticker: "PETRM48", Bid: new(0.1), QuotedAt: stale},
-		"VALE3":    {Ticker: "VALE3", Last: new(60.0), QuotedAt: fresh},
+		"PETR4":     {Ticker: "PETR4", Last: new(41.0), QuotedAt: fresh},
+		"PETR3":     {Ticker: "PETR3", Last: new(44.0), QuotedAt: fresh}, // another share of the root
+		"PETRA359":  {Ticker: "PETRA359", Bid: new(7.7), QuotedAt: fresh},
+		"PETRM48":   {Ticker: "PETRM48", Bid: new(0.1), QuotedAt: stale},
+		"PETRL41W5": {Ticker: "PETRL41W5", Bid: new(0.3), QuotedAt: stale, FreshFor: realtime.MaxFresh}, // a weekly of a round
+		"VALE3":     {Ticker: "VALE3", Last: new(60.0), QuotedAt: fresh},
 	}}
 	got, err := apprealtime.NewReadQuotes(quoteDeps(b)).Underlying(t.Context(), user, "PETR4")
 	if err != nil {
@@ -291,7 +406,7 @@ func TestTheFamilyOfAShareIsItAndItsOptionsQuotedLately(t *testing.T) {
 	for _, q := range got {
 		tickers = append(tickers, q.Ticker)
 	}
-	if !slices.Equal(tickers, []string{"PETR4", "PETRA359"}) || !b.since.Equal(now.Add(-realtime.Fresh)) {
+	if !slices.Equal(tickers, []string{"PETR4", "PETRA359", "PETRL41W5"}) || !b.since.Equal(now.Add(-realtime.MaxFresh)) {
 		t.Errorf("Underlying() = %v since %v", tickers, b.since)
 	}
 	if _, err := apprealtime.NewReadQuotes(quoteDeps(b)).Underlying(t.Context(), user, "PETRA359"); !errors.Is(err, realtime.ErrInvalid) {

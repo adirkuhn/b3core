@@ -46,7 +46,8 @@ it('shows in bold the prices that Profit sent, and tells how many and when', () 
 			trades: null,
 			volume: null,
 			traded_at: null,
-			quoted_at: '2026-12-28T15:00:00Z'
+			quoted_at: '2026-12-28T15:00:00Z',
+			fresh_until: '2026-12-28T15:15:00Z'
 		}
 	]);
 	render(OptionChain, {

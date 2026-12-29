@@ -21,6 +21,22 @@ it('reads at once when asked, then every 15 seconds, and hands each answer on', 
 	expect(read).toHaveBeenCalledTimes(2);
 });
 
+it('reads at the pace asked', async () => {
+	const read = vi.fn().mockResolvedValue(1);
+	let every = 5_000;
+	const stop = poll(read, () => {}, { every: () => every });
+	await vi.advanceTimersByTimeAsync(5_000);
+	// The pace is read when the next read is planned.
+	every = 30_000;
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(read).toHaveBeenCalledTimes(2);
+	await vi.advanceTimersByTimeAsync(25_000);
+	expect(read).toHaveBeenCalledTimes(2);
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(read).toHaveBeenCalledTimes(3);
+	stop();
+});
+
 it('stops while the tab is hidden', async () => {
 	const read = vi.fn().mockResolvedValue(1);
 	const stop = poll(read, () => {});

@@ -40,6 +40,9 @@ var (
 	// ErrNoLiveQuote means the share has no fresh quote of Profit to price
 	// from.
 	ErrNoLiveQuote = errors.New("realtime: no fresh quote of the share")
+	// ErrNoLiveIdeas means no ideas of the share were built at the prices of
+	// Profit lately, to price again.
+	ErrNoLiveIdeas = errors.New("realtime: no live ideas kept")
 )
 
 var shareTicker = regexp.MustCompile(`^[A-Z][A-Z0-9]{3}[0-9]{1,2}$`)

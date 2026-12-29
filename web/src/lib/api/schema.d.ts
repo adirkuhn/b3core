@@ -541,7 +541,7 @@ export interface paths {
         };
         /**
          * List the shares and options whose prices your MetaTrader 5 or Profit sends
-         * @description The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its next two monthly expiries, twice a minute at most. At most 1000 tickers in all. A key of the realtime kind may read this and send bars and quotes, nothing else.
+         * @description The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its expiries of the next eight weeks, twice a minute at most. Shares, legs and monthly options come in tickers and options, at most 1400 in all, the farthest expiries left out first; weekly options come apart in weekly, at most 2000, for the collector to follow in turns. A key of the realtime kind may read this, read the focus and send bars and quotes, nothing else.
          */
         get: operations["listRealtimeTickers"];
         put?: never;
@@ -587,7 +587,7 @@ export interface paths {
         put?: never;
         /**
          * Send the quotes of your Profit
-         * @description Only a key of the realtime kind may send quotes, eight times a minute at most. A push carries at most 2000 quotes, one for each ticker, each read in the last ten minutes. A field Profit does not have, such as the bid of an option nobody offers, is null. Quotes of tickers you do not follow, shares outside your watchlist and options of other shares or of no open trade, are left out. An older quote never replaces a newer one, and the last quote of each minute is kept for the days an admin sets, 30 by default. The quotes are yours: no other user and no market data route reads them. When the database is busy the push answers 503 with Retry-After; send it again.
+         * @description Only a key of the realtime kind may send quotes, thirty times a minute at most. A push carries at most 2000 quotes, one for each ticker, each read in the last ten minutes. A field Profit does not have, such as the bid of an option nobody offers, is null. Quotes of tickers you do not follow, shares outside your watchlist and focus and options of other shares or of no open trade, are left out; at most 4000 tickers of yours are kept. An older quote never replaces a newer one, and the last quote of each minute is kept for the days an admin sets, 30 by default. The quotes are yours: no other user and no market data route reads them. When the database is busy the push answers 503 with Retry-After; send it again.
          */
         post: operations["pushRealtimeQuotes"];
         delete?: never;
@@ -650,9 +650,73 @@ export interface paths {
         put?: never;
         /**
          * Build the ideas of a share at the last price and the book that your Profit sent
-         * @description The same engine and rules as the suggestions after the session, with the share at its last price of Profit and the options Profit sent in the last 15 minutes at the middle of their book. Each leg is then priced at the book: an option bought at the ask, one sold at the bid; legs Profit did not send keep the close, as priced tells. The probabilities are those at the middle of the book. Nothing is stored: save one through the strategies of the asset. At most six a minute.
+         * @description The same engine and rules as the suggestions after the session, with the share at its last price of Profit and the options Profit sent in the last 15 minutes at the middle of their book. Each leg is then priced at the book: an option bought at the ask, one sold at the bid; legs Profit did not send keep the close, as priced tells. The probabilities are those at the middle of the book. Nothing is stored: save one through the strategies of the asset. The ideas built are kept in memory for you and the share: for 30 seconds a new call answers them priced again instead of running the engine, and for 10 minutes the ideas of the share price them again. At most six a minute.
          */
         post: operations["suggestRealtimeIdeas"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/ideas/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Price again the ideas of a share last built at the prices of your Profit
+         * @description The ideas the last call to the suggestions of the share built, in the last 10 minutes, with each leg priced again at the book Profit sent last and the share at its last price. The probabilities stay those of when they were built. 404 NO_LIVE_IDEAS when none are kept, 409 NO_LIVE_QUOTE when the share has no fresh quote. At most thirty a minute.
+         */
+        get: operations["priceRealtimeIdeas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/focus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the shares open in your pages and their chains, for your Profit to send every few seconds
+         * @description The shares whose page you have open, at most three, and their options up to eight weeks within 20% of the spot of the last session, at most 400 in all. The collector reads it every five seconds, thirty times a minute at most. A key of the realtime kind may read it.
+         */
+        get: operations["readRealtimeFocus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/focus/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep a share in focus while its page is open
+         * @description The page of a share calls it every 30 seconds while shown. The focus lasts 90 seconds; at most three shares are in focus, and a fourth takes the place of the one that ends first. Not for options. A key of the realtime kind cannot call it.
+         */
+        put: operations["markRealtimeFocus"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1602,14 +1666,36 @@ export interface components {
          *       "options": [
          *         "PETRA359",
          *         "PETRM339"
+         *       ],
+         *       "weekly": [
+         *         "PETRA394W1"
          *       ]
          *     }
          */
         RealtimeTickers: {
             /** @description The shares of your watchlist */
             tickers: string[];
-            /** @description The options whose quotes Profit sends */
+            /** @description The options Profit sends all the time, legs and monthly ones */
             options: string[];
+            /** @description The weekly options Profit sends in turns */
+            weekly: string[];
+        };
+        /**
+         * @example {
+         *       "shares": [
+         *         "BOVA11"
+         *       ],
+         *       "options": [
+         *         "BOVAA150",
+         *         "BOVAM150W1"
+         *       ]
+         *     }
+         */
+        RealtimeFocus: {
+            /** @description The shares open in your pages now */
+            shares: components["schemas"]["QuoteTicker"][];
+            /** @description Their options up to eight weeks within 20% of the spot, the nearest expiry and strike first */
+            options: components["schemas"]["QuoteTicker"][];
         };
         /**
          * @description A share or an option of B3, never a generic ticker such as BOVA
@@ -1639,6 +1725,8 @@ export interface components {
              * @description When the collector read the quote
              */
             quoted_at: string;
+            /** @description Seconds the quote prices, for a weekly sent once a round; 900 when left out */
+            fresh_for?: number;
         };
         /**
          * @example {
@@ -1689,6 +1777,11 @@ export interface components {
             traded_at: string | null;
             /** Format: date-time */
             quoted_at: string;
+            /**
+             * Format: date-time
+             * @description The quote prices until then
+             */
+            fresh_until: string;
         };
         /**
          * @example {
@@ -1707,7 +1800,8 @@ export interface components {
          *           "trades": 2,
          *           "volume": 15500,
          *           "traded_at": "2026-12-28T13:13:45Z",
-         *           "quoted_at": "2026-12-28T15:00:00Z"
+         *           "quoted_at": "2026-12-28T15:00:00Z",
+         *           "fresh_until": "2026-12-28T15:15:00Z"
          *         }
          *       ]
          *     }
@@ -6041,6 +6135,84 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    priceRealtimeIdeas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ideas kept, priced again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveIdeas"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    readRealtimeFocus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The focus now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeFocus"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    markRealtimeFocus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: components["parameters"]["Ticker"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share is in focus */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

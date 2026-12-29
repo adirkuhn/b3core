@@ -23,10 +23,21 @@ const (
 	// QuoteAhead is how far ahead of the clock a quote may be, for clocks
 	// that drift.
 	QuoteAhead = time.Minute
-	// Fresh is how long a quote prices the watchlist.
+	// Fresh is how long a quote prices the watchlist, unless it was sent
+	// fresh for longer or shorter.
 	Fresh = 15 * time.Minute
-	// MaxTickers is how many tickers a collector follows.
-	MaxTickers = 1000
+	// MinFresh and MaxFresh bound how long a collector may say a quote stays
+	// fresh: a weekly seen once a round of up to 15 minutes, and 5 more.
+	MinFresh = time.Minute
+	MaxFresh = 20 * time.Minute
+	// MaxTickers is how many tickers a collector follows at once.
+	MaxTickers = 2000
+	// MaxFixed is how many of them it follows all the time: the shares, the
+	// legs and the monthly options. The weeklies take turns.
+	MaxFixed = 1400
+	// MaxStored is how many tickers of a user b3core keeps, so that a round
+	// of weeklies fits and a key still cannot fill the database.
+	MaxStored = 4000
 	// MaxHistory is the most quotes of one ticker a read returns: a session
 	// of minutes and more.
 	MaxHistory = 600
@@ -60,6 +71,8 @@ type Quote struct {
 	Trades                                                 *int64
 	TradedAt                                               *time.Time
 	QuotedAt                                               time.Time
+	// FreshFor is how long the quote prices; zero means Fresh.
+	FreshFor time.Duration
 }
 
 func (q Quote) valid(now time.Time) bool {
@@ -75,6 +88,9 @@ func (q Quote) valid(now time.Time) bool {
 		return false
 	}
 	if q.Trades != nil && *q.Trades < 0 {
+		return false
+	}
+	if q.FreshFor != 0 && (q.FreshFor < MinFresh || q.FreshFor > MaxFresh) {
 		return false
 	}
 	return q.TradedAt == nil || !q.TradedAt.After(now.Add(QuoteAhead)) && !q.TradedAt.Before(now.Add(-tradedWithin))
@@ -97,9 +113,18 @@ func CheckQuotes(quotes []Quote, now time.Time) error {
 }
 
 // Fresh tells whether the quote may price the watchlist: read in the last
-// fifteen minutes, on the same day in São Paulo.
+// fifteen minutes, or the time it was sent fresh for, on the same day in São
+// Paulo.
 func (q Quote) Fresh(now time.Time) bool {
-	return !q.QuotedAt.Before(now.Add(-Fresh)) && calendar.Today(q.QuotedAt).Equal(calendar.Today(now))
+	return !now.After(q.FreshUntil()) && calendar.Today(q.QuotedAt).Equal(calendar.Today(now))
+}
+
+// FreshUntil is the last time the quote prices, the day aside.
+func (q Quote) FreshUntil() time.Time {
+	if q.FreshFor > 0 {
+		return q.QuotedAt.Add(q.FreshFor)
+	}
+	return q.QuotedAt.Add(Fresh)
 }
 
 // PriceFor is the price of a leg: the ask for a leg bought, the bid for a leg
@@ -158,15 +183,23 @@ type Quotes interface {
 // one, such as PETRL394W5.
 var weekly = regexp.MustCompile(`W[0-9]$`)
 
+// IsWeekly tells an option that expires on a week other than the monthly one.
+func IsWeekly(ticker string) bool { return IsOption(ticker) && weekly.MatchString(ticker) }
+
 // AroundTheMoney picks, from a chain, the n strikes of each kind at or below
 // the spot and the n above it, leaving out weekly options. The tickers come
 // in order.
-func AroundTheMoney(chain []market.OptionQuote, n int) []string {
+func AroundTheMoney(chain []market.OptionQuote, n int) []string { return around(chain, n, false) }
+
+// WeekliesAround picks as AroundTheMoney does, but only weekly options.
+func WeekliesAround(chain []market.OptionQuote, n int) []string { return around(chain, n, true) }
+
+func around(chain []market.OptionQuote, n int, weeklies bool) []string {
 	var out []string
 	for _, kind := range []pricing.Kind{pricing.Call, pricing.Put} {
 		var below, above []market.OptionQuote
 		for _, o := range chain {
-			if o.Kind != kind || weekly.MatchString(o.Ticker) || !IsOption(o.Ticker) || !(o.Spot > 0) {
+			if o.Kind != kind || weekly.MatchString(o.Ticker) != weeklies || !IsOption(o.Ticker) || !(o.Spot > 0) {
 				continue
 			}
 			if o.Strike <= o.Spot {

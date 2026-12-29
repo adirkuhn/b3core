@@ -122,3 +122,47 @@ func TestTheChainAroundTheMoneyLeavesOutWeeklies(t *testing.T) {
 		t.Errorf("a weekly chain = %v", got)
 	}
 }
+
+func TestAQuoteSentForARoundStaysFreshForIt(t *testing.T) {
+	q := quote("PETRL394W5", now.Add(-19*time.Minute))
+	q.FreshFor = 20 * time.Minute
+	if !q.Fresh(now) {
+		t.Error("19 minutes old, fresh for 20, is fresh")
+	}
+	if want := q.QuotedAt.Add(20 * time.Minute); !q.FreshUntil().Equal(want) {
+		t.Errorf("FreshUntil() = %v, want %v", q.FreshUntil(), want)
+	}
+	q.QuotedAt = now.Add(-21 * time.Minute)
+	if q.Fresh(now) {
+		t.Error("21 minutes old, fresh for 20, is stale")
+	}
+	if d := quote("PETR4", now).FreshUntil().Sub(now); d != realtime.Fresh {
+		t.Errorf("a quote without FreshFor is fresh for %v", d)
+	}
+	for _, d := range []time.Duration{30 * time.Second, 21 * time.Minute, -time.Minute} {
+		q := quote("PETR4", now)
+		q.FreshFor = d
+		if err := realtime.CheckQuotes([]realtime.Quote{q}, now); !errors.Is(err, realtime.ErrInvalid) {
+			t.Errorf("fresh for %v: %v", d, err)
+		}
+	}
+	for _, d := range []time.Duration{0, time.Minute, realtime.MaxFresh} {
+		q := quote("PETR4", now)
+		q.FreshFor = d
+		if err := realtime.CheckQuotes([]realtime.Quote{q}, now); err != nil {
+			t.Errorf("fresh for %v: %v", d, err)
+		}
+	}
+}
+
+func TestTheWeekliesAroundTheMoneyLeaveOutTheMonthlies(t *testing.T) {
+	var chain []market.OptionQuote
+	for strike := 38; strike <= 44; strike++ {
+		chain = append(chain, market.OptionQuote{Ticker: fmt.Sprintf("PETRA%dW2", strike), Kind: pricing.Call, Strike: float64(strike), Spot: 41.14},
+			market.OptionQuote{Ticker: fmt.Sprintf("PETRA%d", strike), Kind: pricing.Call, Strike: float64(strike), Spot: 41.14})
+	}
+	got := realtime.WeekliesAround(chain, 1)
+	if want := []string{"PETRA41W2", "PETRA42W2"}; !slices.Equal(got, want) {
+		t.Errorf("WeekliesAround() = %v, want %v", got, want)
+	}
+}

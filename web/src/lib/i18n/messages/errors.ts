@@ -14,6 +14,7 @@ const en = {
 		'The quotes must be at most ten minutes old, once each ticker, with positive prices.',
 	'error.SERVICE_BUSY': 'The server is busy. Try again in a few seconds.',
 	'error.NO_LIVE_QUOTE': 'Your Profit has not sent this share in the last 15 minutes.',
+	'error.NO_LIVE_IDEAS': 'The ideas of this share at the prices of your Profit have not been built yet.',
 	'error.INVALID_LEGS': 'The legs do not match the position of the trade.',
 	'error.TELEGRAM_NOT_CONFIGURED':
 		'Telegram is not set up on this server yet. Ask an admin to set up the bot.',
@@ -75,6 +76,7 @@ const pt: Record<keyof typeof en, string> = {
 		'As cotações devem ter no máximo dez minutos, uma por ticker, com preços positivos.',
 	'error.SERVICE_BUSY': 'O servidor está ocupado. Tente de novo em alguns segundos.',
 	'error.NO_LIVE_QUOTE': 'O teu Profit não enviou esta ação nos últimos 15 minutos.',
+	'error.NO_LIVE_IDEAS': 'As ideias desta ação com os preços do teu Profit ainda não foram montadas.',
 	'error.INVALID_LEGS': 'As pernas não batem com a posição da operação.',
 	'error.TELEGRAM_NOT_CONFIGURED':
 		'O Telegram ainda não está configurado neste servidor. Peça a um admin para configurar o bot.',

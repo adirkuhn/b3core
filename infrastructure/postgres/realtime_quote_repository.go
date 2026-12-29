@@ -26,7 +26,7 @@ var (
 // answers busy instead of holding the collector.
 const pushTimeout = "5s"
 
-const quoteColumns = "ticker, last, bid, ask, open, high, low, previous_close, volume, trades, traded_at, quoted_at"
+const quoteColumns = "ticker, last, bid, ask, open, high, low, previous_close, volume, trades, traded_at, quoted_at, fresh_for"
 
 type quoteRow struct {
 	Ticker        string     `json:"ticker"`
@@ -41,11 +41,16 @@ type quoteRow struct {
 	Trades        *int64     `json:"trades"`
 	TradedAt      *time.Time `json:"traded_at"`
 	QuotedAt      time.Time  `json:"quoted_at"`
+	// FreshFor is in seconds, nil for realtime.Fresh.
+	FreshFor *int `json:"fresh_for"`
 }
 
 func (r quoteRow) toDomain() realtime.Quote {
 	q := realtime.Quote{Ticker: r.Ticker, Last: r.Last, Bid: r.Bid, Ask: r.Ask, Open: r.Open, High: r.High, Low: r.Low,
 		PreviousClose: r.PreviousClose, Volume: r.Volume, Trades: r.Trades, QuotedAt: r.QuotedAt.UTC()}
+	if r.FreshFor != nil {
+		q.FreshFor = time.Duration(*r.FreshFor) * time.Second
+	}
 	if r.TradedAt != nil {
 		q.TradedAt = new(r.TradedAt.UTC())
 	}
@@ -61,7 +66,10 @@ func (RealtimeQuoteRepository) Save(ctx context.Context, tenant, user uuid.UUID,
 	}
 	rows := make([]quoteRow, len(quotes))
 	for i, q := range quotes {
-		rows[i] = quoteRow{q.Ticker, q.Last, q.Bid, q.Ask, q.Open, q.High, q.Low, q.PreviousClose, q.Volume, q.Trades, q.TradedAt, q.QuotedAt.UTC()}
+		rows[i] = quoteRow{q.Ticker, q.Last, q.Bid, q.Ask, q.Open, q.High, q.Low, q.PreviousClose, q.Volume, q.Trades, q.TradedAt, q.QuotedAt.UTC(), nil}
+		if q.FreshFor > 0 {
+			rows[i].FreshFor = new(int(q.FreshFor / time.Second))
+		}
 	}
 	encoded, err := json.Marshal(rows)
 	if err != nil {
@@ -75,10 +83,10 @@ func (RealtimeQuoteRepository) Save(ctx context.Context, tenant, user uuid.UUID,
 	}
 	set := `last = excluded.last, bid = excluded.bid, ask = excluded.ask, open = excluded.open, high = excluded.high, low = excluded.low,
 		previous_close = excluded.previous_close, volume = excluded.volume, trades = excluded.trades, traded_at = excluded.traded_at,
-		quoted_at = excluded.quoted_at, received_at = excluded.received_at`
+		quoted_at = excluded.quoted_at, fresh_for = excluded.fresh_for, received_at = excluded.received_at`
 	err = tx.Exec(`WITH q AS (
 			SELECT * FROM json_to_recordset(?::json) AS b(ticker text, last float8, bid float8, ask float8, open float8, high float8,
-				low float8, previous_close float8, volume float8, trades bigint, traded_at timestamptz, quoted_at timestamptz)
+				low float8, previous_close float8, volume float8, trades bigint, traded_at timestamptz, quoted_at timestamptz, fresh_for integer)
 		), latest AS (
 			INSERT INTO realtime_quotes (tenant_id, user_id, source, received_at, `+quoteColumns+`)
 			SELECT ?, ?, ?, ?, `+quoteColumns+` FROM q
@@ -87,7 +95,7 @@ func (RealtimeQuoteRepository) Save(ctx context.Context, tenant, user uuid.UUID,
 		)
 		INSERT INTO realtime_quote_minutes (tenant_id, user_id, source, received_at, minute, `+quoteColumns+`)
 		SELECT ?, ?, ?, ?, date_trunc('minute', q.quoted_at), q.ticker, q.last, q.bid, q.ask, q.open, q.high, q.low, q.previous_close,
-			q.volume, q.trades, q.traded_at, q.quoted_at
+			q.volume, q.trades, q.traded_at, q.quoted_at, q.fresh_for
 		FROM q LEFT JOIN realtime_quotes p ON p.user_id = ? AND p.ticker = q.ticker
 		-- The statement reads realtime_quotes as it was before it: a minute is
 		-- kept only when a price changed, not for each resend of the same.

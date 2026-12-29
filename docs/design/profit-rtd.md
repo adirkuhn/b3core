@@ -1,7 +1,8 @@
 # Quotes of the user's Profit, through RTD
 
 Status: built on 2026-12-28. See "As built" at the end for where it differs
-from the proposal.
+from the proposal. The cadences and limits changed on 2026-12-29: see
+`docs/design/profit-focus.md`.
 
 ## Goal
 

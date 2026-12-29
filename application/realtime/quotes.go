@@ -24,10 +24,6 @@ const (
 	// chainStrikes is how many strikes of each kind a collector follows on
 	// each side of the spot.
 	chainStrikes = 10
-	// chainExpiries is how many monthly expiries of each share it follows.
-	chainExpiries = 2
-	// chainLook is how many expiries it reads to find them, past weeklies.
-	chainLook = 8
 )
 
 // Trades reads the trades of a user.
@@ -53,9 +49,10 @@ type Listed interface {
 }
 
 // Followed are the tickers whose quotes a collector sends: the shares of the
-// watchlist and the options around them.
+// watchlist and the options around them. Shares and Options are followed all
+// the time, Weekly in turns.
 type Followed struct {
-	Shares, Options []string
+	Shares, Options, Weekly []string
 }
 
 // Follow tells a collector what to subscribe.
@@ -66,8 +63,10 @@ func NewFollow(deps Deps) *Follow { return &Follow{deps} }
 
 // Execute returns the shares of the watchlist and, in order, the options in
 // the legs of the ideas whose entry the user follows and of the open trades,
-// and, with chain, those around the money of each share in its next two
-// monthly expiries. They are at most realtime.MaxTickers in all.
+// and, with chain, those around the money of each share up to
+// realtime.Horizon: the monthly ones with the others, at most
+// realtime.MaxFixed in all, and the weekly ones apart, at most
+// realtime.MaxTickers.
 func (uc *Follow) Execute(ctx context.Context, user identity.Identity, chain bool) (Followed, error) {
 	var out Followed
 	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
@@ -79,22 +78,31 @@ func (uc *Follow) Execute(ctx context.Context, user identity.Identity, chain boo
 			out.Shares = append(out.Shares, i.Ticker)
 		}
 		slices.Sort(out.Shares)
-		options, err := uc.legs(ctx, user.UserID, items)
+		out.Shares = out.Shares[:min(len(out.Shares), realtime.MaxFixed)]
+		legs, err := uc.legs(ctx, user.UserID, items)
 		if err != nil {
 			return err
 		}
+		var monthly [][]string
 		if chain {
 			for _, share := range out.Shares {
-				around, err := uc.around(ctx, share)
+				byExpiry, weekly, err := uc.around(ctx, share)
 				if err != nil {
 					return err
 				}
-				options = append(options, around...)
+				for i, m := range byExpiry {
+					if i == len(monthly) {
+						monthly = append(monthly, nil)
+					}
+					monthly[i] = append(monthly[i], m...)
+				}
+				out.Weekly = append(out.Weekly, weekly...)
 			}
 		}
-		slices.Sort(options)
-		options = slices.Compact(options)
-		out.Options = options[:min(len(options), max(0, realtime.MaxTickers-len(out.Shares)))]
+		out.Options = realtime.Fit(legs, monthly, realtime.MaxFixed-len(out.Shares))
+		slices.Sort(out.Weekly)
+		out.Weekly = slices.Compact(out.Weekly)
+		out.Weekly = out.Weekly[:min(len(out.Weekly), realtime.MaxTickers)]
 		return nil
 	})
 	return out, err
@@ -142,30 +150,43 @@ func (uc *Follow) legs(ctx context.Context, user uuid.UUID, items []watch.Item) 
 	return options, nil
 }
 
-func (uc *Follow) around(ctx context.Context, share string) ([]string, error) {
-	expiries, err := uc.deps.Chains.Expiries(ctx, share)
+// around returns, nearest expiry first, the monthly options around the money
+// of a share up to realtime.Horizon, and its weekly ones.
+func (uc *Follow) around(ctx context.Context, share string) ([][]string, []string, error) {
+	chains, err := chainsAhead(ctx, uc.deps.Chains, share, calendar.Today(uc.deps.Clock.Now()))
+	if err != nil {
+		return nil, nil, err
+	}
+	var monthly [][]string
+	var weekly []string
+	for _, chain := range chains {
+		if picked := realtime.AroundTheMoney(chain, chainStrikes); len(picked) > 0 {
+			monthly = append(monthly, picked)
+		}
+		weekly = append(weekly, realtime.WeekliesAround(chain, chainStrikes)...)
+	}
+	return monthly, weekly, nil
+}
+
+// chainsAhead reads the chains of a share that expire from a day up to
+// realtime.Horizon after it, nearest first.
+func chainsAhead(ctx context.Context, chains Chains, share string, today time.Time) ([][]market.OptionQuote, error) {
+	expiries, err := chains.Expiries(ctx, share)
 	if err != nil {
 		return nil, err
 	}
-	today := calendar.Today(uc.deps.Clock.Now())
-	var out []string
-	found, read := 0, 0
+	expiries = slices.Clone(expiries)
+	slices.SortFunc(expiries, time.Time.Compare)
+	var out [][]market.OptionQuote
 	for _, expiry := range expiries {
-		if found == chainExpiries || read == chainLook {
-			break
-		}
-		if expiry.Before(today) {
+		if expiry.Before(today) || expiry.After(today.Add(realtime.Horizon)) {
 			continue
 		}
-		read++
-		chain, err := uc.deps.Chains.Chain(ctx, share, expiry)
+		chain, err := chains.Chain(ctx, share, expiry)
 		if err != nil {
 			return nil, err
 		}
-		if picked := realtime.AroundTheMoney(chain, chainStrikes); len(picked) > 0 {
-			out = append(out, picked...)
-			found++
-		}
+		out = append(out, chain)
 	}
 	return out, nil
 }
@@ -244,7 +265,7 @@ func (uc *PushQuotes) Execute(ctx context.Context, in PushQuotesInput) (PushedQu
 
 // keep takes, in the order sent, the quotes of the tickers a user follows
 // that exist, and new tickers only while the user has fewer than
-// realtime.MaxTickers stored, so that a key cannot fill the database.
+// realtime.MaxStored stored, so that a key cannot fill the database.
 func (uc *PushQuotes) keep(ctx context.Context, user uuid.UUID, quotes []realtime.Quote, follows func(string) bool,
 	now time.Time) ([]realtime.Quote, error) {
 	var options, tickers []string
@@ -269,7 +290,7 @@ func (uc *PushQuotes) keep(ctx context.Context, user uuid.UUID, quotes []realtim
 	if err != nil {
 		return nil, err
 	}
-	room := realtime.MaxTickers - count
+	room := realtime.MaxStored - count
 	var out []realtime.Quote
 	for _, q := range quotes {
 		if !follows(q.Ticker) || realtime.IsOption(q.Ticker) && !listed[q.Ticker] {
@@ -287,8 +308,8 @@ func (uc *PushQuotes) keep(ctx context.Context, user uuid.UUID, quotes []realtim
 }
 
 // follows tells the tickers a user follows, cheaply enough for each push:
-// the shares of the watchlist, the options of those shares and the options
-// of the open trades.
+// the shares of the watchlist and in focus, the options of those shares and
+// the options of the open trades.
 func (uc *PushQuotes) follows(ctx context.Context, user uuid.UUID) (func(string) bool, error) {
 	items, err := uc.deps.Watchlist.List(ctx, user)
 	if err != nil {
@@ -297,6 +318,13 @@ func (uc *PushQuotes) follows(ctx context.Context, user uuid.UUID) (func(string)
 	shares, roots, legs := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, i := range items {
 		shares[i.Ticker], roots[i.Ticker[:4]] = true, true
+	}
+	focus, err := uc.deps.Focus.Active(ctx, user, uc.deps.Clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range focus {
+		shares[f.Ticker], roots[f.Ticker[:4]] = true, true
 	}
 	open := false
 	trades, err := uc.deps.Trades.List(ctx, user, journal.Filter{Closed: &open, Limit: maxOpenTrades})
@@ -357,10 +385,11 @@ func (uc *ReadQuotes) Underlying(ctx context.Context, user identity.Identity, sh
 	if !realtime.IsTicker(share) || realtime.IsOption(share) {
 		return nil, realtime.ErrInvalid
 	}
+	now := uc.deps.Clock.Now()
 	var family []realtime.Quote
 	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) (err error) {
 		// The options of a share share its first four letters.
-		family, err = uc.deps.Quotes.Family(ctx, user.UserID, share[:4], uc.deps.Clock.Now().Add(-realtime.Fresh), realtime.MaxTickers)
+		family, err = uc.deps.Quotes.Family(ctx, user.UserID, share[:4], now.Add(-realtime.MaxFresh), realtime.MaxStored)
 		return err
 	})
 	if err != nil {
@@ -369,6 +398,7 @@ func (uc *ReadQuotes) Underlying(ctx context.Context, user identity.Identity, sh
 	var out []realtime.Quote
 	for _, q := range family {
 		switch {
+		case !q.Fresh(now): // stale: left out
 		case q.Ticker == share:
 			out = append([]realtime.Quote{q}, out...)
 		case realtime.IsOption(q.Ticker):
@@ -410,7 +440,7 @@ func (uc *ReadQuotes) Stats(ctx context.Context, user identity.Identity, share s
 		if v, ok := realtime.RealizedVolatility(minutes); ok {
 			out.Volatility = &v
 		}
-		spreads, err := uc.deps.Quotes.SpreadStats(ctx, user.UserID, share[:4], from, realtime.MaxTickers)
+		spreads, err := uc.deps.Quotes.SpreadStats(ctx, user.UserID, share[:4], from, realtime.MaxStored)
 		if err != nil {
 			return err
 		}

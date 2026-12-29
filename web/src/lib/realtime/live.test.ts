@@ -17,19 +17,38 @@ const quote = (ticker: string, over: Partial<Schemas['RealtimeQuote']> = {}): Sc
 	volume: null,
 	traded_at: null,
 	quoted_at: '2026-12-28T15:00:00Z',
+	fresh_until: '2026-12-28T15:15:00Z',
 	...over
 });
 
 describe('nextDelay', () => {
 	it('asks every 15 seconds, and waits longer after each failure, up to 2 minutes', () => {
-		expect([0, 1, 2, 3, 4, 9].map(nextDelay)).toEqual([15_000, 30_000, 60_000, 120_000, 120_000, 120_000]);
+		expect([0, 1, 2, 3, 4, 9].map((n) => nextDelay(n))).toEqual([
+			15_000, 30_000, 60_000, 120_000, 120_000, 120_000
+		]);
+	});
+	it('asks at the pace given, such as every 5 seconds while the share is live', () => {
+		expect([0, 1, 9].map((n) => nextDelay(n, 5_000))).toEqual([5_000, 10_000, 120_000]);
 	});
 });
 
 describe('freshQuotes', () => {
 	it('keeps the quotes of the last 15 minutes by ticker', () => {
-		const got = freshQuotes([quote('PETR4'), quote('PETRA359', { quoted_at: '2026-12-28T14:40:00Z' })], now);
+		const got = freshQuotes(
+			[
+				quote('PETR4'),
+				quote('PETRA359', { quoted_at: '2026-12-28T14:40:00Z', fresh_until: '2026-12-28T14:55:00Z' })
+			],
+			now
+		);
 		expect([...got.keys()]).toEqual(['PETR4']);
+	});
+	it('keeps a weekly of a round until the time it is fresh for', () => {
+		const weekly = quote('PETRL41W5', {
+			quoted_at: '2026-12-28T14:42:00Z',
+			fresh_until: '2026-12-28T15:02:00Z'
+		});
+		expect([...freshQuotes([weekly], now).keys()]).toEqual(['PETRL41W5']);
 	});
 });
 

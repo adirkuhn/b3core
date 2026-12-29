@@ -1,10 +1,11 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { freshQuotes, moved, type Quote } from './live';
+import { freshQuotes, livePoll, moved, pollEvery, type Quote } from './live';
 import { poll } from './poll';
 
 /**
- * The quotes of Profit of a share and its options, read again every 15
- * seconds while the tab is shown, and less often after failures.
+ * The quotes of Profit of a share and its options, read again every 5
+ * seconds while the share is live and every 15 otherwise, while the tab is
+ * shown, and less often after failures.
  */
 export class LiveFamily {
 	readonly quotes = new SvelteMap<string, Quote>();
@@ -24,7 +25,8 @@ export class LiveFamily {
 	start(share: string): () => void {
 		return poll(
 			async () => (await this.read(share)) ?? [],
-			(items) => this.replace(items, true)
+			(items) => this.replace(items, true),
+			{ every: () => (this.get(share) ? livePoll : pollEvery) }
 		);
 	}
 

@@ -63,6 +63,8 @@ type Deps struct {
 	Listed Listed
 	// Rates gives the Selic of a day, to price options.
 	Rates Rates
+	// Focus keeps the shares a user has open in the page.
+	Focus realtime.FocusStore
 }
 
 // PushInput is a push of bars by an API key of the realtime kind.

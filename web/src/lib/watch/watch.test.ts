@@ -50,4 +50,7 @@ it('takes the fresh quote of Profit over the bar of MetaTrader 5', () => {
 	expect(liveOf([], { ...quote, last: null }, now)).toBeUndefined();
 	expect(liveOf(undefined, quote, new Date('2026-12-23T12:00:00Z'))).toBeUndefined();
 	expect(liveOf(undefined, quote, now)?.source).toBe('profit');
+	// A quote sent fresh for longer stays fresh for that long.
+	const round = { last: 30.4, quoted_at: '2026-12-22T17:00:00Z', fresh_until: '2026-12-22T17:20:00Z' };
+	expect(liveOf(bars, round, now)?.source).toBe('profit');
 });

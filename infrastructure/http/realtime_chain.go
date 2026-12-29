@@ -72,6 +72,10 @@ func liveChainOf(ticker string, got apprealtime.LiveChainOutput) liveChainView {
 // each runs the engine.
 const liveIdeasLimit = 6
 
+// pricedIdeasLimit is how many times a user prices the ideas again in a
+// minute: a page every 5 seconds, two pages with room.
+const pricedIdeasLimit = 30
+
 type legPriceView struct {
 	Ticker   string     `json:"ticker"`
 	Priced   string     `json:"priced"`
@@ -126,12 +130,36 @@ func (d API) suggestRealtimeIdeas(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
+	c.JSON(http.StatusOK, viewLiveIdeas(ticker, got))
+}
+
+// priceRealtimeIdeas answers the ideas last built, priced at the book of now.
+// It runs no engine, but reads the family of the share each time.
+func (d API) priceRealtimeIdeas(c *gin.Context) {
+	ticker := c.Param("ticker")
+	if !realtime.IsTicker(ticker) || realtime.IsOption(ticker) {
+		invalidParameter(c, "ticker")
+		return
+	}
+	if _, reset, ok := d.Limiter.Take("priced ideas of "+userOf(c).UserID.String(), pricedIdeasLimit); !ok {
+		refuseBusy(c, reset)
+		return
+	}
+	got, err := d.RealtimeIdeas.Priced(c.Request.Context(), userOf(c), ticker)
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, viewLiveIdeas(ticker, got))
+}
+
+func viewLiveIdeas(ticker string, got appstrategy.LiveIdeas) liveIdeasView {
 	view := liveIdeasView{Ticker: ticker, Source: realtime.Profit, Spot: got.Spot, QuotedAt: got.QuotedAt.UTC(),
 		Date: formatDate(got.Date), Items: make([]liveIdeaView, len(got.Items))}
 	for i, idea := range got.Items {
 		view.Items[i] = viewLiveIdea(idea)
 	}
-	c.JSON(http.StatusOK, view)
+	return view
 }
 
 func viewLiveIdea(idea appstrategy.LiveIdea) liveIdeaView {

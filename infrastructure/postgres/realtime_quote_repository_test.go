@@ -251,3 +251,104 @@ func TestTheSpreadOfEachTickerOfARootIsMeasuredOverItsMinutes(t *testing.T) {
 		return nil
 	})
 }
+
+func TestAQuoteKeepsHowLongItIsFresh(t *testing.T) {
+	a := seedUser(t)
+	tenant, user := uuid.MustParse(a.tenant), uuid.MustParse(a.id)
+	at := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
+	var r postgres.RealtimeQuoteRepository
+	inTenantOf(t, a.tenant)(func(ctx context.Context) error {
+		quotes := []realtime.Quote{{Ticker: "PETRL394W5", Bid: new(1.2), QuotedAt: at, FreshFor: 20 * time.Minute}, {Ticker: "PETR4", Last: new(41.0), QuotedAt: at}}
+		if err := r.Save(ctx, tenant, user, quotes, at); err != nil {
+			return err
+		}
+		latest, err := r.Latest(ctx, user, []string{"PETRL394W5", "PETR4"})
+		if err != nil {
+			return err
+		}
+		if latest["PETRL394W5"].FreshFor != 20*time.Minute || latest["PETR4"].FreshFor != 0 {
+			return fmt.Errorf("Latest() = %+v", latest)
+		}
+		family, err := r.Family(ctx, user, "PETR", at.Add(-time.Minute), 10)
+		if err != nil {
+			return err
+		}
+		if len(family) != 2 || family[1].FreshFor != 20*time.Minute {
+			return fmt.Errorf("Family() = %+v", family)
+		}
+		return nil
+	})
+}
+
+func TestTheFocusOfAUserLastsUntilItsTime(t *testing.T) {
+	a := seedUser(t)
+	tenant, user := uuid.MustParse(a.tenant), uuid.MustParse(a.id)
+	now := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
+	var r postgres.RealtimeFocusRepository
+	inTenantOf(t, a.tenant)(func(ctx context.Context) error {
+		for i, ticker := range []string{"PETR4", "VALE3", "BOVA11"} {
+			if err := r.Mark(ctx, tenant, user, ticker, now.Add(time.Duration(i+1)*time.Minute)); err != nil {
+				return err
+			}
+		}
+		// A new mark moves the time on.
+		if err := r.Mark(ctx, tenant, user, "PETR4", now.Add(5*time.Minute)); err != nil {
+			return err
+		}
+		got, err := r.Active(ctx, user, now.Add(90*time.Second))
+		if err != nil {
+			return err
+		}
+		want := []realtime.Focus{{Ticker: "VALE3", Until: now.Add(2 * time.Minute)}, {Ticker: "BOVA11", Until: now.Add(3 * time.Minute)},
+			{Ticker: "PETR4", Until: now.Add(5 * time.Minute)}}
+		if len(got) != len(want) {
+			return fmt.Errorf("Active() = %+v, want %+v", got, want)
+		}
+		for i := range want {
+			if got[i].Ticker != want[i].Ticker || !got[i].Until.Equal(want[i].Until) {
+				return fmt.Errorf("Active() = %+v, want %+v", got, want)
+			}
+		}
+		if err := r.Remove(ctx, user, []string{"VALE3"}, now.Add(90*time.Second)); err != nil {
+			return err
+		}
+		if got, _ := r.Active(ctx, user, now); len(got) != 2 {
+			t.Errorf("after Remove() = %+v", got)
+		}
+		if got, _ := r.Active(ctx, uuid.New(), now); len(got) != 0 {
+			t.Errorf("another user = %+v", got)
+		}
+		return nil
+	})
+}
+
+func TestTheFocusIsIsolated(t *testing.T) {
+	owner := pgtest.ConnectAsAdmin(t)
+	a, b := seedUser(t), seedUser(t)
+	insert := "INSERT INTO realtime_focus (tenant_id, user_id, ticker, until) VALUES ($1, $2, $3, now())"
+	for _, u := range []seededUser{a, b} {
+		exec(t, owner, insert, u.tenant, u.id, "PETR4")
+	}
+	app := connectAs(t, pgtest.AppRole)
+	asTenant(t, app, a.tenant, func(tx pgx.Tx) {
+		if n := count(t, tx, "SELECT count(*) FROM realtime_focus WHERE tenant_id IN ($1, $2)", a.tenant, b.tenant); n != 1 {
+			t.Errorf("visible rows = %d, want only the tenant's own", n)
+		}
+		if n := exec(t, tx, "UPDATE realtime_focus SET until = now() WHERE tenant_id = $1", b.tenant); n != 0 {
+			t.Errorf("rows of the other tenant changed = %d", n)
+		}
+		if n := exec(t, tx, "DELETE FROM realtime_focus WHERE tenant_id = $1", b.tenant); n != 0 {
+			t.Errorf("rows of the other tenant deleted = %d", n)
+		}
+	})
+	if n := count(t, app, "SELECT count(*) FROM realtime_focus"); n != 0 {
+		t.Errorf("without a tenant = %d", n)
+	}
+	asTenant(t, app, a.tenant, func(tx pgx.Tx) {
+		_, err := tx.Exec(t.Context(), insert, b.tenant, b.id, "VALE3")
+		assertCode(t, err, insufficientPrivilege)
+	})
+	// Only shares are in focus.
+	_, err := owner.Exec(t.Context(), insert, a.tenant, a.id, "PETRA359")
+	assertCode(t, err, "23514")
+}

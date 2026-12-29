@@ -31,6 +31,21 @@ export async function readStats(
 	return { volatility: got.volatility, spreads: new Map(got.spreads.map((s) => [s.ticker, s])) };
 }
 
+/** Keeps a share in focus, so that Profit sends it every few seconds. Rejects on failure. */
+export async function markFocus(share: string): Promise<void> {
+	await call(api.PUT('/api/v1/realtime/focus/{ticker}', { params: { path: { ticker: share } } }));
+}
+
+/** Builds the ideas of a share at the prices of Profit. Rejects on failure. */
+export async function buildLiveIdeas(share: string): Promise<Schemas['LiveIdeas']> {
+	return call(api.POST('/api/v1/realtime/suggestions/{ticker}', { params: { path: { ticker: share } } }));
+}
+
+/** The ideas last built, priced again at the book of now. Rejects on failure. */
+export async function priceLiveIdeas(share: string): Promise<Schemas['LiveIdeas']> {
+	return call(api.GET('/api/v1/realtime/ideas/{ticker}', { params: { path: { ticker: share } } }));
+}
+
 /** The previews of today that the prices of Profit made, newest first. Rejects on failure. */
 export async function readPreviews(
 	fetch: typeof globalThis.fetch = globalThis.fetch

@@ -80,7 +80,7 @@ func TestLiveIdeasAreBuiltAtTheSpotAndBookOfProfitAndStoreNothing(t *testing.T) 
 	}
 	data := &fullChain{}
 	uc := appstrategy.NewSuggestLive(&transactor{}, fullAnalyser{}, data, readOnly{},
-		appstrategy.RuleSource{Settings: settingsStub{}}, clock{}, nil, live)
+		appstrategy.RuleSource{Settings: settingsStub{}}, clock{}, nil, live, nil)
 	got, err := uc.Execute(t.Context(), user, "ABCD4")
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestLiveIdeasNeedAFreshQuoteOfTheShare(t *testing.T) {
 	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
 	stale := &liveQuotes{quotes: []realtime.Quote{{Ticker: "ABCD4", Last: new(41.0), QuotedAt: liveNow().Add(-time.Hour)}}}
 	uc := appstrategy.NewSuggestLive(&transactor{}, analyser{volatility: &volatility, chart: &chart.Analysis{}}, &marketData{}, readOnly{},
-		appstrategy.RuleSource{Settings: settingsStub{}}, clock{}, nil, stale)
+		appstrategy.RuleSource{Settings: settingsStub{}}, clock{}, nil, stale, nil)
 	if _, err := uc.Execute(t.Context(), user, "ABCD4"); !errors.Is(err, realtime.ErrNoLiveQuote) {
 		t.Errorf("stale: %v", err)
 	}
@@ -153,9 +153,101 @@ func TestTheLiveIdeasReadTheBarsOfTheDayOfNow(t *testing.T) {
 	} {
 		live := &liveQuotes{quotes: []realtime.Quote{{Ticker: "ABCD4", Last: new(40.0), QuotedAt: tc.now.Add(-time.Minute)}}}
 		uc := appstrategy.NewSuggestLive(&transactor{}, freshnessAnalyser{last: tc.last}, &fullChain{}, readOnly{},
-			appstrategy.RuleSource{Settings: settingsStub{}}, clockAt(tc.now), nil, live)
+			appstrategy.RuleSource{Settings: settingsStub{}}, clockAt(tc.now), nil, live, nil)
 		if _, err := uc.Execute(t.Context(), user, "ABCD4"); !errors.Is(err, tc.want) {
 			t.Errorf("%s: Execute() = %v, want %v", name, err, tc.want)
 		}
+	}
+}
+
+// keeper keeps the ideas in memory, as the API does.
+type keeper map[string]struct {
+	ideas appstrategy.LiveIdeas
+	at    time.Time
+}
+
+func (k keeper) Keep(user uuid.UUID, ticker string, ideas appstrategy.LiveIdeas, at time.Time) {
+	k[user.String()+ticker] = struct {
+		ideas appstrategy.LiveIdeas
+		at    time.Time
+	}{ideas, at}
+}
+
+func (k keeper) Kept(user uuid.UUID, ticker string) (appstrategy.LiveIdeas, time.Time, bool) {
+	got, ok := k[user.String()+ticker]
+	return got.ideas, got.at, ok
+}
+
+type movingClock struct{ at time.Time }
+
+func (c *movingClock) Now() time.Time { return c.at }
+
+func TestLiveIdeasAreKeptAndPricedAgainAtTheBookOfNow(t *testing.T) {
+	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
+	clock := &movingClock{at: liveNow()}
+	live := &liveQuotes{}
+	chain, _ := (&fullChain{}).OptionsOn(t.Context(), "ABCD4", session)
+	quote := func(spot, book float64) {
+		live.quotes = []realtime.Quote{{Ticker: "ABCD4", Last: new(spot), QuotedAt: clock.at}}
+		for _, o := range chain {
+			live.quotes = append(live.quotes, realtime.Quote{Ticker: o.Ticker, Bid: new(o.Close * book), Ask: new(o.Close*book + 0.1), QuotedAt: clock.at})
+		}
+	}
+	quote(40, 1)
+	data := &fullChain{}
+	uc := appstrategy.NewSuggestLive(&transactor{}, fullAnalyser{}, data, readOnly{},
+		appstrategy.RuleSource{Settings: settingsStub{}}, clock, nil, live, keeper{})
+	if _, err := uc.Priced(t.Context(), user, "ABCD4"); !errors.Is(err, realtime.ErrNoLiveIdeas) {
+		t.Errorf("before any: %v", err)
+	}
+	first, err := uc.Execute(t.Context(), user, "ABCD4")
+	if err != nil || len(first.Items) == 0 {
+		t.Fatalf("Execute() = %d ideas, %v", len(first.Items), err)
+	}
+	// Twenty seconds later the book moved: the ideas kept are priced again.
+	clock.at = clock.at.Add(20 * time.Second)
+	quote(40.5, 1.2)
+	got, err := uc.Priced(t.Context(), user, "ABCD4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Spot != 40.5 || !got.QuotedAt.Equal(clock.at) || len(got.Items) != len(first.Items) {
+		t.Errorf("Priced() spot %v at %v, %d ideas", got.Spot, got.QuotedAt, len(got.Items))
+	}
+	books := map[string][2]float64{}
+	for _, q := range live.quotes {
+		if q.Bid != nil {
+			books[q.Ticker] = [2]float64{*q.Bid, *q.Ask}
+		}
+	}
+	for _, idea := range got.Items {
+		for _, l := range idea.Legs {
+			book := books[l.Ticker]
+			want := map[strategy.Side]float64{strategy.Buy: book[1], strategy.Sell: book[0]}[l.Side]
+			if l.Instrument == strategy.Stock {
+				want = 40.5
+			}
+			if l.Price != want {
+				t.Errorf("%s: %s %s at %v, want %v", idea.Key.Structure, l.Side, l.Ticker, l.Price, want)
+			}
+		}
+	}
+	// Within thirty seconds a new call answers the ideas kept; past it, the
+	// engine runs again.
+	if _, err := uc.Execute(t.Context(), user, "ABCD4"); err != nil || len(data.asked) != 1 {
+		t.Errorf("within 30s: ran %d times, %v", len(data.asked), err)
+	}
+	clock.at = clock.at.Add(11 * time.Second)
+	quote(40.5, 1.2)
+	if _, err := uc.Execute(t.Context(), user, "ABCD4"); err != nil || len(data.asked) != 2 {
+		t.Errorf("past 30s: ran %d times, %v", len(data.asked), err)
+	}
+	clock.at = clock.at.Add(appstrategy.KeepLiveIdeas + time.Second)
+	quote(40.5, 1.2)
+	if _, err := uc.Priced(t.Context(), user, "ABCD4"); !errors.Is(err, realtime.ErrNoLiveIdeas) {
+		t.Errorf("kept too long: %v", err)
+	}
+	if _, err := uc.Priced(t.Context(), identity.Identity{TenantID: user.TenantID, UserID: uuid.New()}, "ABCD4"); !errors.Is(err, realtime.ErrNoLiveIdeas) {
+		t.Errorf("another user: %v", err)
 	}
 }

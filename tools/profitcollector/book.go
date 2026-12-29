@@ -41,6 +41,8 @@ type Quote struct {
 	Volume        *float64   `json:"volume"`
 	TradedAt      *time.Time `json:"traded_at"`
 	QuotedAt      time.Time  `json:"quoted_at"`
+	// FreshFor is in seconds, only for a quote of a round of weeklies.
+	FreshFor int `json:"fresh_for,omitempty"`
 }
 
 // Pending is a quote to send, with what the book needs to know it was sent.
@@ -88,8 +90,12 @@ func (b *Book) Apply(ticker, field string, value any, _ time.Time) {
 func (b *Book) Keep(tickers []string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	keep := make(map[string]bool, len(tickers))
+	for _, t := range tickers {
+		keep[t] = true
+	}
 	for t := range b.tickers {
-		if !slices.Contains(tickers, t) {
+		if !keep[t] {
 			delete(b.tickers, t)
 		}
 	}
@@ -105,7 +111,31 @@ func (b *Book) Pending(now time.Time, limit int) []Pending {
 	for t := range b.tickers {
 		tickers = append(tickers, t)
 	}
+	return b.pending(now, limit, tickers)
+}
+
+// PendingOf is Pending of some tickers only.
+func (b *Book) PendingOf(now time.Time, limit int, tickers []string) []Pending {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	known := make([]string, 0, len(tickers))
+	for _, t := range tickers {
+		if _, ok := b.tickers[t]; ok {
+			known = append(known, t)
+		}
+	}
+	return b.pending(now, limit, known)
+}
+
+// HasPending tells whether one of some tickers has a quote to send.
+func (b *Book) HasPending(now time.Time, tickers []string) bool {
+	return len(b.PendingOf(now, 1, tickers)) > 0
+}
+
+func (b *Book) pending(now time.Time, limit int, tickers []string) []Pending {
+	tickers = slices.Clone(tickers)
 	slices.Sort(tickers)
+	tickers = slices.Compact(tickers)
 	var out []Pending
 	for _, t := range tickers {
 		if len(out) == limit {

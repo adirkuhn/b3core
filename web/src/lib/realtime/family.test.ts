@@ -16,7 +16,8 @@ const quote = (bid: number): Quote => ({
 	trades: null,
 	volume: null,
 	traded_at: null,
-	quoted_at: '2026-12-28T15:00:00Z'
+	quoted_at: '2026-12-28T15:00:00Z',
+	fresh_until: '2026-12-28T15:15:00Z'
 });
 
 let visibility: DocumentVisibilityState = 'visible';
@@ -49,6 +50,18 @@ describe('LiveFamily', () => {
 		stop();
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(read).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads every 5 seconds while the share is live', async () => {
+		const share = { ...quote(0), ticker: 'PETR4', bid: null, last: 41 };
+		const read = vi.fn().mockResolvedValue([share]);
+		const family = new LiveFamily(read, () => now);
+		family.seed([share]);
+		const stop = family.start('PETR4');
+		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(read).toHaveBeenCalledTimes(2);
+		stop();
 	});
 
 	it('reads nothing while the tab is hidden, and at once when it shows again', async () => {

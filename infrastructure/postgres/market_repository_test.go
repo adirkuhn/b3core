@@ -30,6 +30,13 @@ func openAs(t *testing.T, role string) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The pool closes with the test, so that the tests of the package do not
+	// use up the connections of the server.
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
 	return db
 }
 

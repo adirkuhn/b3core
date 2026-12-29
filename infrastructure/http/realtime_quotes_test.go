@@ -28,6 +28,7 @@ type fakeQuotes struct {
 	user    identity.Identity
 	chain   bool
 	pushErr error
+	marked  string
 }
 
 func (f *fakeQuotes) Execute(_ context.Context, in apprealtime.PushQuotesInput) (apprealtime.PushedQuotes, error) {
@@ -96,11 +97,33 @@ func (f liveIdeas) Execute(_ context.Context, user identity.Identity, share stri
 		Priced: []realtime.LegPrice{{Ticker: "PETRA41", Live: true, QuotedAt: at}, {Ticker: "PETRA44"}}}}}, nil
 }
 
+func (f liveIdeas) Priced(ctx context.Context, user identity.Identity, share string) (appstrategy.LiveIdeas, error) {
+	if share == "ITUB4" {
+		return appstrategy.LiveIdeas{}, realtime.ErrNoLiveIdeas
+	}
+	return f.Execute(ctx, user, share)
+}
+
+type focus struct{ *fakeQuotes }
+
+func (f focus) Mark(_ context.Context, user identity.Identity, ticker string) error {
+	if realtime.IsOption(ticker) || !realtime.IsTicker(ticker) {
+		return realtime.ErrInvalid
+	}
+	f.user, f.marked = user, ticker
+	return nil
+}
+
+func (f focus) Read(_ context.Context, user identity.Identity) (apprealtime.Followed, error) {
+	f.user = user
+	return apprealtime.Followed{Shares: []string{"BOVA11"}, Options: []string{"BOVAA150", "BOVAM150W1"}}, nil
+}
+
 type followed struct{ *fakeQuotes }
 
 func (f followed) Execute(_ context.Context, user identity.Identity, chain bool) (apprealtime.Followed, error) {
 	f.user, f.chain = user, chain
-	return apprealtime.Followed{Shares: []string{"PETR4"}, Options: []string{"PETRA359"}}, nil
+	return apprealtime.Followed{Shares: []string{"PETR4"}, Options: []string{"PETRA359"}, Weekly: []string{"PETRL41W5"}}, nil
 }
 
 func quotesPush(at time.Time) string {
@@ -141,6 +164,18 @@ func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
 		"a bad expiry":        {nil, "GET", "/realtime/chain/PETR4?expiry=soon", "", 400, "INVALID_PARAMETER"},
 		"a chain of a key":    {&profit, "GET", "/realtime/chain/PETR4", "", 403, "REALTIME_KEY"},
 		"live ideas":          {nil, "POST", "/realtime/suggestions/PETR4", "", 200, ""},
+		"ideas priced again":  {nil, "GET", "/realtime/ideas/PETR4", "", 200, ""},
+		"no ideas kept":       {nil, "GET", "/realtime/ideas/ITUB4", "", 404, "NO_LIVE_IDEAS"},
+		"no quote to price":   {nil, "GET", "/realtime/ideas/VALE3", "", 409, "NO_LIVE_QUOTE"},
+		"priced idea, option": {nil, "GET", "/realtime/ideas/PETRA41", "", 400, "INVALID_PARAMETER"},
+		"ideas of a key":      {&profit, "GET", "/realtime/ideas/PETR4", "", 403, "REALTIME_KEY"},
+		"a focus":             {nil, "PUT", "/realtime/focus/BOVA11", "", 204, ""},
+		"a focus on option":   {nil, "PUT", "/realtime/focus/BOVAA150", "", 400, "INVALID_PARAMETER"},
+		"a focus of a key":    {&profit, "PUT", "/realtime/focus/BOVA11", "", 403, "REALTIME_KEY"},
+		"the focus":           {&profit, "GET", "/realtime/focus", "", 200, ""},
+		"fresh for a round":   {&profit, "POST", "/realtime/quotes", strings.Replace(push, `"ticker":"PETR4"`, `"ticker":"PETR4","fresh_for":600`, 1), 200, ""},
+		"fresh for too long":  {&profit, "POST", "/realtime/quotes", strings.Replace(push, `"ticker":"PETR4"`, `"ticker":"PETR4","fresh_for":1201`, 1), 400, "VALIDATION_FAILED"},
+		"fresh for too short": {&profit, "POST", "/realtime/quotes", strings.Replace(push, `"ticker":"PETR4"`, `"ticker":"PETR4","fresh_for":30`, 1), 400, "VALIDATION_FAILED"},
 		"stats":               {nil, "GET", "/realtime/stats/PETR4", "", 200, ""},
 		"previews":            {nil, "GET", "/realtime/signals", "", 200, ""},
 		"previews of a key":   {&profit, "GET", "/realtime/signals", "", 403, "REALTIME_KEY"},
@@ -187,13 +222,13 @@ func TestARealtimeKeySendsQuotesOfProfit(t *testing.T) {
 	}
 }
 
-func TestQuotesComeFromTheKeyEightTimesAMinute(t *testing.T) {
+func TestQuotesComeFromTheKeyThirtyTimesAMinute(t *testing.T) {
 	f := newFakes()
-	profit := app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
+	profit := app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 120, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
 	f.account.grant = profit
 	api := f.api(t)
 	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
-	for i := range 8 {
+	for i := range 30 {
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, withKey(jsonRequest("POST", "/api/v1/realtime/quotes", quotesPush(at))))
 		if w.Code != 200 {
@@ -210,7 +245,7 @@ func TestQuotesComeFromTheKeyEightTimesAMinute(t *testing.T) {
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, withKey(jsonRequest("POST", "/api/v1/realtime/quotes", quotesPush(at))))
 	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
-		t.Errorf("a ninth push in the minute: %d %s", w.Code, w.Body)
+		t.Errorf("a 31st push in the minute: %d %s", w.Code, w.Body)
 	}
 	for err, want := range map[error]string{realtime.ErrInvalid: "400 INVALID_QUOTES", realtime.ErrBusy: "503 SERVICE_BUSY"} {
 		other := newFakes()
@@ -229,7 +264,8 @@ func TestQuotesComeFromTheKeyEightTimesAMinute(t *testing.T) {
 	w = httptest.NewRecorder()
 	f.account.grant = app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: profit.Identity}
 	api.ServeHTTP(w, withKey(jsonRequest("GET", "/api/v1/realtime/tickers", "")))
-	if w.Code != 200 || f.quotes.chain || !strings.Contains(w.Body.String(), `"options":["PETRA359"]`) {
+	if w.Code != 200 || f.quotes.chain || !strings.Contains(w.Body.String(), `"options":["PETRA359"]`) ||
+		!strings.Contains(w.Body.String(), `"weekly":["PETRL41W5"]`) {
 		t.Errorf("tickers: %d %s chain=%v", w.Code, w.Body, f.quotes.chain)
 	}
 }
@@ -280,6 +316,58 @@ func TestLiveIdeasAreAskedSixTimesAMinuteAtMost(t *testing.T) {
 		api.ServeHTTP(w, withSession(jsonRequest("POST", "/api/v1/realtime/suggestions/PETR4", "")))
 		if w.Code != want {
 			t.Errorf("call %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+}
+
+func TestAQuoteOfARoundIsFreshForItAndTellsUntilWhen(t *testing.T) {
+	f := newFakes()
+	f.account.grant = app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withKey(jsonRequest("POST", "/api/v1/realtime/quotes",
+		strings.Replace(quotesPush(at), `"ticker":"PETR4"`, `"ticker":"PETR4","fresh_for":600`, 1))))
+	if w.Code != 200 || f.quotes.push.Quotes[1].FreshFor != 10*time.Minute || f.quotes.push.Quotes[0].FreshFor != 0 {
+		t.Fatalf("got %d %s, %+v", w.Code, w.Body, f.quotes.push.Quotes)
+	}
+	w = httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/realtime/quotes?tickers=PETRA359", "")))
+	if !strings.Contains(w.Body.String(), `"fresh_until":"2026-12-28T15:15:00Z"`) {
+		t.Errorf("got %s", w.Body)
+	}
+}
+
+func TestThePageMarksTheFocusForTheUserOfTheSession(t *testing.T) {
+	f := newFakes()
+	w := httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withSession(jsonRequest("PUT", "/api/v1/realtime/focus/BOVA11", "")))
+	if w.Code != 204 || f.quotes.marked != "BOVA11" || f.quotes.user != f.user {
+		t.Errorf("got %d %s, marked %q", w.Code, w.Body, f.quotes.marked)
+	}
+	f.account.grant = app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 100, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
+	w = httptest.NewRecorder()
+	f.api(t).ServeHTTP(w, withKey(jsonRequest("GET", "/api/v1/realtime/focus", "")))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"shares":["BOVA11"]`) || !strings.Contains(w.Body.String(), `"BOVAM150W1"`) {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+}
+
+func TestTheFocusAndThePricedIdeasAreReadThirtyTimesAMinuteAtMost(t *testing.T) {
+	f := newFakes()
+	api := f.api(t)
+	for i := range 31 {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, withSession(jsonRequest("GET", "/api/v1/realtime/ideas/PETR4", "")))
+		if want := map[bool]int{true: 429, false: 200}[i == 30]; w.Code != want {
+			t.Fatalf("priced ideas, call %d: %d", i, w.Code)
+		}
+	}
+	f.account.grant = app.Grant{KeyID: uuid.New(), Realtime: true, RequestsPerMinute: 1000, Identity: identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}}
+	for i := range 31 {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, withKey(jsonRequest("GET", "/api/v1/realtime/focus", "")))
+		if want := map[bool]int{true: 429, false: 200}[i == 30]; w.Code != want {
+			t.Fatalf("focus, call %d: %d", i, w.Code)
 		}
 	}
 }

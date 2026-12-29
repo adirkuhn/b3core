@@ -11,15 +11,23 @@ of the market data API serves them, and no other user sees them.
 
 ## What it does and does not do
 
-- It reads from b3core what to follow: the shares of your watchlist, the
-  options in the legs of the ideas whose entry you follow and of your open
-  trades and, unless you pass `--chain=false`, the ten strikes of each kind on
-  each side of the spot of each share in its next two monthly expiries. At most
-  1000 tickers. It reads the list again every 10 minutes.
-- It subscribes them in the RTD server of the Profit open on this computer and,
-  every 15 seconds, sends what changed. Every ticker is sent again at least
-  every 5 minutes, so b3core, which prices only quotes of the last 15 minutes,
-  keeps them.
+- It reads from b3core what to follow, every 10 minutes: the shares of your
+  watchlist, the options in the legs of the ideas whose entry you follow and of
+  your open trades and, unless you pass `--chain=false`, the ten strikes of each
+  kind on each side of the spot of each share in its expiries of the next eight
+  weeks. Shares, legs and monthly options, at most 1400, are followed all the
+  time and sent every 5 minutes, what changed and the rest again so that b3core
+  keeps them fresh.
+- The weekly options take turns: 200 at a time are subscribed for 10 seconds,
+  sent, and the next 200 follow. A round starts every `--weekly-every`, from
+  `1m` to `15m`, 5 minutes by default, and b3core keeps each weekly fresh for
+  the round and 5 minutes more. So Profit never follows more than 2000 tickers
+  at once.
+- Every 5 seconds it asks b3core which shares you have open in the page (at
+  most three, the focus) and follows them and their chain up to eight weeks,
+  within 20% of the spot, and sends them every 5 seconds. When you close the
+  page they leave within 90 seconds. An older b3core without the focus is no
+  reason to stop: it asks again every minute.
 - When b3core is busy it waits as asked and longer after each failure, up to
   2 minutes, and sends the quotes again. When b3core refuses the key it stops.
 - When Profit closes it tries again every minute.
@@ -57,6 +65,9 @@ It writes `bin/profitcollector.exe`, a single file with nothing to install.
    ```
    profitcollector.exe run --url https://your-b3core-address --verbose
    ```
+
+   Without `--verbose` it tells only when it connects, what it follows, the
+   focus and the failures; with it, each push.
 
    It tells how many tickers it follows and how many quotes each push kept.
    Stop it with Ctrl+C.

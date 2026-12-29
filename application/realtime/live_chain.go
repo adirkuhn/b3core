@@ -52,7 +52,7 @@ func (uc *LiveChain) Execute(ctx context.Context, user identity.Identity, share 
 	now := uc.deps.Clock.Now()
 	var out LiveChainOutput
 	err := uc.deps.Transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
-		family, err := uc.deps.Quotes.Family(ctx, user.UserID, share[:4], now.Add(-realtime.Fresh), realtime.MaxTickers)
+		family, err := uc.deps.Quotes.Family(ctx, user.UserID, share[:4], now.Add(-realtime.MaxFresh), realtime.MaxStored)
 		if err != nil {
 			return err
 		}

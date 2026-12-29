@@ -98,7 +98,7 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		AdjustTrade: fakeAdjust{&f.desk}, PlanTrade: fakePlan{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk}, BacktestHistory: fakeBacktestHistory{&f.desk},
 		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}, Screener: fakeScreener{f},
 		Signals: f.alertFakes(), AlertRules: f.alertFakes(), Notifications: fakeInbox{f.alertFakes()}, Telegram: fakeTelegram{f.alertFakes()},
-		Watchlist: f.watchFakes(), RealtimePush: &f.realtime, RealtimeTickers: followed{&f.quotes}, RealtimePushQuotes: &f.quotes, RealtimeQuotes: &f.quotes, RealtimeLiveChain: liveChain{&f.quotes}, RealtimeIdeas: liveIdeas{&f.quotes}, RealtimeBars: realtimeBars{&f.realtime},
+		Watchlist: f.watchFakes(), RealtimePush: &f.realtime, RealtimeTickers: followed{&f.quotes}, RealtimePushQuotes: &f.quotes, RealtimeQuotes: &f.quotes, RealtimeLiveChain: liveChain{&f.quotes}, RealtimeIdeas: liveIdeas{&f.quotes}, RealtimeFocus: focus{&f.quotes}, RealtimeBars: realtimeBars{&f.realtime},
 		StrategyCatalog: fakeCatalog{&adminFakes{}}, PreviewStrategy: fakePreview{f}})
 	if err != nil {
 		t.Fatal(err)

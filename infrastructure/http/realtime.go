@@ -112,12 +112,15 @@ func (d API) listRealtimeTickers(c *gin.Context) {
 		d.fail(c, err)
 		return
 	}
-	view := realtimeTickersView{Tickers: got.Shares, Options: got.Options}
+	view := realtimeTickersView{Tickers: got.Shares, Options: got.Options, Weekly: got.Weekly}
 	if view.Tickers == nil {
 		view.Tickers = []string{}
 	}
 	if view.Options == nil {
 		view.Options = []string{}
+	}
+	if view.Weekly == nil {
+		view.Weekly = []string{}
 	}
 	c.JSON(http.StatusOK, view)
 }

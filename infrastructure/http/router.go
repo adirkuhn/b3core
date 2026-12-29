@@ -300,6 +300,13 @@ type (
 	// RealtimeIdeas builds the ideas of a share at the prices of Profit.
 	RealtimeIdeas interface {
 		Execute(ctx context.Context, user identity.Identity, share string) (appstrategy.LiveIdeas, error)
+		Priced(ctx context.Context, user identity.Identity, share string) (appstrategy.LiveIdeas, error)
+	}
+	// RealtimeFocus keeps the shares a user has open in the page, for the
+	// collector to follow every few seconds.
+	RealtimeFocus interface {
+		Mark(ctx context.Context, user identity.Identity, ticker string) error
+		Read(ctx context.Context, user identity.Identity) (apprealtime.Followed, error)
 	}
 	// RealtimeBars reads the bars of a share that a user sent.
 	RealtimeBars interface {
@@ -393,6 +400,7 @@ type API struct {
 	RealtimeQuotes     RealtimeQuotes
 	RealtimeLiveChain  RealtimeLiveChain
 	RealtimeIdeas      RealtimeIdeas
+	RealtimeFocus      RealtimeFocus
 
 	Portfolio             Portfolio
 	ImportPortfolio       ImportPortfolio
@@ -503,6 +511,9 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	private.GET("/realtime/quotes/:ticker", d.getRealtimeQuoteHistory)
 	private.GET("/realtime/chain/:ticker", d.getRealtimeLiveChain)
 	private.POST("/realtime/suggestions/:ticker", d.suggestRealtimeIdeas)
+	private.GET("/realtime/ideas/:ticker", d.priceRealtimeIdeas)
+	private.GET("/realtime/focus", d.readRealtimeFocus)
+	private.PUT("/realtime/focus/:ticker", d.markRealtimeFocus)
 	private.GET("/realtime/stats/:ticker", d.getRealtimeStats)
 	private.GET("/realtime/signals", d.listRealtimeSignals)
 	private.GET("/realtime/:ticker", d.getRealtimeBars)

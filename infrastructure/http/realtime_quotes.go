@@ -17,10 +17,14 @@ import (
 const (
 	// maxQuotesSize holds 2000 quotes with room to spare.
 	maxQuotesSize = 1 << 20
-	// quotesPushLimit is how many pushes of quotes a key makes in a minute.
-	quotesPushLimit = 8
+	// quotesPushLimit is how many pushes of quotes a key makes in a minute:
+	// the focus every 5 seconds, the batches of the weeklies and the rest.
+	quotesPushLimit = 30
 	// maxQuotesRead is how many tickers a read of quotes asks for.
 	maxQuotesRead = 50
+	// focusReadLimit is how many reads of the focus a user makes in a minute:
+	// the collector every 5 seconds, with room.
+	focusReadLimit = 30
 	// busyRetry is when a collector tries a push again after a busy answer.
 	busyRetry = "15"
 )
@@ -38,6 +42,8 @@ type realtimeQuoteInput struct {
 	Volume        *float64   `json:"volume" validate:"omitnil,gte=0,lte=1000000000000000"`
 	TradedAt      *time.Time `json:"traded_at"`
 	QuotedAt      *time.Time `json:"quoted_at" validate:"required"`
+	// FreshFor is in seconds: how long the quote prices.
+	FreshFor *int `json:"fresh_for" validate:"omitnil,gte=60,lte=1200"`
 }
 
 type realtimeQuotesInput struct {
@@ -64,6 +70,7 @@ type realtimeQuoteView struct {
 	Volume        *float64   `json:"volume"`
 	TradedAt      *time.Time `json:"traded_at"`
 	QuotedAt      time.Time  `json:"quoted_at"`
+	FreshUntil    time.Time  `json:"fresh_until"`
 }
 
 type realtimeQuotesView struct {
@@ -80,11 +87,17 @@ type realtimeQuoteHistoryView struct {
 type realtimeTickersView struct {
 	Tickers []string `json:"tickers"`
 	Options []string `json:"options"`
+	Weekly  []string `json:"weekly"`
+}
+
+type realtimeFocusView struct {
+	Shares  []string `json:"shares"`
+	Options []string `json:"options"`
 }
 
 func quoteView(q realtime.Quote) realtimeQuoteView {
 	v := realtimeQuoteView{Ticker: q.Ticker, Last: q.Last, Bid: q.Bid, Ask: q.Ask, Open: q.Open, High: q.High, Low: q.Low,
-		PreviousClose: q.PreviousClose, Trades: q.Trades, Volume: q.Volume, QuotedAt: q.QuotedAt.UTC()}
+		PreviousClose: q.PreviousClose, Trades: q.Trades, Volume: q.Volume, QuotedAt: q.QuotedAt.UTC(), FreshUntil: q.FreshUntil().UTC()}
 	if spread, ok := q.Spread(); ok {
 		v.Spread = new(math.Round(spread*1e4) / 1e4)
 	}
@@ -116,6 +129,9 @@ func (d API) pushRealtimeQuotes(c *gin.Context) {
 		}
 		quotes[i] = realtime.Quote{Ticker: q.Ticker, Last: q.Last, Bid: q.Bid, Ask: q.Ask, Open: q.Open, High: q.High, Low: q.Low,
 			PreviousClose: q.PreviousClose, Trades: q.Trades, Volume: q.Volume, QuotedAt: q.QuotedAt.UTC()}
+		if q.FreshFor != nil {
+			quotes[i].FreshFor = time.Duration(*q.FreshFor) * time.Second
+		}
 		if q.TradedAt != nil {
 			quotes[i].TradedAt = new(q.TradedAt.UTC())
 		}
@@ -203,6 +219,42 @@ func (d API) getRealtimeQuoteHistory(c *gin.Context) {
 	view := realtimeQuoteHistoryView{Ticker: ticker, Source: realtime.Profit, Items: make([]realtimeQuoteView, len(quotes))}
 	for i, q := range quotes {
 		view.Items[i] = quoteView(q)
+	}
+	c.JSON(http.StatusOK, view)
+}
+
+// markRealtimeFocus keeps a share in focus while its page is open. The
+// realtime key cannot reach it: only the page of the user marks.
+func (d API) markRealtimeFocus(c *gin.Context) {
+	err := d.RealtimeFocus.Mark(c.Request.Context(), userOf(c), c.Param("ticker"))
+	switch {
+	case errors.Is(err, realtime.ErrInvalid):
+		invalidParameter(c, "ticker")
+	case err != nil:
+		d.fail(c, err)
+	default:
+		c.Status(http.StatusNoContent)
+	}
+}
+
+// readRealtimeFocus tells the collector the shares in focus and their chain.
+func (d API) readRealtimeFocus(c *gin.Context) {
+	// Each read goes through the chains of the shares in focus.
+	if _, reset, ok := d.Limiter.Take("realtime focus of "+userOf(c).UserID.String(), focusReadLimit); !ok {
+		refuseBusy(c, reset)
+		return
+	}
+	got, err := d.RealtimeFocus.Read(c.Request.Context(), userOf(c))
+	if err != nil {
+		d.fail(c, err)
+		return
+	}
+	view := realtimeFocusView{Shares: got.Shares, Options: got.Options}
+	if view.Shares == nil {
+		view.Shares = []string{}
+	}
+	if view.Options == nil {
+		view.Options = []string{}
 	}
 	c.JSON(http.StatusOK, view)
 }

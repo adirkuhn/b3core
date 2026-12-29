@@ -3,16 +3,22 @@ import { isFresh } from '#lib/watch/watch.ts';
 
 export type Quote = Schemas['RealtimeQuote'];
 
-/** How often the page reads the quotes again: as often as Profit sends them. */
+/** How often the page reads again without the live quotes of Profit. */
 export const pollEvery = 15_000;
+/** How often it reads again while Profit sends the share open, in focus. */
+export const livePoll = 5_000;
+/** How often the page tells the server that the share is open. */
+export const focusEvery = 30_000;
+/** How often the ideas are built again while the share is live. */
+export const ideasEvery = 60_000;
 const longest = 120_000;
 
 /** The wait before the next read: longer after each failure in a row. */
-export const nextDelay = (failures: number) => Math.min(pollEvery * 2 ** failures, longest);
+export const nextDelay = (failures: number, every = pollEvery) => Math.min(every * 2 ** failures, longest);
 
-/** The quotes of the last 15 minutes, by ticker. */
+/** The quotes still fresh, by ticker. */
 export function freshQuotes(items: Quote[], now: Date): Map<string, Quote> {
-	return new Map(items.filter((q) => isFresh(q.quoted_at, now)).map((q) => [q.ticker, q]));
+	return new Map(items.filter((q) => isFresh(q.quoted_at, now, q.fresh_until)).map((q) => [q.ticker, q]));
 }
 
 /** The tickers whose last, bid or ask changed between two reads. */
@@ -68,7 +74,7 @@ export function liveCandle(
 	quote: Quote | undefined,
 	now: Date
 ): LiveCandle | undefined {
-	if (!quote || !isFresh(quote.quoted_at, now)) return undefined;
+	if (!quote || !isFresh(quote.quoted_at, now, quote.fresh_until)) return undefined;
 	const { open, high, low, last } = quote;
 	if (open === null || high === null || low === null || last === null) return undefined;
 	const date = saoPauloDay.format(now);

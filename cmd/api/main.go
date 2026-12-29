@@ -25,13 +25,19 @@ import (
 	"github.com/adirkuhn/b3core/infrastructure/google"
 	httpapi "github.com/adirkuhn/b3core/infrastructure/http"
 	"github.com/adirkuhn/b3core/infrastructure/investor"
+	"github.com/adirkuhn/b3core/infrastructure/memory"
 	"github.com/adirkuhn/b3core/infrastructure/postgres"
 	"github.com/adirkuhn/b3core/infrastructure/ratelimit"
 	"github.com/adirkuhn/b3core/internal/config"
 	"github.com/adirkuhn/b3core/internal/eventrecord"
 )
 
-const simultaneousHashes = 4
+const (
+	simultaneousHashes = 4
+	// liveIdeasKept bounds the ideas built at the prices of Profit that the
+	// API keeps to price again: one for each user and share open.
+	liveIdeasKept = 1000
+)
 
 func main() {
 	addr := flag.String("addr", ":8080", "address to listen on")
@@ -75,7 +81,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		realtimeDeps = realtime.Deps{Transactor: transactor, Bars: postgres.RealtimeRepository{}, Watchlist: postgres.WatchRepository{},
 			Alerts: postgres.AlertRepository{}, Daily: postgres.MarketRepository{}, Settings: values, Recorder: recorder, Clock: now,
 			Sink: postgres.RealtimeQuoteRepository{}, Quotes: postgres.RealtimeQuoteRepository{}, Trades: postgres.TradeRepository{},
-			Ideas: postgres.ScenarioRepository{}, Chains: postgres.MarketRepository{}, Listed: postgres.MarketRepository{}, Rates: postgres.MarketRepository{}}
+			Ideas: postgres.ScenarioRepository{}, Chains: postgres.MarketRepository{}, Listed: postgres.MarketRepository{}, Rates: postgres.MarketRepository{}, Focus: postgres.RealtimeFocusRepository{}}
 	)
 	currentSettings := func(ctx context.Context) (current map[string]string, err error) {
 		err = transactor.WithTenant(ctx, settings.SystemTenant, func(ctx context.Context) error {
@@ -158,8 +164,9 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		RealtimeQuotes:     realtime.NewReadQuotes(realtimeDeps),
 		RealtimeLiveChain:  realtime.NewLiveChain(realtimeDeps),
 		RealtimeIdeas: strategy.NewSuggestLive(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, rules, now,
-			screener, realtime.NewReadQuotes(realtimeDeps)),
-		RealtimeBars: realtime.NewBrowse(realtimeDeps),
+			screener, realtime.NewReadQuotes(realtimeDeps), memory.NewLiveIdeas(liveIdeasKept)),
+		RealtimeFocus: realtime.NewFocus(realtimeDeps),
+		RealtimeBars:  realtime.NewBrowse(realtimeDeps),
 
 		Portfolio:             portfolio.NewBrowse(transactor, postgres.PortfolioRepository{}, postgres.MarketRepository{}),
 		ImportPortfolio:       portfolio.NewImportFile(folio, investor.Reader{}),

@@ -1326,7 +1326,7 @@
 				],
 				"operationId": "listRealtimeTickers",
 				"summary": "List the shares and options whose prices your MetaTrader 5 or Profit sends",
-				"description": "The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its next two monthly expiries, twice a minute at most. At most 1000 tickers in all. A key of the realtime kind may read this and send bars and quotes, nothing else.",
+				"description": "The shares of your watchlist, whose bars MetaTrader 5 sends, and the options whose quotes Profit sends: those in the legs of the ideas whose entry you follow and of your open trades, and, with chain, the ten strikes of each kind on each side of the spot of each share in its expiries of the next eight weeks, twice a minute at most. Shares, legs and monthly options come in tickers and options, at most 1400 in all, the farthest expiries left out first; weekly options come apart in weekly, at most 2000, for the collector to follow in turns. A key of the realtime kind may read this, read the focus and send bars and quotes, nothing else.",
 				"security": [
 					{
 						"apiKey": []
@@ -1431,7 +1431,7 @@
 				],
 				"operationId": "pushRealtimeQuotes",
 				"summary": "Send the quotes of your Profit",
-				"description": "Only a key of the realtime kind may send quotes, eight times a minute at most. A push carries at most 2000 quotes, one for each ticker, each read in the last ten minutes. A field Profit does not have, such as the bid of an option nobody offers, is null. Quotes of tickers you do not follow, shares outside your watchlist and options of other shares or of no open trade, are left out. An older quote never replaces a newer one, and the last quote of each minute is kept for the days an admin sets, 30 by default. The quotes are yours: no other user and no market data route reads them. When the database is busy the push answers 503 with Retry-After; send it again.",
+				"description": "Only a key of the realtime kind may send quotes, thirty times a minute at most. A push carries at most 2000 quotes, one for each ticker, each read in the last ten minutes. A field Profit does not have, such as the bid of an option nobody offers, is null. Quotes of tickers you do not follow, shares outside your watchlist and focus and options of other shares or of no open trade, are left out; at most 4000 tickers of yours are kept. An older quote never replaces a newer one, and the last quote of each minute is kept for the days an admin sets, 30 by default. The quotes are yours: no other user and no market data route reads them. When the database is busy the push answers 503 with Retry-After; send it again.",
 				"security": [
 					{
 						"apiKey": []
@@ -1643,7 +1643,7 @@
 				],
 				"operationId": "suggestRealtimeIdeas",
 				"summary": "Build the ideas of a share at the last price and the book that your Profit sent",
-				"description": "The same engine and rules as the suggestions after the session, with the share at its last price of Profit and the options Profit sent in the last 15 minutes at the middle of their book. Each leg is then priced at the book: an option bought at the ask, one sold at the bid; legs Profit did not send keep the close, as priced tells. The probabilities are those at the middle of the book. Nothing is stored: save one through the strategies of the asset. At most six a minute.",
+				"description": "The same engine and rules as the suggestions after the session, with the share at its last price of Profit and the options Profit sent in the last 15 minutes at the middle of their book. Each leg is then priced at the book: an option bought at the ask, one sold at the bid; legs Profit did not send keep the close, as priced tells. The probabilities are those at the middle of the book. Nothing is stored: save one through the strategies of the asset. The ideas built are kept in memory for you and the share: for 30 seconds a new call answers them priced again instead of running the engine, and for 10 minutes the ideas of the share price them again. At most six a minute.",
 				"security": [
 					{
 						"apiKey": []
@@ -1673,6 +1673,128 @@
 						"$ref": "#/components/responses/Problem"
 					},
 					"409": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/ideas/{ticker}": {
+			"get": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "priceRealtimeIdeas",
+				"summary": "Price again the ideas of a share last built at the prices of your Profit",
+				"description": "The ideas the last call to the suggestions of the share built, in the last 10 minutes, with each leg priced again at the book Profit sent last and the share at its last price. The probabilities stay those of when they were built. 404 NO_LIVE_IDEAS when none are kept, 409 NO_LIVE_QUOTE when the share has no fresh quote. At most thirty a minute.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The ideas kept, priced again",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LiveIdeas"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"404": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"409": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/focus": {
+			"get": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "readRealtimeFocus",
+				"summary": "List the shares open in your pages and their chains, for your Profit to send every few seconds",
+				"description": "The shares whose page you have open, at most three, and their options up to eight weeks within 20% of the spot of the last session, at most 400 in all. The collector reads it every five seconds, thirty times a minute at most. A key of the realtime kind may read it.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The focus now",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RealtimeFocus"
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"429": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
+		"/api/v1/realtime/focus/{ticker}": {
+			"put": {
+				"tags": [
+					"realtime"
+				],
+				"operationId": "markRealtimeFocus",
+				"summary": "Keep a share in focus while its page is open",
+				"description": "The page of a share calls it every 30 seconds while shown. The focus lasts 90 seconds; at most three shares are in focus, and a fourth takes the place of the one that ends first. Not for options. A key of the realtime kind cannot call it.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "The share is in focus"
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
 						"$ref": "#/components/responses/Problem"
 					},
 					"429": {
@@ -8226,12 +8348,13 @@
 				"additionalProperties": false,
 				"required": [
 					"tickers",
-					"options"
+					"options",
+					"weekly"
 				],
 				"properties": {
 					"tickers": {
 						"type": "array",
-						"maxItems": 1000,
+						"maxItems": 1400,
 						"description": "The shares of your watchlist",
 						"items": {
 							"type": "string",
@@ -8240,8 +8363,17 @@
 					},
 					"options": {
 						"type": "array",
-						"maxItems": 1000,
-						"description": "The options whose quotes Profit sends",
+						"maxItems": 1400,
+						"description": "The options Profit sends all the time, legs and monthly ones",
+						"items": {
+							"type": "string",
+							"maxLength": 12
+						}
+					},
+					"weekly": {
+						"type": "array",
+						"maxItems": 2000,
+						"description": "The weekly options Profit sends in turns",
 						"items": {
 							"type": "string",
 							"maxLength": 12
@@ -8256,6 +8388,9 @@
 					"options": [
 						"PETRA359",
 						"PETRM339"
+					],
+					"weekly": [
+						"PETRA394W1"
 					]
 				}
 			},
@@ -8479,6 +8614,12 @@
 						"format": "date-time",
 						"description": "When the collector read the quote",
 						"in the last ten minutes": null
+					},
+					"fresh_for": {
+						"type": "integer",
+						"minimum": 60,
+						"maximum": 1200,
+						"description": "Seconds the quote prices, for a weekly sent once a round; 900 when left out"
 					}
 				}
 			},
@@ -8538,7 +8679,7 @@
 					},
 					"items": {
 						"type": "array",
-						"maxItems": 1000,
+						"maxItems": 4000,
 						"items": {
 							"$ref": "#/components/schemas/RealtimeQuote"
 						}
@@ -8560,7 +8701,8 @@
 							"trades": 2,
 							"volume": 15500,
 							"traded_at": "2026-12-28T13:13:45Z",
-							"quoted_at": "2026-12-28T15:00:00Z"
+							"quoted_at": "2026-12-28T15:00:00Z",
+							"fresh_until": "2026-12-28T15:15:00Z"
 						}
 					]
 				}
@@ -8581,7 +8723,8 @@
 					"trades",
 					"volume",
 					"traded_at",
-					"quoted_at"
+					"quoted_at",
+					"fresh_until"
 				],
 				"properties": {
 					"ticker": {
@@ -8640,6 +8783,12 @@
 					"quoted_at": {
 						"type": "string",
 						"format": "date-time"
+					},
+					"fresh_until": {
+						"type": "string",
+						"format": "date-time",
+						"description": "The quote prices until then",
+						"on the day it was read": null
 					}
 				}
 			},
@@ -8999,6 +9148,41 @@
 						"format": "date-time",
 						"description": "When Profit quoted it"
 					}
+				}
+			},
+			"RealtimeFocus": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"shares",
+					"options"
+				],
+				"properties": {
+					"shares": {
+						"type": "array",
+						"maxItems": 3,
+						"description": "The shares open in your pages now",
+						"items": {
+							"$ref": "#/components/schemas/QuoteTicker"
+						}
+					},
+					"options": {
+						"type": "array",
+						"maxItems": 400,
+						"description": "Their options up to eight weeks within 20% of the spot, the nearest expiry and strike first",
+						"items": {
+							"$ref": "#/components/schemas/QuoteTicker"
+						}
+					}
+				},
+				"example": {
+					"shares": [
+						"BOVA11"
+					],
+					"options": [
+						"BOVAA150",
+						"BOVAM150W1"
+					]
 				}
 			},
 			"RealtimeStats": {
