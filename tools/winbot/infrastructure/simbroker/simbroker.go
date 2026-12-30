@@ -46,6 +46,17 @@ func (b *Broker) Close(_ context.Context, pos trade.Position, last market.Tick) 
 	return application.Fill{ID: pos.ID, Price: price(side, last) + market.Points(side)*b.slippage, At: last.At}, nil
 }
 
+// Reduce fills the partial at its price, a limit order, or at the book if
+// the price went past it.
+func (b *Broker) Reduce(_ context.Context, pos trade.Position, _ int, _ market.Points, last market.Tick) (application.Fill, error) {
+	exit := pos.Plan.Partial
+	if !pos.PartialDue(last) {
+		side := -pos.Plan.Side
+		exit = price(side, last) + market.Points(side)*b.slippage
+	}
+	return application.Fill{ID: pos.ID, Price: exit, At: last.At}, nil
+}
+
 // Exited checks the tick against the stop and target.
 func (b *Broker) Exited(_ context.Context, pos trade.Position, last market.Tick) (application.Fill, trade.ExitReason, bool, error) {
 	exit, reason, ok := pos.SimulatedExit(last, b.slippage)

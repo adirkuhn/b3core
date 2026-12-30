@@ -31,6 +31,9 @@ type Fill struct {
 	ID    string
 	Price market.Points
 	At    time.Time
+	// Note tells what went wrong after the fill, such as a stop that did not
+	// move: the order filled all the same.
+	Note string
 }
 
 // Broker executes orders, in simulation or in the market.
@@ -39,6 +42,9 @@ type Broker interface {
 	Open(ctx context.Context, symbol string, plan risk.Plan, last market.Tick) (Fill, error)
 	// Close sends a market order that closes the position.
 	Close(ctx context.Context, pos trade.Position, last market.Tick) (Fill, error)
+	// Reduce closes some contracts of the position, the partial, and moves
+	// the stop of the rest.
+	Reduce(ctx context.Context, pos trade.Position, contracts int, stop market.Points, last market.Tick) (Fill, error)
 	// Exited tells whether the position closed by its stop or target, as of a
 	// tick.
 	Exited(ctx context.Context, pos trade.Position, last market.Tick) (Fill, trade.ExitReason, bool, error)

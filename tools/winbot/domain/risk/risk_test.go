@@ -188,3 +188,56 @@ func TestDayRecord(t *testing.T) {
 		t.Errorf("day = %+v", d)
 	}
 }
+
+func partialLimits() risk.Limits {
+	l := limits()
+	l.MinStop, l.MaxStop, l.MaxContracts, l.RewardRisk = 80, 80, 2, 2
+	l.PartialR, l.PartialContracts = 1, 1
+	return l
+}
+
+func TestAPartialClosesSomeContractsAtItsRewardAndTheRestGoesToTheTarget(t *testing.T) {
+	p, err := risk.Propose(partialLimits(), risk.Day{}, signal.Long, 130000, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 80 points cost R$ 16,50 a contract with costs; the partial nets that
+	// once, the target twice; the stop of the rest moves to cover the costs.
+	want := risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129920, Target: 130170, Contracts: 2,
+		Risk: 2 * 1650, Reward: 1650 + 3350, Partial: 130085, PartialContracts: 1, Breakeven: 130005}
+	if p != want {
+		t.Errorf("plan = %+v\nwant   %+v", p, want)
+	}
+	short, _ := risk.Propose(partialLimits(), risk.Day{}, signal.Short, 130000, 50)
+	if short.Partial != 129915 || short.Breakeven != 129995 {
+		t.Errorf("short = %+v", short)
+	}
+}
+
+func TestOneContractTradesWithoutAPartial(t *testing.T) {
+	l := partialLimits()
+	l.RiskPerTrade = risk.Reais(20)
+	p, err := risk.Propose(l, risk.Day{}, signal.Long, 130000, 50)
+	if err != nil || p.Contracts != 1 || p.PartialContracts != 0 || p.Partial != 0 || p.Reward != 3350 {
+		t.Errorf("plan = %+v, %v", p, err)
+	}
+}
+
+func TestAPartialMustComeBeforeTheTargetAndLeaveAContract(t *testing.T) {
+	for name, change := range map[string]func(*risk.Limits){
+		"at the target":      func(l *risk.Limits) { l.PartialR = 2 },
+		"negative":           func(l *risk.Limits) { l.PartialR = -1 },
+		"every contract":     func(l *risk.Limits) { l.PartialContracts = 2 },
+		"no contract":        func(l *risk.Limits) { l.PartialContracts = 0 },
+		"negative contracts": func(l *risk.Limits) { l.PartialR, l.PartialContracts = 0, -1 },
+	} {
+		l := partialLimits()
+		change(&l)
+		if l.Validate() == nil {
+			t.Errorf("%s: a partial %v of %d contracts at %v was taken", name, l.PartialR, l.PartialContracts, l.RewardRisk)
+		}
+	}
+	if err := partialLimits().Validate(); err != nil {
+		t.Error(err)
+	}
+}

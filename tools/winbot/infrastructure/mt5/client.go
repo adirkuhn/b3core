@@ -186,6 +186,9 @@ func (c *Client) Call(ctx context.Context, op string, args map[string]any, out a
 		case <-timer.C:
 			return fmt.Errorf("%s: the bridge did not answer in %s", op, c.timeout)
 		case <-c.done:
+			// The last lines may still wait in the channel: the reason the
+			// bridge gave for stopping is among them.
+			c.drain()
 			return fmt.Errorf("%s: %w%s", op, ErrBridgeGone, c.why())
 		case raw := <-c.lines:
 			var a answer
@@ -212,6 +215,24 @@ func (c *Client) Call(ctx context.Context, op string, args map[string]any, out a
 				return fmt.Errorf("%s: bad result: %w", op, err)
 			}
 			return nil
+		}
+	}
+}
+
+// drain reads the lines left once the bridge stopped, keeping its own
+// failure.
+func (c *Client) drain() {
+	for {
+		select {
+		case raw := <-c.lines:
+			var a answer
+			if json.Unmarshal(raw, &a) == nil && a.ID == nil && !a.OK && a.Error != "" {
+				c.errMu.Lock()
+				c.lastErr = a.Error
+				c.errMu.Unlock()
+			}
+		default:
+			return
 		}
 	}
 }

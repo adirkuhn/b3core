@@ -8,7 +8,7 @@ import mt5bridge
 
 class FakeMT5:
     TIMEFRAME_M1, TIMEFRAME_M5, TIMEFRAME_M15, TIMEFRAME_M30, TIMEFRAME_H1 = 1, 5, 15, 30, 60
-    COPY_TICKS_ALL = 1
+    COPY_TICKS_ALL, COPY_TICKS_TRADE = 1, 2
     DEAL_ENTRY_OUT = 1
     DEAL_REASON_SL, DEAL_REASON_TP = 4, 5
     ORDER_TYPE_BUY, ORDER_TYPE_SELL = 0, 1
@@ -44,6 +44,16 @@ class FakeMT5:
             {"time_msc": int(since * 1000) - 1, "last": 1, "bid": 1, "ask": 1, "volume": 1},
             {"time_msc": int(since * 1000), "last": 130000, "bid": 129995, "ask": 130000, "volume": 2},
         ]
+
+    def copy_rates_range(self, _symbol, frame, start, end):
+        return [{"time": int(start.timestamp()) + 60 * i, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "real_volume": 3, "tick_volume": 7}
+                for i in range(int((end - start).total_seconds()) // 60)]
+
+    def copy_ticks_range(self, _symbol, start, end, flags):
+        self.tick_flags = flags
+        first = int(start.timestamp() * 1000)
+        return [{"time_msc": first + i, "last": 130000, "bid": 129995, "ask": 130000, "volume": 1}
+                for i in range(int((end - start).total_seconds() * 1000))][:10]
 
     def positions_get(self, symbol=None, ticket=None):
         if ticket is not None:
@@ -81,6 +91,36 @@ class BridgeTest(unittest.TestCase):
     def test_ticks_since(self):
         got = call(mt5bridge.Bridge(FakeMT5(), live=False), op="ticks", symbol="WING27", since_ms=5000)
         self.assertEqual(got["result"], [{"ms": 5000, "last": 130000.0, "bid": 129995.0, "ask": 130000.0, "v": 2}])
+
+    def test_bars_and_trades_of_a_range(self):
+        fake = FakeMT5()
+        bridge = mt5bridge.Bridge(fake, live=False)
+        got = call(bridge, op="rates_range", symbol="WING27", frame="1m", from_s=1_800_000_000, to_s=1_800_000_180)
+        self.assertEqual([b["t"] for b in got["result"]], [1_800_000_000, 1_800_000_060, 1_800_000_120])
+        self.assertEqual(got["result"][0]["v"], 3)
+        got = call(bridge, op="ticks_range", symbol="WING27", from_ms=1_800_000_000_000, to_ms=1_800_000_000_004)
+        self.assertEqual([t["ms"] for t in got["result"]], [1_800_000_000_000, 1_800_000_000_001, 1_800_000_000_002, 1_800_000_000_003])
+        self.assertEqual(fake.tick_flags, fake.COPY_TICKS_TRADE)
+        for req in ({"op": "rates_range", "symbol": "WING27", "frame": "1m", "from_s": 10, "to_s": 5},
+                    {"op": "ticks_range", "symbol": "WING27", "from_ms": 0, "to_ms": 24 * 3600 * 1000}):
+            self.assertFalse(call(bridge, **req)["ok"], req)
+
+    def test_a_long_range_keeps_its_newest_bars(self):
+        got = call(mt5bridge.Bridge(FakeMT5(), live=False), op="rates_range", symbol="WING27", frame="1m", from_s=1_800_000_000, to_s=1_800_000_000 + 60 * 2500)
+        bars = got["result"]
+        self.assertEqual(len(bars), mt5bridge.MAX_BARS)
+        self.assertEqual(bars[-1]["t"], 1_800_000_000 + 60 * 2499)
+
+    def test_trades_alike_in_the_same_millisecond_are_one(self):
+        mt5 = FakeMT5()
+        mt5.copy_ticks_range = lambda *_: [
+            {"time_msc": 5, "last": 1, "bid": 1, "ask": 2, "volume": 2},
+            {"time_msc": 5, "last": 1, "bid": 1, "ask": 2, "volume": 3},
+            {"time_msc": 5, "last": 2, "bid": 1, "ask": 2, "volume": 1},
+            {"time_msc": 6, "last": 2, "bid": 1, "ask": 2, "volume": 1},
+        ]
+        got = call(mt5bridge.Bridge(mt5, live=False), op="ticks_range", symbol="WING27", from_ms=1, to_ms=10)
+        self.assertEqual([(t["ms"], t["last"], t["v"]) for t in got["result"]], [(5, 1.0, 5), (5, 2.0, 1), (6, 2.0, 1)])
 
     def test_bad_input(self):
         bridge = mt5bridge.Bridge(FakeMT5(), live=True)
@@ -130,6 +170,30 @@ class BridgeTest(unittest.TestCase):
         got = call(mt5bridge.Bridge(mt5, live=True), op="close", symbol="WING27", ticket=5)
         self.assertTrue(got["ok"], got)
         self.assertEqual((mt5.sent[0]["type"], mt5.sent[0]["volume"], mt5.sent[0]["position"]), (mt5.ORDER_TYPE_BUY, 3.0, 5))
+
+
+    def test_reduce_closes_some_contracts_and_moves_the_stop(self):
+        mt5 = FakeMT5()
+        mt5.open_positions = [NS(ticket=5, magic=mt5bridge.MAGIC, price_open=130000, type=0, volume=2.0, tp=130170.0)]
+        bridge = mt5bridge.Bridge(mt5, live=True)
+        got = call(bridge, op="reduce", symbol="WING27", ticket=5, volume=1, sl=130005)
+        self.assertTrue(got["ok"], got)
+        close, sltp = mt5.sent
+        self.assertEqual((close["type"], close["volume"], close["position"]), (mt5.ORDER_TYPE_SELL, 1.0, 5))
+        self.assertEqual((sltp["action"], sltp["position"], sltp["sl"], sltp["tp"]), (mt5.TRADE_ACTION_SLTP, 5, 130005.0, 130170.0))
+        self.assertEqual(got["result"], {"price": 130010.0, "stop_moved": True})
+        for req in ({"volume": 2, "sl": 130005}, {"volume": 0, "sl": 130005}, {"volume": 1, "sl": 0}):
+            self.assertFalse(call(bridge, op="reduce", symbol="WING27", ticket=5, **req)["ok"], req)
+        self.assertFalse(call(mt5bridge.Bridge(mt5, live=False), op="reduce", symbol="WING27", ticket=5, volume=1, sl=130005)["ok"])
+        self.assertFalse(call(bridge, op="reduce", symbol="WING27", ticket=9, volume=1, sl=130005)["ok"])
+
+    def test_reduce_keeps_the_old_stop_when_the_new_one_is_refused(self):
+        mt5 = FakeMT5()
+        mt5.refuse_sltp = True
+        mt5.open_positions = [NS(ticket=5, magic=mt5bridge.MAGIC, price_open=130000, type=0, volume=2.0, tp=130170.0)]
+        got = call(mt5bridge.Bridge(mt5, live=True), op="reduce", symbol="WING27", ticket=5, volume=1, sl=130005)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual((got["result"]["stop_moved"], got["result"]["error"]), (False, "order refused: 10016 invalid stops"))
 
 
 if __name__ == "__main__":

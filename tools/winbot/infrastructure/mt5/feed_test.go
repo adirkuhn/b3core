@@ -122,3 +122,45 @@ func TestBroker(t *testing.T) {
 		t.Errorf("Positions() = %d %v", n, err)
 	}
 }
+
+func TestTheBarsAndTradesOfARangeAreReadOnTheClockOfTheServer(t *testing.T) {
+	from, to := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)
+	server := from.Add(mt5.DefaultServerOffset) // 09:00 on the server
+	s := &scripted{results: map[string][]string{
+		"rates_range": {`[{"t":` + itoa(server.Unix()) + `,"o":130000.0,"h":130020.0,"l":129990.0,"c":130010.0,"v":42}]`},
+		"ticks_range": {`[{"ms":` + itoa(server.UnixMilli()+5) + `,"last":130000.0,"bid":129995.0,"ask":130000.0,"v":3},{"ms":1,"last":-1,"bid":1,"ask":1,"v":1}]`},
+	}}
+	f := mt5.NewFeed(s, clock{now}, mt5.DefaultServerOffset, 30*time.Minute)
+	bars, err := f.RangeBars(context.Background(), "WINZ26", market.M1, from, to)
+	if err != nil || len(bars) != 1 || !bars[0].Start.Equal(from) || bars[0].Volume != 42 {
+		t.Fatalf("RangeBars() = %+v, %v", bars, err)
+	}
+	if s.calls[0]["from_s"] != server.Unix() || s.calls[0]["to_s"] != to.Add(mt5.DefaultServerOffset).Unix() || s.calls[0]["frame"] != "1m" {
+		t.Errorf("call = %v", s.calls[0])
+	}
+	ticks, err := f.RangeTrades(context.Background(), "WINZ26", from, to)
+	if err != nil || len(ticks) != 1 || !ticks[0].At.Equal(from.Add(5*time.Millisecond)) || ticks[0].Volume != 3 {
+		t.Fatalf("RangeTrades() = %+v, %v", ticks, err)
+	}
+	if s.calls[1]["from_ms"] != server.UnixMilli() {
+		t.Errorf("call = %v", s.calls[1])
+	}
+}
+
+func TestTheBrokerTakesThePartialAndTellsAStopThatDidNotMove(t *testing.T) {
+	s := &scripted{results: map[string][]string{"reduce": {`{"price":130090.0,"stop_moved":true}`, `{"price":130085.0,"stop_moved":false,"error":"invalid stops"}`}}}
+	b := mt5.NewBroker(s, mt5.DefaultServerOffset, 10, 0)
+	pos := trade.Position{ID: "77", Symbol: "WING27", Plan: risk.Plan{Side: signal.Long, Entry: 130000, Contracts: 2}}
+	fill, err := b.Reduce(context.Background(), pos, 1, 130005, market.Tick{At: now})
+	if err != nil || fill.Price != 130090 || !fill.At.Equal(now) {
+		t.Fatalf("Reduce() = %+v, %v", fill, err)
+	}
+	if c := s.calls[0]; c["ticket"] != int64(77) || c["volume"] != 1 || c["sl"] != market.Points(130005) || c["symbol"] != "WING27" {
+		t.Errorf("call = %v", c)
+	}
+	// The contracts closed: the partial is a fill, and the old stop holds.
+	fill, err = b.Reduce(context.Background(), pos, 1, 130005, market.Tick{At: now})
+	if err != nil || fill.Price != 130085 || fill.Note == "" {
+		t.Errorf("Reduce() = %+v, %v, want the fill and a note of the stop", fill, err)
+	}
+}

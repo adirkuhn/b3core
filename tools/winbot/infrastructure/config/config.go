@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -58,6 +60,10 @@ type RiskSettings struct {
 	ATRMultiplier        float64 `yaml:"atr_multiplier"`
 	MinStopPoints        int64   `yaml:"min_stop_points"`
 	MaxStopPoints        int64   `yaml:"max_stop_points"`
+	// PartialContracts close at PartialR × the risk, and the stop of the rest
+	// moves to the entry with its costs; a PartialR of 0 turns it off.
+	PartialR         float64 `yaml:"partial_r"`
+	PartialContracts int     `yaml:"partial_contracts"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -124,6 +130,7 @@ func Default() Settings {
 		Risk: RiskSettings{
 			RiskPerTrade: "100", MaxDailyLoss: "300", MaxContracts: 5, MaxTrades: 6, MaxConsecutiveLosses: 3,
 			RewardRisk: 3, CostPerContractSide: "0,25", ATRMultiplier: 1.5, MinStopPoints: 50, MaxStopPoints: 300,
+			PartialContracts: 1,
 		},
 		Session: SessionSettings{
 			Open: "09:00", Close: "18:25", NoEntryFirstMinutes: 15, NoEntryLastMinutes: 30, FlattenBeforeCloseMinutes: 10,
@@ -286,6 +293,7 @@ func (s Settings) Limits() (risk.Limits, error) {
 	l.MaxContracts, l.MaxTrades, l.MaxConsecutiveLosses = s.Risk.MaxContracts, s.Risk.MaxTrades, s.Risk.MaxConsecutiveLosses
 	l.RewardRisk, l.ATRMultiplier = s.Risk.RewardRisk, s.Risk.ATRMultiplier
 	l.MinStop, l.MaxStop = market.Points(s.Risk.MinStopPoints), market.Points(s.Risk.MaxStopPoints)
+	l.PartialR, l.PartialContracts = s.Risk.PartialR, s.Risk.PartialContracts
 	return l, l.Validate()
 }
 
@@ -372,4 +380,67 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		cfg.PollEvery = 0
 	}
 	return cfg, nil
+}
+
+// With changes one setting of those a backtest tries, by its name in
+// winbot.yaml, and checks the settings. The frames are copied, so that the
+// settings it came from keep theirs.
+func (s *Settings) With(key, value string) error {
+	number := func() (float64, error) { return strconv.ParseFloat(strings.ReplaceAll(value, ",", "."), 64) }
+	whole := func() (int, error) { return strconv.Atoi(value) }
+	next := *s
+	var err error
+	switch key {
+	case "reward_risk":
+		next.Risk.RewardRisk, err = number()
+	case "atr_multiplier":
+		next.Risk.ATRMultiplier, err = number()
+	case "max_stop_points":
+		var n int
+		n, err = whole()
+		next.Risk.MaxStopPoints = int64(n)
+	case "min_stop_points":
+		var n int
+		n, err = whole()
+		next.Risk.MinStopPoints = int64(n)
+	case "max_contracts":
+		next.Risk.MaxContracts, err = whole()
+	case "partial_r":
+		next.Risk.PartialR, err = number()
+	case "partial_contracts":
+		next.Risk.PartialContracts, err = whole()
+	case "max_vwap_atr":
+		next.Signals.MaxVWAPATR, err = number()
+	case "rsi_limit":
+		next.Signals.RSILimit, err = whole()
+	case "trigger_frame":
+		next.Signals.TriggerFrame = value
+	case "stop_frame":
+		next.Signals.StopFrame = value
+	case "cooldown_minutes":
+		next.CooldownMinutes, err = whole()
+	default:
+		frame, ok := strings.CutPrefix(key, "frames.")
+		if !ok {
+			return fmt.Errorf("%s cannot be tried", key)
+		}
+		frames := make(map[string][]string, len(s.Signals.Frames))
+		for k, v := range s.Signals.Frames {
+			frames[k] = v
+		}
+		if value == "off" {
+			delete(frames, frame)
+		} else {
+			frames[frame] = strings.Split(value, "+")
+		}
+		next.Signals.Frames = frames
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %q is not a number", key, value)
+	}
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	*s = next
+	return nil
 }

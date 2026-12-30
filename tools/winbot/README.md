@@ -40,6 +40,13 @@ lose. Nothing here is investment advice.**
    from the price filled. In live mode both are in MetaTrader 5, so they hold
    if the bot stops.
 
+With `risk.partial_r` above 0, `risk.partial_contracts` (1) close when the
+trade nets `partial_r` times its risk, and the stop of the rest moves to the
+entry with its costs, so the rest ends at the target or at no loss. A trade
+of too few contracts to keep one goes without it. In live mode the partial is
+a market order the bot sends; if the bot stops before it, the first stop and
+target still hold in MetaTrader 5.
+
 During the trade: when the loss of the day, closed and open, reaches
 `max_daily_loss`, the position is closed and the day halts. Positions are
 closed `flatten_before_close_minutes` before the close. A restart sums the
@@ -123,6 +130,29 @@ winbot replay -day 2026-12-29
 
 With the advisor provider set to `none` in Settings, the replay trades on the signs alone, at no API
 cost. Live mode always needs an advisor.
+
+## Backtest
+
+Record the past sessions from MetaTrader 5, with the terminal open and
+logged in, then replay them all:
+
+```
+winbot fetch -weeks 8
+winbot backtest -from 2026-11-04 -to 2026-12-29 -try "reward_risk=2" -try "trigger_frame=5m stop_frame=5m"
+```
+
+The fetch reads the trades of each day the terminal still has, and builds
+four ticks a minute from the minute bars of older days, marked `synthetic`:
+their results are an estimate, and their 5 and 30 second bars are not real.
+Days already recorded stay. The backtest never asks the advisor: it measures
+the signs and the risk. Each `-try` changes settings by their names in
+winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
+`max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`,
+`max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
+`cooldown_minutes`, and `frames.1m=trend+pullback` or `frames.30s=off`), and
+gets a row of trades, win rate, net, profit factor, drawdown and days up. The
+current settings are split by hour, side and exit, with why they did not
+enter.
 
 ## Live mode
 

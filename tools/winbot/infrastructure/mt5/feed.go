@@ -60,6 +60,43 @@ func (f *Feed) History(ctx context.Context, symbol string, frame market.Timefram
 	if err := f.c.Call(ctx, "bars", map[string]any{"symbol": symbol, "frame": frame.String(), "count": count}, &raw); err != nil {
 		return nil, err
 	}
+	return f.bars(raw, frame)
+}
+
+// RangeBars reads the bars of a frame that start from from to before to.
+func (f *Feed) RangeBars(ctx context.Context, symbol string, frame market.Timeframe, from, to time.Time) ([]market.Bar, error) {
+	var raw []rawBar
+	args := map[string]any{"symbol": symbol, "frame": frame.String(), "from_s": f.server(from).Unix(), "to_s": f.server(to).Unix()}
+	if err := f.c.Call(ctx, "rates_range", args, &raw); err != nil {
+		return nil, err
+	}
+	return f.bars(raw, frame)
+}
+
+// RangeTrades reads the trades of a past range, at most an hour.
+func (f *Feed) RangeTrades(ctx context.Context, symbol string, from, to time.Time) ([]market.Tick, error) {
+	var raw []rawTick
+	args := map[string]any{"symbol": symbol, "from_ms": f.server(from).UnixMilli(), "to_ms": f.server(to).UnixMilli()}
+	if err := f.c.Call(ctx, "ticks_range", args, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]market.Tick, 0, len(raw))
+	for _, r := range raw {
+		last, err1 := points(r.Last)
+		bid, err2 := points(r.Bid)
+		ask, err3 := points(r.Ask)
+		if err1 != nil || err2 != nil || err3 != nil || last == 0 || r.V <= 0 {
+			continue
+		}
+		out = append(out, market.Tick{At: f.utc(r.Ms), Last: last, Bid: bid, Ask: ask, Volume: r.V})
+	}
+	return out, nil
+}
+
+// server is a time on the clock of the server.
+func (f *Feed) server(t time.Time) time.Time { return t.Add(f.offset) }
+
+func (f *Feed) bars(raw []rawBar, frame market.Timeframe) ([]market.Bar, error) {
 	out := make([]market.Bar, 0, len(raw))
 	for _, r := range raw {
 		var b market.Bar

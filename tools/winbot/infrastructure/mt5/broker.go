@@ -85,6 +85,30 @@ func (b *Broker) Close(ctx context.Context, pos trade.Position, last market.Tick
 	return application.Fill{ID: pos.ID, Price: price, At: last.At}, nil
 }
 
+// Reduce closes some contracts of the position and moves the stop of the
+// rest. A stop that did not move is told in the note of the fill: the old one
+// holds in the terminal.
+func (b *Broker) Reduce(ctx context.Context, pos trade.Position, contracts int, stop market.Points, last market.Tick) (application.Fill, error) {
+	var res struct {
+		Price     float64 `json:"price"`
+		StopMoved bool    `json:"stop_moved"`
+		Error     string  `json:"error"`
+	}
+	args := map[string]any{"symbol": pos.Symbol, "ticket": ticket(pos), "volume": contracts, "sl": stop, "deviation": b.deviation}
+	if err := b.c.Call(ctx, "reduce", args, &res); err != nil {
+		return application.Fill{}, err
+	}
+	price, err := points(res.Price)
+	if err != nil || price == 0 {
+		return application.Fill{}, fmt.Errorf("partial: bad price %v", res.Price)
+	}
+	fill := application.Fill{ID: pos.ID, Price: price, At: last.At}
+	if !res.StopMoved {
+		fill.Note = "the stop did not move to the breakeven, the old one holds: " + res.Error
+	}
+	return fill, nil
+}
+
 func ticket(pos trade.Position) int64 {
 	n, _ := strconv.ParseInt(pos.ID, 10, 64)
 	return n

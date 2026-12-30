@@ -145,3 +145,47 @@ func TestFrameTurnedOffStaysOff(t *testing.T) {
 		t.Errorf("frames = %v, %v", got.Signals.Frames, err)
 	}
 }
+
+func TestWithChangesOneSettingForATry(t *testing.T) {
+	s := config.Default()
+	for key, value := range map[string]string{"reward_risk": "1,5", "max_stop_points": "450", "atr_multiplier": "2",
+		"max_vwap_atr": "0", "rsi_limit": "75", "stop_frame": "5m", "frames.1m": "trend+pullback", "frames.30s": "off"} {
+		if err := s.With(key, value); err != nil {
+			t.Fatalf("With(%s, %s) = %v", key, value, err)
+		}
+	}
+	if s.Risk.RewardRisk != 1.5 || s.Risk.MaxStopPoints != 450 || s.Risk.ATRMultiplier != 2 || s.Signals.MaxVWAPATR != 0 ||
+		s.Signals.RSILimit != 75 || s.Signals.StopFrame != "5m" || strings.Join(s.Signals.Frames["1m"], ",") != "trend,pullback" {
+		t.Errorf("settings = %+v", s)
+	}
+	if _, on := s.Signals.Frames["30s"]; on {
+		t.Error("30s still on")
+	}
+	if len(config.Default().Signals.Frames["1m"]) != 4 {
+		t.Error("the try changed the defaults")
+	}
+	for key, value := range map[string]string{"risk_per_trade": "1000", "reward_risk": "x", "frames.2m": "trend"} {
+		if err := s.With(key, value); err == nil {
+			t.Errorf("With(%s, %s) = nil", key, value)
+		}
+	}
+}
+
+func TestThePartialIsSetAndTried(t *testing.T) {
+	s := config.Default()
+	if l, _ := s.Limits(); l.PartialR != 0 || l.PartialContracts != 1 {
+		t.Errorf("default partial = %v of %d, want off", l.PartialR, l.PartialContracts)
+	}
+	for key, value := range map[string]string{"max_contracts": "2", "partial_r": "1", "partial_contracts": "1"} {
+		if err := s.With(key, value); err != nil {
+			t.Fatalf("With(%s) = %v", key, err)
+		}
+	}
+	l, err := s.Limits()
+	if err != nil || l.PartialR != 1 || l.PartialContracts != 1 || l.MaxContracts != 2 {
+		t.Errorf("limits = %+v, %v", l, err)
+	}
+	if err := s.With("partial_contracts", "2"); err == nil {
+		t.Error("a partial of every contract was taken")
+	}
+}

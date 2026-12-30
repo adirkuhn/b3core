@@ -100,6 +100,13 @@ type fakeBroker struct {
 	// exit, when set, closes the position on the next check.
 	exit *application.Fill
 	why  trade.ExitReason
+	// reduced are the contracts and new stops of the partials.
+	reduced [][2]market.Points
+}
+
+func (b *fakeBroker) Reduce(_ context.Context, pos trade.Position, contracts int, stop market.Points, last market.Tick) (application.Fill, error) {
+	b.reduced = append(b.reduced, [2]market.Points{market.Points(contracts), stop})
+	return application.Fill{ID: pos.ID, Price: pos.ExitAt(last), At: last.At}, nil
 }
 
 func (b *fakeBroker) Open(_ context.Context, _ string, plan risk.Plan, last market.Tick) (application.Fill, error) {

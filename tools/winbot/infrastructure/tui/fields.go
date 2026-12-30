@@ -242,6 +242,8 @@ var fields = func() []field {
 		number("Risk", "stop: ATR multiplier", "risk.atr_multiplier", func(s *config.Settings) *float64 { return &s.Risk.ATRMultiplier }),
 		whole64("Risk", "stop: minimum points", "risk.min_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MinStopPoints }),
 		whole64("Risk", "stop: maximum points", "risk.max_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
+		number("Risk", "partial at R (0 = off)", "risk.partial_r", func(s *config.Settings) *float64 { return &s.Risk.PartialR }),
+		whole("Risk", "partial: contracts closed", "risk.partial_contracts", true, func(s *config.Settings) *int { return &s.Risk.PartialContracts }),
 
 		text("Session", "open (HH:MM)", "session.open", func(s *config.Settings) *string { return &s.Session.Open }),
 		text("Session", "close (HH:MM)", "session.close", func(s *config.Settings) *string { return &s.Session.Close }),

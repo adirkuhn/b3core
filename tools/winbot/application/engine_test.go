@@ -405,3 +405,39 @@ func TestAStretchedMoveIsSkippedWithoutAskingTheAdvisor(t *testing.T) {
 		t.Errorf("decision = %+v", d)
 	}
 }
+
+func TestThePartialClosesAContractAndTheRestStopsAtBreakeven(t *testing.T) {
+	cfg := config(t)
+	cfg.Limits.MinStop, cfg.Limits.MaxStop, cfg.Limits.MaxContracts, cfg.Limits.RewardRisk = 80, 80, 2, 2
+	cfg.Limits.PartialR, cfg.Limits.PartialContracts = 1, 1
+	r := newRig(t, cfg, 1, []market.Tick{})
+	r.run(t) // opens
+	pos := r.engine.State().Position
+	if pos == nil || pos.Plan.Contracts != 2 || pos.Plan.PartialContracts != 1 {
+		t.Fatalf("position = %+v", pos)
+	}
+	at := lastTick(r).At
+	partial := pos.Plan.Partial
+	r.feed.batches = [][]market.Tick{{{At: at.Add(time.Second), Last: partial, Bid: partial, Ask: partial + 5, Volume: 1}}}
+	st := r.run(t)
+	if len(r.broker.reduced) != 1 || r.broker.reduced[0] != [2]market.Points{1, pos.Plan.Breakeven} {
+		t.Fatalf("reduced = %v, want 1 contract and the stop at %d", r.broker.reduced, pos.Plan.Breakeven)
+	}
+	if st.Position == nil || st.Position.Contracts() != 1 || st.Position.Banked <= 0 {
+		t.Fatalf("after the partial: %+v", st.Position)
+	}
+	even := pos.Plan.Breakeven
+	r.feed.batches = [][]market.Tick{{{At: at.Add(2 * time.Second), Last: even, Bid: even, Ask: even + 5, Volume: 1}}}
+	r.broker.exit = &application.Fill{Price: even, At: at.Add(2 * time.Second)}
+	r.broker.why = trade.ExitStop
+	st = r.run(t)
+	if st.Position != nil || len(r.journal.trades) != 1 {
+		t.Fatalf("position %+v, trades %d", st.Position, len(r.journal.trades))
+	}
+	if tr := r.journal.trades[0]; tr.ExitReason != trade.ExitBreakeven || tr.Net <= 0 || tr.Taken != 1 {
+		t.Errorf("trade = %s %s, taken %d", tr.ExitReason, tr.Net, tr.Taken)
+	}
+	if len(r.broker.reduced) != 1 {
+		t.Errorf("partial sent %d times", len(r.broker.reduced))
+	}
+}

@@ -32,6 +32,11 @@ type Limits struct {
 	// and MaxStop points.
 	ATRMultiplier    float64
 	MinStop, MaxStop market.Points
+	// PartialContracts close when the trade nets PartialR × its risk, and the
+	// stop of the rest moves to the entry with its costs. A PartialR of 0, or
+	// too few contracts to keep one, trades without a partial.
+	PartialR         float64
+	PartialContracts int
 }
 
 // Validate refuses limits that would not hold the risk.
@@ -57,6 +62,12 @@ func (l Limits) Validate() error {
 		return fmt.Errorf("minimum stop must be at least %d points", market.TickSize)
 	case l.MaxStop < l.MinStop:
 		return errors.New("maximum stop must be at least the minimum stop")
+	case l.PartialR < 0 || l.PartialContracts < 0:
+		return errors.New("the partial cannot be negative")
+	case l.PartialR > 0 && l.PartialR >= l.RewardRisk:
+		return errors.New("the partial must come before the target")
+	case l.PartialR > 0 && (l.PartialContracts < 1 || l.PartialContracts >= l.MaxContracts):
+		return errors.New("the partial closes at least one contract and keeps one")
 	}
 	return nil
 }
@@ -100,8 +111,23 @@ type Plan struct {
 	Stop      market.Points
 	Target    market.Points
 	Contracts int
-	// Risk is the net loss at the stop and Reward the net gain at the target.
+	// Risk is the net loss at the stop and Reward the net gain at the target,
+	// with the partial when there is one.
 	Risk, Reward Money
+	// PartialContracts close at Partial, and then the stop of the rest moves
+	// to Breakeven, the entry with its costs. None when PartialContracts is 0.
+	Partial          market.Points
+	PartialContracts int
+	Breakeven        market.Points
+}
+
+// Shift moves the prices of the plan by the points a fill was off its entry.
+func (p Plan) Shift(by market.Points) Plan {
+	p.Entry, p.Stop, p.Target = p.Entry+by, p.Stop+by, p.Target+by
+	if p.PartialContracts > 0 {
+		p.Partial, p.Breakeven = p.Partial+by, p.Breakeven+by
+	}
+	return p
 }
 
 // StopPoints is the distance from the entry to the stop.
@@ -140,15 +166,23 @@ func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr fl
 		return Plan{}, ErrTooSmall
 	}
 	sign := market.Points(side)
-	return Plan{
+	gainEach := Money(target)*PointValue - costs
+	p := Plan{
 		Side:      side,
 		Entry:     entry,
 		Stop:      entry - sign*stop,
 		Target:    entry + sign*target,
 		Contracts: contracts,
 		Risk:      lossEach * Money(contracts),
-		Reward:    (Money(target)*PointValue - costs) * Money(contracts),
-	}, nil
+		Reward:    gainEach * Money(contracts),
+	}
+	if l.PartialR > 0 && contracts > l.PartialContracts {
+		partial := market.RoundUp(market.Points(math.Ceil((l.PartialR*float64(lossEach) + float64(costs)) / float64(PointValue))))
+		even := market.RoundUp(market.Points(math.Ceil(float64(costs) / float64(PointValue))))
+		p.Partial, p.PartialContracts, p.Breakeven = entry+sign*partial, l.PartialContracts, entry+sign*even
+		p.Reward = (Money(partial)*PointValue-costs)*Money(l.PartialContracts) + gainEach*Money(contracts-l.PartialContracts)
+	}
+	return p, nil
 }
 
 // DailyLossHit tells whether the closed trades and the open one together

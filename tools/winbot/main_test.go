@@ -149,3 +149,71 @@ func TestTheReplayTellsWhyItDidNotEnter(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "winbot.yaml")
+	s := config.Default()
+	s.DataDir = filepath.Join(dir, "data")
+	s.Advisor.Provider = "claude" // the backtest leaves the advisor out
+	s.Signals.MaxVWAPATR, s.Signals.RSILimit = 0, 0
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s.DataDir)
+	_ = os.MkdirAll(filepath.Join(s.DataDir, "recordings", "notes"), 0o700)
+
+	var out bytes.Buffer
+	err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31",
+		"-try", "reward_risk=1,5", "-try", "reward_risk=2 max_stop_points=450"}, nil, &out)
+	if err != nil {
+		t.Fatalf("backtest: %v\n%s", err, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{"Backtest of 1 day from 2026-12-29 to 2026-12-29", "without the advisor",
+		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	var trades int
+	for _, line := range strings.Split(got, "\n") {
+		if strings.HasPrefix(line, "current ") {
+			_, _ = fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(line, "current")), "%d", &trades)
+		}
+	}
+	if trades == 0 {
+		t.Errorf("no trades in the current settings:\n%s", got)
+	}
+	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31", "-try", "risk_per_trade=1"}, nil, &out); err == nil {
+		t.Error("a setting that cannot be tried was taken")
+	}
+}
+
+func TestThePastDaysAreTheSessionsBeforeTodayWithTheirContract(t *testing.T) {
+	s := config.Default()
+	s.Session.Holidays = []string{"2026-12-25"}
+	days, err := pastDays(s, 8, time.Date(2026, 12, 30, 15, 0, 0, 0, brt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(days) == 0 || days[0].Date != "2026-11-04" || days[len(days)-1].Date != "2026-12-29" {
+		t.Fatalf("days = %v .. %v", days[0], days[len(days)-1])
+	}
+	contracts := map[string]bool{}
+	for _, d := range days {
+		if d.Date == "2026-12-25" || d.Date == "2026-12-26" {
+			t.Errorf("%s is no session", d.Date)
+		}
+		if !d.Close.After(d.Open) || d.Open.In(brt).Format("15:04") != s.Session.Open {
+			t.Errorf("%s opens %v and closes %v", d.Date, d.Open, d.Close)
+		}
+		contracts[d.Symbol] = true
+	}
+	if !contracts["WINZ26"] || !contracts["WING27"] {
+		t.Errorf("contracts = %v, want the roll from WINZ26 to WING27", contracts)
+	}
+	if _, err := pastDays(s, 0, time.Now()); err == nil {
+		t.Error("0 weeks taken")
+	}
+}

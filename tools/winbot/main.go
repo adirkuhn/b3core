@@ -6,6 +6,8 @@
 //	winbot init                 write a winbot.yaml with cautious defaults
 //	winbot save-key claude      keep an API key in the Windows Credential Manager
 //	winbot replay -day YYYY-MM-DD
+//	winbot fetch -weeks 8           record the past sessions from MetaTrader 5
+//	winbot backtest -from YYYY-MM-DD -to YYYY-MM-DD [-try "reward_risk=2"]...
 package main
 
 import (
@@ -55,6 +57,11 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	path := fs.String("config", "winbot.yaml", "settings file")
 	noScreen := fs.Bool("no-screen", false, "log to the terminal instead of the screen")
 	day := fs.String("day", "", "recorded day to replay, YYYY-MM-DD")
+	from := fs.String("from", "", "first day of the backtest, YYYY-MM-DD")
+	to := fs.String("to", "", "last day of the backtest, YYYY-MM-DD")
+	weeks := fs.Int("weeks", 8, "weeks of past sessions to fetch")
+	var tries tryList
+	fs.Var(&tries, "try", `settings to try in the backtest, such as "reward_risk=2 max_stop_points=450"; may repeat`)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -75,6 +82,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return keystore.Save(fs.Arg(0))
 	case "replay":
 		return replay(*path, *day, stdout)
+	case "backtest":
+		return backtest(*path, *from, *to, tries, stdout)
+	case "fetch":
+		return fetch(*path, *weeks, stdout)
 	case "":
 		return runBot(*path, *noScreen, stdin, stdout)
 	}
@@ -305,41 +316,57 @@ func replay(path, day string, stdout io.Writer) error {
 	if day == "" {
 		return errors.New("name the day: winbot replay -day YYYY-MM-DD")
 	}
-	s.Mode = config.Replay
-	feed, err := recording.OpenReplay(filepath.Join(s.DataDir, "recordings"), day)
-	if err != nil {
-		return err
-	}
-	t, _ := time.ParseInLocation(time.DateOnly, day, config.Brasilia)
-	cfg, err := s.Engine(t.Add(12 * time.Hour))
-	if err != nil {
-		return err
-	}
 	adv, err := newAdvisor(s)
 	if err != nil {
 		return fmt.Errorf("advisor: %w (set advisor.provider to none to replay on the signs alone)", err)
 	}
-	mem := journal.NewMemory()
-	engine := application.NewEngine(cfg, feed, feed, simbroker.New(market.Points(s.Simulate.SlippagePoints)), adv, mem, nil)
-	if err := engine.Run(context.Background()); err != nil {
+	r, err := replayDay(s, day, adv)
+	if err != nil {
 		return err
 	}
-	engine.Finish(context.Background())
-	trades, _ := mem.Trades(context.Background())
-	opened := 0
-	for _, d := range mem.Decisions() {
+	trades, opened := r.trades, 0
+	for _, d := range r.decisions {
 		if d.Outcome == application.OutcomeOpened {
 			opened++
 		}
 	}
-	st := trade.Summarize(trades)
-	fmt.Fprintf(stdout, "Replay of %s on %s: %d checks, %d entries.\n", day, cfg.Symbol, len(mem.Decisions()), opened)
+	fmt.Fprintf(stdout, "Replay of %s on %s: %d checks, %d entries.\n", day, r.symbol, len(r.decisions), opened)
 	for _, t := range trades {
 		fmt.Fprintf(stdout, "%s %s %d × %d → %d %s %s\n", t.OpenedAt.In(config.Brasilia).Format("15:04"), t.Plan.Side, t.Plan.Contracts, t.Plan.Entry, t.Exit, t.ExitReason, t.Net)
 	}
+	st := trade.Summarize(trades)
 	fmt.Fprintf(stdout, "Net %s, win rate %.1f%%, profit factor %.2f, max drawdown %s.\n", st.Net, st.WinRate, st.ProfitFactor, st.MaxDrawdown)
-	fmt.Fprint(stdout, whyNot(mem.Decisions()))
+	fmt.Fprint(stdout, whyNot(r.decisions))
 	return nil
+}
+
+// day is what the replay of a recorded day gave.
+type dayResult struct {
+	symbol    string
+	trades    []trade.Trade
+	decisions []application.Decision
+}
+
+// replayDay runs the engine on a recorded day, in the memory journal.
+func replayDay(s config.Settings, day string, adv application.Advisor) (dayResult, error) {
+	s.Mode = config.Replay
+	feed, err := recording.OpenReplay(filepath.Join(s.DataDir, "recordings"), day)
+	if err != nil {
+		return dayResult{}, err
+	}
+	t, _ := time.ParseInLocation(time.DateOnly, day, config.Brasilia)
+	cfg, err := s.Engine(t.Add(12 * time.Hour))
+	if err != nil {
+		return dayResult{}, err
+	}
+	mem := journal.NewMemory()
+	engine := application.NewEngine(cfg, feed, feed, simbroker.New(market.Points(s.Simulate.SlippagePoints)), adv, mem, nil)
+	if err := engine.Run(context.Background()); err != nil {
+		return dayResult{}, err
+	}
+	engine.Finish(context.Background())
+	trades, _ := mem.Trades(context.Background())
+	return dayResult{symbol: cfg.Symbol, trades: trades, decisions: mem.Decisions()}, nil
 }
 
 // numberToken is a word that is only a number, such as 75.0 or 36%.

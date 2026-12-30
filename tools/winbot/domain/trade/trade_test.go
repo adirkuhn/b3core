@@ -91,3 +91,50 @@ func TestStats(t *testing.T) {
 		t.Errorf("empty = %+v", empty)
 	}
 }
+
+func withPartial() trade.Position {
+	return trade.Position{Plan: risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129920, Target: 130170, Contracts: 2,
+		Risk: 3300, Partial: 130085, PartialContracts: 1, Breakeven: 130005}, OpenedAt: t0}
+}
+
+func TestThePartialClosesSomeContractsAndMovesTheStopToBreakeven(t *testing.T) {
+	cost := risk.Cents(25)
+	p := withPartial()
+	if p.PartialDue(q(130080, 130085)) {
+		t.Error("partial due before its price")
+	}
+	if !p.PartialDue(q(130085, 130090)) {
+		t.Fatal("partial not due at its price")
+	}
+	p = p.TakePartial(t0.Add(time.Minute), 130085, cost)
+	if p.PartialDue(q(130100, 130105)) {
+		t.Error("partial taken twice")
+	}
+	if p.Contracts() != 1 || p.Stop() != 130005 || p.Banked != 1650 {
+		t.Errorf("after the partial: %d contracts, stop %d, banked %d", p.Contracts(), p.Stop(), p.Banked)
+	}
+	// Back to the entry with its costs: the rest closes at no loss.
+	exit, reason, ok := p.SimulatedExit(q(130005, 130010), 0)
+	if !ok || exit != 130005 {
+		t.Fatalf("exit = %d %s %v", exit, reason, ok)
+	}
+	tr := p.Close(t0.Add(2*time.Minute), exit, reason, cost)
+	if tr.ExitReason != trade.ExitBreakeven || tr.Net != 1650+50 || tr.Plan.Contracts != 2 {
+		t.Errorf("trade = %s %d, %d contracts", tr.ExitReason, tr.Net, tr.Plan.Contracts)
+	}
+	if open := p.OpenResult(q(130170, 130175), cost); open != 1650+3350 {
+		t.Errorf("open result at the target = %d", open)
+	}
+	if tr := p.Close(t0, 130170, trade.ExitTarget, cost); tr.Net != 1650+3350 || math.Abs(tr.R()-5000.0/3300) > 1e-9 {
+		t.Errorf("at the target: %d, R %.2f", tr.Net, tr.R())
+	}
+}
+
+func TestAStopBeforeThePartialLosesEveryContract(t *testing.T) {
+	p := withPartial()
+	exit, reason, ok := p.SimulatedExit(q(129920, 129925), 0)
+	tr := p.Close(t0, exit, reason, risk.Cents(25))
+	if !ok || tr.ExitReason != trade.ExitStop || tr.Net != -3300 {
+		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
+	}
+}

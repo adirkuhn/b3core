@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 MAGIC = 260_1229  # marks the orders of the bot
@@ -24,6 +25,8 @@ FRAMES = {"1m": "TIMEFRAME_M1", "5m": "TIMEFRAME_M5", "15m": "TIMEFRAME_M15", "3
 MAX_BARS = 2000
 MAX_TICKS = 50_000
 MAX_VOLUME = 100
+MAX_TICK_RANGE_MS = 3600 * 1000  # a read of past trades covers an hour at most
+MAX_RANGE_TRADES = 150_000  # an answer stays under the 16 MB a line the bot reads
 
 
 class BridgeError(Exception):
@@ -41,10 +44,13 @@ class Bridge:
             "hello": self.hello,
             "bars": self.bars,
             "ticks": self.ticks,
+            "rates_range": self.rates_range,
+            "ticks_range": self.ticks_range,
             "positions": self.positions,
             "position": self.position,
             "open": self.open,
             "close": self.close,
+            "reduce": self.reduce,
         }.get(op)
         if handler is None:
             raise BridgeError(f"unknown op {op!r}")
@@ -97,6 +103,52 @@ class Bridge:
             if int(t["time_msc"]) < since_ms:
                 continue
             out.append({"ms": int(t["time_msc"]), "last": float(t["last"]), "bid": float(t["bid"]), "ask": float(t["ask"]), "v": int(t["volume"])})
+        return out
+
+    @staticmethod
+    def _at(seconds: float) -> datetime:
+        # The terminal takes the times of its server as if they were UTC.
+        return datetime.fromtimestamp(seconds, tz=timezone.utc)
+
+    def rates_range(self, req: dict) -> list:
+        symbol = self._symbol(req)
+        frame = FRAMES.get(req.get("frame"))
+        if frame is None:
+            raise BridgeError("bad frame")
+        start, end = int(req.get("from_s", 0)), int(req.get("to_s", 0))
+        if start <= 0 or end <= start:
+            raise BridgeError("bad range")
+        rates = self.mt5.copy_rates_range(symbol, getattr(self.mt5, frame), self._at(start), self._at(end))
+        if rates is None:
+            raise BridgeError(f"no bars: {self.mt5.last_error()}")
+        out = []
+        for r in list(rates)[-MAX_BARS:]:  # the newest, up to the end of the range
+            volume = int(r["real_volume"]) or int(r["tick_volume"])
+            out.append({"t": int(r["time"]), "o": float(r["open"]), "h": float(r["high"]), "l": float(r["low"]), "c": float(r["close"]), "v": volume})
+        return out
+
+    def ticks_range(self, req: dict) -> list:
+        """The trades of a past range, at most an hour and MAX_RANGE_TRADES of them."""
+        symbol = self._symbol(req)
+        start, end = int(req.get("from_ms", 0)), int(req.get("to_ms", 0))
+        if start <= 0 or end <= start or end - start > MAX_TICK_RANGE_MS:
+            raise BridgeError("bad range")
+        ticks = self.mt5.copy_ticks_range(symbol, self._at(start / 1000), self._at(end / 1000), self.mt5.COPY_TICKS_TRADE)
+        if ticks is None:
+            raise BridgeError(f"no ticks: {self.mt5.last_error()}")
+        out: list = []
+        for t in ticks:
+            ms = int(t["time_msc"])
+            if not start <= ms < end:
+                continue
+            last, bid, ask, volume = float(t["last"]), float(t["bid"]), float(t["ask"]), int(t["volume"])
+            # Trades alike in one millisecond make the same bars as one.
+            if out and out[-1]["ms"] == ms and (out[-1]["last"], out[-1]["bid"], out[-1]["ask"]) == (last, bid, ask):
+                out[-1]["v"] += volume
+                continue
+            if len(out) == MAX_RANGE_TRADES:
+                break
+            out.append({"ms": ms, "last": last, "bid": bid, "ask": ask, "v": volume})
         return out
 
     def positions(self, req: dict) -> int:
@@ -182,6 +234,28 @@ class Bridge:
         side = "buy" if int(pos.type) == self.mt5.POSITION_TYPE_BUY else "sell"
         result = self._close(symbol, ticket, side, int(pos.volume), int(req.get("deviation", 10)))
         return {"price": float(result.price)}
+
+    def reduce(self, req: dict) -> dict:
+        """Close some contracts of a position, the partial, then move the stop
+        of the rest. If the stop cannot move, the old one stays and holds."""
+        self._require_live()
+        symbol = self._symbol(req)
+        ticket = int(req.get("ticket", 0))
+        volume, sl = int(req.get("volume", 0)), float(req.get("sl", 0))
+        found = self.mt5.positions_get(ticket=ticket)
+        if not found:
+            raise BridgeError(f"position {ticket} is not open")
+        pos = found[0]
+        if not 1 <= volume < int(pos.volume) or sl <= 0:
+            raise BridgeError("bad partial")
+        side = "buy" if int(pos.type) == self.mt5.POSITION_TYPE_BUY else "sell"
+        result = self._close(symbol, ticket, side, volume, int(req.get("deviation", 10)))
+        # The partial is done: an error now must not have it sent again.
+        try:
+            self._send({"action": self.mt5.TRADE_ACTION_SLTP, "symbol": symbol, "position": ticket, "sl": sl, "tp": float(pos.tp), "magic": MAGIC})
+        except BridgeError as err:
+            return {"price": float(result.price), "stop_moved": False, "error": str(err)}
+        return {"price": float(result.price), "stop_moved": True}
 
 
 def serve(bridge: Bridge, stdin, stdout) -> None:

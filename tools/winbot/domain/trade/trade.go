@@ -17,6 +17,7 @@ type ExitReason string
 // The exits.
 const (
 	ExitStop      ExitReason = "stop"
+	ExitBreakeven ExitReason = "breakeven" // the stop moved after the partial
 	ExitTarget    ExitReason = "target"
 	ExitDailyLoss ExitReason = "daily loss"
 	ExitSession   ExitReason = "end of session"
@@ -37,6 +38,40 @@ type Position struct {
 	MaxFavorable, MaxAdverse market.Points
 	// Context is why the bot entered.
 	Context *Context
+	// Taken is the contracts the partial closed, at PartialExit and
+	// PartialAt, for Banked net.
+	Taken       int
+	PartialExit market.Points
+	PartialAt   time.Time
+	Banked      risk.Money
+}
+
+// Contracts is how many contracts are still open.
+func (p Position) Contracts() int { return p.Plan.Contracts - p.Taken }
+
+// Stop is where the open contracts stop: the breakeven once the partial is
+// taken.
+func (p Position) Stop() market.Points {
+	if p.Taken > 0 {
+		return p.Plan.Breakeven
+	}
+	return p.Plan.Stop
+}
+
+// PartialDue tells whether a tick reaches the partial not taken yet.
+func (p Position) PartialDue(t market.Tick) bool {
+	if p.Plan.PartialContracts <= 0 || p.Taken > 0 {
+		return false
+	}
+	price := p.exitPrice(t)
+	return price > 0 && (price-p.Plan.Partial)*market.Points(p.Plan.Side) >= 0
+}
+
+// TakePartial closes the contracts of the partial at a price.
+func (p Position) TakePartial(at time.Time, exit market.Points, costPerSide risk.Money) Position {
+	p.Taken, p.PartialExit, p.PartialAt = p.Plan.PartialContracts, exit, at
+	p.Banked = risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Taken, costPerSide)
+	return p
 }
 
 // Context is the decision to enter: what every sign read, how volatile the
@@ -81,7 +116,7 @@ func (p Position) exitPrice(t market.Tick) market.Points {
 func (p Position) SimulatedExit(t market.Tick, slippage market.Points) (market.Points, ExitReason, bool) {
 	price, sign := p.exitPrice(t), market.Points(p.Plan.Side)
 	switch {
-	case (price-p.Plan.Stop)*sign <= 0:
+	case (price-p.Stop())*sign <= 0:
 		return price - sign*slippage, ExitStop, true
 	case (price-p.Plan.Target)*sign >= 0:
 		return p.Plan.Target, ExitTarget, true
@@ -91,7 +126,7 @@ func (p Position) SimulatedExit(t market.Tick, slippage market.Points) (market.P
 
 // OpenResult is the net money of the position if it closed at the tick.
 func (p Position) OpenResult(t market.Tick, costPerSide risk.Money) risk.Money {
-	return risk.Result(p.Plan.Side, p.Plan.Entry, p.exitPrice(t), p.Plan.Contracts, costPerSide)
+	return p.Banked + risk.Result(p.Plan.Side, p.Plan.Entry, p.exitPrice(t), p.Contracts(), costPerSide)
 }
 
 // ExitAt is the price a market order closing the position would get.
@@ -99,8 +134,11 @@ func (p Position) ExitAt(t market.Tick) market.Points { return p.exitPrice(t) }
 
 // Close turns the position into a closed trade.
 func (p Position) Close(at time.Time, exit market.Points, reason ExitReason, costPerSide risk.Money) Trade {
+	if reason == ExitStop && p.Taken > 0 {
+		reason = ExitBreakeven
+	}
 	return Trade{Position: p, ClosedAt: at, Exit: exit, ExitReason: reason,
-		Net: risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Plan.Contracts, costPerSide)}
+		Net: p.Banked + risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Contracts(), costPerSide)}
 }
 
 // Trade is a closed position.

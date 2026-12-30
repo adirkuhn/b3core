@@ -129,12 +129,14 @@ type Engine struct {
 	lastExit   time.Time
 	// refusedAt and refused are when the advisor last refused a side, and
 	// which.
-	refusedAt  time.Time
-	refused    signal.Direction
-	trades     []trade.Trade
-	assessment signal.Assessment
-	decisions  []Decision
-	status     string
+	refusedAt time.Time
+	// partialTried is when the partial was last sent, to try again slowly.
+	partialTried time.Time
+	refused      signal.Direction
+	trades       []trade.Trade
+	assessment   signal.Assessment
+	decisions    []Decision
+	status       string
 
 	requests chan request
 	state    atomic.Pointer[State]
@@ -405,6 +407,9 @@ func (e *Engine) addBar(b market.Bar) {
 func (e *Engine) checkExit(ctx context.Context, t market.Tick) {
 	tracked := e.pos.Track(t)
 	e.pos = &tracked
+	if e.pos.PartialDue(t) {
+		e.takePartial(ctx, t)
+	}
 	fill, reason, closed, err := e.broker.Exited(ctx, *e.pos, t)
 	if err != nil {
 		e.status = fmt.Sprintf("broker: %v", err)
@@ -414,6 +419,33 @@ func (e *Engine) checkExit(ctx context.Context, t market.Tick) {
 	if closed {
 		e.finish(fill, reason)
 	}
+}
+
+// takePartial closes the contracts of the partial and moves the stop of the
+// rest to the breakeven. A failure is tried again on a later tick, at most
+// once a second, while the stop and target stay in the broker.
+func (e *Engine) takePartial(ctx context.Context, t market.Tick) {
+	if t.At.Sub(e.partialTried) < time.Second {
+		return
+	}
+	e.partialTried = t.At
+	fill, err := e.broker.Reduce(ctx, *e.pos, e.pos.Plan.PartialContracts, e.pos.Plan.Breakeven, t)
+	if err != nil {
+		e.status = fmt.Sprintf("partial failed: %v", err)
+		e.log.Error("partial", "err", err)
+		return
+	}
+	at := fill.At
+	if at.IsZero() {
+		at = t.At
+	}
+	taken := e.pos.TakePartial(at, fill.Price, e.cfg.Limits.CostPerContractSide)
+	e.pos = &taken
+	if fill.Note != "" {
+		e.status = "partial: " + fill.Note
+		e.log.Warn("partial", "note", fill.Note)
+	}
+	e.log.Info("partial", "contracts", taken.Taken, "exit", fill.Price, "net", taken.Banked.String(), "stop", taken.Stop())
 }
 
 // manage closes the position at the daily loss or the end of the session.
@@ -554,8 +586,7 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		return
 	}
 	// The stop and target keep their distance from the price filled.
-	shift := fill.Price - plan.Entry
-	plan.Entry, plan.Stop, plan.Target = plan.Entry+shift, plan.Stop+shift, plan.Target+shift
+	plan = plan.Shift(fill.Price - plan.Entry)
 	d.Plan = &plan
 	at := fill.At
 	if at.IsZero() {
