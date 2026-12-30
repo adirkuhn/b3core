@@ -250,6 +250,12 @@ func TestThePastDaysAreTheSessionsBeforeTodayWithTheirContract(t *testing.T) {
 	if _, err := pastDays(s, 0, time.Now()); err == nil {
 		t.Error("0 weeks taken")
 	}
+	if _, err := pastDays(s, 105, time.Now()); err != nil {
+		t.Errorf("two years refused: %v", err)
+	}
+	if _, err := pastDays(s, 106, time.Now()); err == nil {
+		t.Error("106 weeks taken")
+	}
 }
 
 func TestTheBacktestComparesTheStrategiesSaved(t *testing.T) {

@@ -286,8 +286,8 @@ func replayAll(settings []config.Settings, root, day string) ([]dayResult, error
 // pastDays are the sessions of the last weeks before today, the oldest first,
 // with the contract traded on each.
 func pastDays(s config.Settings, weeks int, today time.Time) ([]recording.Day, error) {
-	if weeks < 1 || weeks > 26 {
-		return nil, errors.New("weeks: from 1 to 26")
+	if weeks < 1 || weeks > 105 {
+		return nil, errors.New("weeks: from 1 to 105")
 	}
 	sched, err := s.Schedule()
 	if err != nil {
