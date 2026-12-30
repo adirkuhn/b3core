@@ -77,6 +77,26 @@ func (s Settings) Selected() (Settings, error) {
 	return out, nil
 }
 
+// Try is the settings of a backtest try: the strategy it names, or else the
+// one selected, then its other changes over that strategy.
+func Try(s Settings, changes string) (Settings, error) {
+	var rest []string
+	for _, pair := range strings.Fields(changes) {
+		if name, ok := strings.CutPrefix(pair, "strategy="); ok {
+			if err := s.With("strategy", name); err != nil {
+				return s, fmt.Errorf("%q: %w", pair, err)
+			}
+			continue
+		}
+		rest = append(rest, pair)
+	}
+	s, err := s.Selected()
+	if err != nil {
+		return s, err
+	}
+	return Apply(s, strings.Join(rest, " "))
+}
+
 // Apply changes the settings by key=value pairs apart by spaces.
 func Apply(s Settings, changes string) (Settings, error) {
 	for _, pair := range strings.Fields(changes) {

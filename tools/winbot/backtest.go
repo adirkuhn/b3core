@@ -78,7 +78,7 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 	variants := []string{"current"}
 	settings := []config.Settings{s}
 	for _, try := range tries {
-		v, err := config.Apply(s, try)
+		v, err := config.Try(s, try)
 		if err != nil {
 			return fmt.Errorf("try %q: %w", try, err)
 		}

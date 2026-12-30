@@ -313,3 +313,25 @@ func TestTheOrderStrategyInPointsAndTheSide(t *testing.T) {
 		t.Error("a bad side was taken")
 	}
 }
+
+// A try names a saved strategy and changes it: its other keys win over the
+// strategy, wherever the strategy is named in it.
+func TestATryChangesTheStrategyItNames(t *testing.T) {
+	s := config.Default()
+	s.Strategies = map[string]string{"hours": "no_entry_first_minutes=60 reward_risk=1,5"}
+	for _, try := range []string{"strategy=hours no_entry_first_minutes=5", "no_entry_first_minutes=5 strategy=hours"} {
+		got, err := config.Try(s, try)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Session.NoEntryFirstMinutes != 5 || got.Risk.RewardRisk != 1.5 || got.Strategy != "" {
+			t.Errorf("%q: first %d, reward %v, strategy %q", try, got.Session.NoEntryFirstMinutes, got.Risk.RewardRisk, got.Strategy)
+		}
+	}
+	if _, err := config.Try(s, "strategy=none-saved"); err == nil {
+		t.Error("a strategy not saved was tried")
+	}
+	if got, _ := config.Try(s, "reward_risk=2"); got.Risk.RewardRisk != 2 {
+		t.Errorf("a try without a strategy = %v", got.Risk.RewardRisk)
+	}
+}
