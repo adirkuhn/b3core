@@ -55,7 +55,11 @@ func TestAggregatorClosesOnTheClock(t *testing.T) {
 	if closed := agg.CloseUntil(t0.Add(29 * time.Second)); len(closed) != 0 {
 		t.Fatalf("closed early: %v", closed)
 	}
-	closed := agg.CloseUntil(t0.Add(30 * time.Second))
+	// Ticks of MetaTrader 5 come a little late: the clock waits for them.
+	if closed := agg.CloseUntil(t0.Add(30*time.Second + market.LateTicks - time.Millisecond)); len(closed) != 0 {
+		t.Fatalf("closed before the late ticks: %v", closed)
+	}
+	closed := agg.CloseUntil(t0.Add(30*time.Second + market.LateTicks))
 	if len(closed) != 1 || closed[0].Close != 130000 {
 		t.Fatalf("closed = %v, want the bar of 10:00:00", closed)
 	}
@@ -104,5 +108,20 @@ func TestRoundToTick(t *testing.T) {
 		if got := market.RoundUp(tt.in); got != tt.up {
 			t.Errorf("RoundUp(%d) = %d, want %d", tt.in, got, tt.up)
 		}
+	}
+}
+
+// A tick of a bar the clock closed came too late: it never opens the bar
+// again, which would replace the whole bar with what came late.
+func TestALateTickNeverOpensAClosedBarAgain(t *testing.T) {
+	agg := market.NewAggregator(market.M1)
+	agg.Add(tick(0, 130000, 40000))
+	agg.CloseUntil(t0.Add(time.Minute + market.LateTicks))
+	if closed := agg.Add(tick(59*time.Second, 130100, 33)); len(closed) != 0 || !agg.Current().Start.IsZero() {
+		t.Fatalf("a late tick opened a bar: closed %v, current %+v", closed, agg.Current())
+	}
+	agg.Add(tick(61*time.Second, 130200, 5))
+	if got := agg.Current(); !got.Start.Equal(t0.Add(time.Minute)) || got.Volume != 5 {
+		t.Errorf("current = %+v", got)
 	}
 }

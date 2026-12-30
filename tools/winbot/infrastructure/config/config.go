@@ -76,6 +76,12 @@ type SignalSettings struct {
 	TriggerFrame string              `yaml:"trigger_frame"`
 	StopFrame    string              `yaml:"stop_frame"`
 	Frames       map[string][]string `yaml:"frames"`
+	// MaxVWAPATR is how many ATRs of the 5-minute bars the price may be from
+	// the VWAP the way of a trade; 0 is off.
+	MaxVWAPATR float64 `yaml:"max_vwap_atr"`
+	// RSILimit is the highest RSI of the minute bars for a long, and 100 less
+	// it the lowest for a short; 0 is off.
+	RSILimit int `yaml:"rsi_limit"`
 }
 
 // AdvisorSettings choose the AI model.
@@ -86,6 +92,9 @@ type AdvisorSettings struct {
 	Effort         string `yaml:"effort"`
 	MinConfidence  int    `yaml:"min_confidence"`
 	TimeoutSeconds int    `yaml:"timeout_seconds"`
+	// CooldownMinutes is the wait after the advisor refuses a side before it
+	// is asked of that side again. Zero asks every time.
+	CooldownMinutes int `yaml:"cooldown_minutes"`
 }
 
 // MT5Settings run the bridge.
@@ -123,8 +132,8 @@ func Default() Settings {
 		Signals: SignalSettings{TriggerFrame: "1m", StopFrame: "5m", Frames: map[string][]string{
 			"60m": context, "30m": context, "15m": context,
 			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
-		}},
-		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30},
+		}, MaxVWAPATR: 1, RSILimit: 70},
+		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30, CooldownMinutes: 5},
 		MT5:      MT5Settings{Python: `.venv\Scripts\python.exe`, Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
 		Simulate: SimulateSettings{SlippagePoints: 5},
 
@@ -211,6 +220,15 @@ func (s Settings) Validate() error {
 	if s.Advisor.TimeoutSeconds < 1 || s.Advisor.TimeoutSeconds > 120 {
 		return errors.New("advisor.timeout_seconds must be from 1 to 120")
 	}
+	if s.Advisor.CooldownMinutes < 0 || s.Advisor.CooldownMinutes > 120 {
+		return errors.New("advisor.cooldown_minutes must be from 0 to 120")
+	}
+	if s.Signals.MaxVWAPATR < 0 || s.Signals.MaxVWAPATR > 10 {
+		return errors.New("signals.max_vwap_atr must be from 0 (off) to 10")
+	}
+	if s.Signals.RSILimit != 0 && (s.Signals.RSILimit < 50 || s.Signals.RSILimit > 100) {
+		return errors.New("signals.rsi_limit must be 0 (off) or from 50 to 100")
+	}
 	if s.Symbol != "auto" && !validSymbol(s.Symbol) {
 		return fmt.Errorf("symbol %q: use auto or a contract such as WING27", s.Symbol)
 	}
@@ -291,7 +309,7 @@ func minutes(n int) time.Duration { return time.Duration(n) * time.Minute }
 // Rules turns the signal settings into rules and frames.
 func (s Settings) Rules() (signal.Rules, market.Timeframe, market.Timeframe, error) {
 	rules := signal.Rules{Frames: map[market.Timeframe][]signal.Check{}}
-	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true}
+	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true}
 	for name, checks := range s.Signals.Frames {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
@@ -346,7 +364,9 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
 		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
 		Cooldown:        minutes(s.CooldownMinutes), HistoryBars: 300,
-		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
+		AdvisorCooldown: minutes(s.Advisor.CooldownMinutes),
+		Stretch:         signal.Stretch{MaxVWAPATR: s.Signals.MaxVWAPATR, RSILimit: float64(s.Signals.RSILimit)},
+		PollEvery:       time.Duration(s.MT5.PollMillis) * time.Millisecond,
 	}
 	if s.Mode == Replay {
 		cfg.PollEvery = 0

@@ -40,6 +40,12 @@ type Config struct {
 	AdvisorOptional bool
 	// Cooldown is the wait after a trade closes before the next may open.
 	Cooldown time.Duration
+	// Stretch skips a move that has run before the advisor is asked.
+	Stretch signal.Stretch
+	// AdvisorCooldown is the wait after the advisor refuses a side before it
+	// is asked of that side again: each answer is a paid call, and the same
+	// picture a minute later gets the same answer. Zero asks every time.
+	AdvisorCooldown time.Duration
 	// HistoryBars is how many bars of each frame are read at the start.
 	HistoryBars int
 	// PollEvery is the wait between reads of the feed; zero for a replay.
@@ -121,6 +127,10 @@ type Engine struct {
 	dayKey     string
 	haltReason string
 	lastExit   time.Time
+	// refusedAt and refused are when the advisor last refused a side, and
+	// which.
+	refusedAt  time.Time
+	refused    signal.Direction
 	trades     []trade.Trade
 	assessment signal.Assessment
 	decisions  []Decision
@@ -494,6 +504,10 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		d.Outcome, d.Reason, d.Against = OutcomeSkipped, "the signs do not all agree", a.Against()
 		return
 	}
+	if stretched, why := e.cfg.Stretch.Stretched(in, a.Direction); stretched {
+		d.Outcome, d.Reason = OutcomeSkipped, why
+		return
+	}
 	entry := e.last.Ask
 	if a.Direction == signal.Short {
 		entry = e.last.Bid
@@ -509,6 +523,10 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	}
 	d.Plan = &plan
 
+	if e.advisor != nil && a.Direction == e.refused && now.Sub(e.refusedAt) < e.cfg.AdvisorCooldown {
+		d.Outcome, d.Reason = OutcomeSkipped, "the advisor refused "+a.Direction.String()+" a moment ago: waiting"
+		return
+	}
 	if e.advisor == nil {
 		if !e.cfg.AdvisorOptional {
 			d.Outcome, d.Reason = OutcomeRefused, "no advisor configured"
@@ -525,6 +543,7 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		d.Reason = why
 		if !ok {
 			d.Outcome = OutcomeRefused
+			e.refused, e.refusedAt = a.Direction, now
 			return
 		}
 	}

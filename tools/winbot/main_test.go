@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/adirkuhn/b3core/tools/winbot/application"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/recording"
@@ -90,6 +91,8 @@ func TestInitThenReplay(t *testing.T) {
 	}
 	s.DataDir = filepath.Join(dir, "data")
 	s.Advisor.Provider = "none"
+	// The recording is a straight run, which the limits of a stretch skip.
+	s.Signals.MaxVWAPATR, s.Signals.RSILimit = 0, 0
 	if err := config.Save(path, s); err != nil {
 		t.Fatal(err)
 	}
@@ -129,5 +132,20 @@ func TestFirstStartWritesTheSettings(t *testing.T) {
 	}
 	if _, statErr := config.Load(path); statErr != nil {
 		t.Errorf("no settings written: %v", statErr)
+	}
+}
+
+func TestTheReplayTellsWhyItDidNotEnter(t *testing.T) {
+	ds := []application.Decision{
+		{Outcome: application.OutcomeSkipped, Reason: "the signs do not all agree", Against: []string{"1m volume: none (volume 3, average 9)", "5m trend: none (x)"}},
+		{Outcome: application.OutcomeSkipped, Reason: "the signs do not all agree", Against: []string{"1m volume: none (volume 2, average 9)"}},
+		{Outcome: application.OutcomeSkipped, Reason: "stretched: RSI of 1m 75.0 past its limit"},
+		{Outcome: application.OutcomeOpened},
+	}
+	got := whyNot(ds)
+	for _, want := range []string{"the signs do not all agree 2", "stretched: RSI of 1m 1", "1m volume 2", "5m trend 1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("whyNot() = %q, lacks %q", got, want)
+		}
 	}
 }

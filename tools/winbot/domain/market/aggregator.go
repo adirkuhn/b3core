@@ -8,7 +8,14 @@ type Aggregator struct {
 	frame   Timeframe
 	current Bar
 	open    bool
+	// closed is the start of the last bar closed: a tick of it or before
+	// came too late and is ignored.
+	closed time.Time
 }
+
+// LateTicks is how long after its end the clock waits to close a bar with no
+// new tick: the ticks of MetaTrader 5 come a little late.
+const LateTicks = 2 * time.Second
 
 // NewAggregator builds bars of a frame.
 func NewAggregator(frame Timeframe) *Aggregator { return &Aggregator{frame: frame} }
@@ -17,13 +24,13 @@ func NewAggregator(frame Timeframe) *Aggregator { return &Aggregator{frame: fram
 // bar being built is ignored.
 func (a *Aggregator) Add(t Tick) []Bar {
 	start := t.At.Truncate(a.frame.Duration())
-	if a.open && start.Before(a.current.Start) {
+	if a.open && start.Before(a.current.Start) || !a.closed.IsZero() && !start.After(a.closed) {
 		return nil
 	}
 	var closed []Bar
 	if a.open && start.After(a.current.Start) {
 		closed = append(closed, a.current)
-		a.open = false
+		a.open, a.closed = false, a.current.Start
 	}
 	if !a.open {
 		a.current = Bar{Start: start, Frame: a.frame, Open: t.Last, High: t.Last, Low: t.Last, Close: t.Last}
@@ -36,13 +43,13 @@ func (a *Aggregator) Add(t Tick) []Bar {
 	return closed
 }
 
-// CloseUntil closes the bar being built when its time is over at now, even
-// without a new tick.
+// CloseUntil closes the bar being built when its time and LateTicks are over
+// at now, even without a new tick.
 func (a *Aggregator) CloseUntil(now time.Time) []Bar {
-	if !a.open || now.Before(a.current.End()) {
+	if !a.open || now.Before(a.current.End().Add(LateTicks)) {
 		return nil
 	}
-	a.open = false
+	a.open, a.closed = false, a.current.Start
 	return []Bar{a.current}
 }
 

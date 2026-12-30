@@ -81,7 +81,14 @@ func whole64(section, label, path string, isRisk bool, ptr func(*config.Settings
 }
 
 func number(section, label, path string, ptr func(*config.Settings) *float64) field {
-	return field{section: section, label: label, path: path, risk: true,
+	f := plainNumber(section, label, path, ptr)
+	f.risk = true
+	return f
+}
+
+// plainNumber is a number that applies on the next start.
+func plainNumber(section, label, path string, ptr func(*config.Settings) *float64) field {
+	return field{section: section, label: label, path: path,
 		get: func(s config.Settings) string { return strconv.FormatFloat(*ptr(&s), 'f', -1, 64) },
 		set: func(s *config.Settings, v string) error {
 			n, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64)
@@ -111,7 +118,7 @@ func split(v string) []string {
 }
 
 // signNames are the signs a frame may be read by, in the order of its boxes.
-var signNames = []string{"trend", "momentum", "vwap", "structure", "volume"}
+var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback"}
 
 // boxes is how many boxes a frame row has: on or off, then one a sign.
 var boxes = 1 + len(signNames)
@@ -246,6 +253,8 @@ var fields = func() []field {
 
 		choice("Signals", "trigger frame", "signals.trigger_frame", []string{"5s", "30s", "1m", "5m"}, func(s *config.Settings) *string { return &s.Signals.TriggerFrame }),
 		choice("Signals", "stop frame", "signals.stop_frame", frameNames, func(s *config.Settings) *string { return &s.Signals.StopFrame }),
+		plainNumber("Signals", "stretch: ATRs of 5m from VWAP (0 = off)", "signals.max_vwap_atr", func(s *config.Settings) *float64 { return &s.Signals.MaxVWAPATR }),
+		whole("Signals", "stretch: RSI 1m limit (0 = off)", "signals.rsi_limit", false, func(s *config.Settings) *int { return &s.Signals.RSILimit }),
 	}
 	for _, frame := range market.Frames {
 		f = append(f, signs(frame))
@@ -256,6 +265,7 @@ var fields = func() []field {
 		choice("Advisor", "effort (Claude)", "advisor.effort", []string{"low", "medium", "high", "xhigh", "max"}, func(s *config.Settings) *string { return &s.Advisor.Effort }),
 		whole("Advisor", "min confidence %", "advisor.min_confidence", false, func(s *config.Settings) *int { return &s.Advisor.MinConfidence }),
 		whole("Advisor", "timeout seconds", "advisor.timeout_seconds", false, func(s *config.Settings) *int { return &s.Advisor.TimeoutSeconds }),
+		whole("Advisor", "ask again after a refusal, minutes", "advisor.cooldown_minutes", false, func(s *config.Settings) *int { return &s.Advisor.CooldownMinutes }),
 		apiKey("claude", "Claude API key"),
 		apiKey("gemini", "Gemini API key"),
 

@@ -75,6 +75,9 @@ func TestValidateRefuses(t *testing.T) {
 		"session":         func(s *config.Settings) { s.Session.Close = "08:00" },
 		"flatten":         func(s *config.Settings) { s.Session.FlattenBeforeCloseMinutes = 60 },
 		"poll":            func(s *config.Settings) { s.MT5.PollMillis = 10 },
+		"advisor pause":   func(s *config.Settings) { s.Advisor.CooldownMinutes = 121 },
+		"vwap stretch":    func(s *config.Settings) { s.Signals.MaxVWAPATR = -1 },
+		"rsi limit":       func(s *config.Settings) { s.Signals.RSILimit = 40 },
 	}
 	for name, edit := range bad {
 		s := config.Default()
@@ -90,6 +93,19 @@ func TestValidateRefuses(t *testing.T) {
 	}
 	if cfg, _ := none.Engine(time.Now()); !cfg.AdvisorOptional {
 		t.Error("none in simulation is not optional")
+	}
+	if cfg, _ := config.Default().Engine(time.Now()); cfg.AdvisorCooldown != 5*time.Minute || cfg.Stretch.MaxVWAPATR != 1 || cfg.Stretch.RSILimit != 70 {
+		t.Errorf("advisor pause = %v, stretch %+v", cfg.AdvisorCooldown, cfg.Stretch)
+	}
+	pull := config.Default()
+	pull.Signals.Frames["1m"] = []string{"trend", "pullback"}
+	off := config.Default()
+	off.Signals.MaxVWAPATR, off.Signals.RSILimit = 0, 0
+	if err := pull.Validate(); err != nil {
+		t.Errorf("pullback: %v", err)
+	}
+	if err := off.Validate(); err != nil {
+		t.Errorf("no stretch limits: %v", err)
 	}
 }
 

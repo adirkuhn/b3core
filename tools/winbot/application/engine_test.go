@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -353,5 +354,54 @@ func TestTradeKeepsItsContextAndExcursions(t *testing.T) {
 	tr := r.journal.trades[0]
 	if tr.MaxFavorable != 80 || tr.MaxAdverse != 30 || tr.Context == nil {
 		t.Errorf("trade favorable %d adverse %d context %v", tr.MaxFavorable, tr.MaxAdverse, tr.Context)
+	}
+}
+
+// minutes splits the ticks of the first batch into batches of a minute, so
+// that every minute closes and checks for an entry.
+func minutes(r *rig) {
+	ticks := r.feed.batches[0]
+	var batches [][]market.Tick
+	for i := 0; i < len(ticks); i += 60 {
+		batches = append(batches, ticks[i:min(i+60, len(ticks))])
+	}
+	r.feed.batches = append(batches, r.feed.batches[1:]...)
+}
+
+func TestTheAdvisorIsNotAskedAgainSoonAfterARefusal(t *testing.T) {
+	cfg := config(t)
+	r := newRig(t, cfg, 1)
+	minutes(r)
+	r.advisor.advice.Confidence = 36
+	r.run(t)
+	every := r.advisor.calls
+
+	cfg.AdvisorCooldown = 5 * time.Minute
+	r = newRig(t, cfg, 1)
+	minutes(r)
+	r.advisor.advice.Confidence = 36
+	r.run(t)
+	if r.advisor.calls == 0 || r.advisor.calls*3 > every {
+		t.Fatalf("asked %d times with a pause, %d without", r.advisor.calls, every)
+	}
+	waited := false
+	for _, d := range r.journal.decisions {
+		waited = waited || d.Outcome == application.OutcomeSkipped && d.Reason == "the advisor refused long a moment ago: waiting"
+	}
+	if !waited {
+		t.Errorf("no decision tells the wait: last %+v", r.journal.last())
+	}
+}
+
+func TestAStretchedMoveIsSkippedWithoutAskingTheAdvisor(t *testing.T) {
+	cfg := config(t)
+	cfg.Stretch = signal.Stretch{RSILimit: 55}
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	if len(r.broker.opened) != 0 || r.advisor.calls != 0 {
+		t.Fatalf("opened %d, asked %d", len(r.broker.opened), r.advisor.calls)
+	}
+	if d := r.journal.last(); d.Outcome != application.OutcomeSkipped || !strings.HasPrefix(d.Reason, "stretched: RSI") {
+		t.Errorf("decision = %+v", d)
 	}
 }

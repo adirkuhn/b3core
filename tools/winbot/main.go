@@ -19,6 +19,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -336,5 +338,58 @@ func replay(path, day string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "%s %s %d × %d → %d %s %s\n", t.OpenedAt.In(config.Brasilia).Format("15:04"), t.Plan.Side, t.Plan.Contracts, t.Plan.Entry, t.Exit, t.ExitReason, t.Net)
 	}
 	fmt.Fprintf(stdout, "Net %s, win rate %.1f%%, profit factor %.2f, max drawdown %s.\n", st.Net, st.WinRate, st.ProfitFactor, st.MaxDrawdown)
+	fmt.Fprint(stdout, whyNot(mem.Decisions()))
 	return nil
+}
+
+// numberToken is a word that is only a number, such as 75.0 or 36%.
+var numberToken = regexp.MustCompile(`^[-+]?[\d.,]+%?$`)
+
+// kind is a reason or a sign without its numbers, to count alike ones.
+func kind(text string) string {
+	words := strings.Fields(text)
+	for i, w := range words {
+		if numberToken.MatchString(w) {
+			return strings.Join(words[:i], " ")
+		}
+	}
+	return text
+}
+
+// whyNot counts why the checks of a replay did not enter, and the signs that
+// stood against most often.
+func whyNot(ds []application.Decision) string {
+	reasons, against := map[string]int{}, map[string]int{}
+	for _, d := range ds {
+		if d.Outcome == application.OutcomeOpened {
+			continue
+		}
+		reasons[kind(d.Reason)]++
+		for _, a := range d.Against {
+			against[strings.SplitN(a, ":", 2)[0]]++
+		}
+	}
+	return "Why not: " + top(reasons) + "\nAgainst most: " + top(against) + "\n"
+}
+
+// top lists the counts, the largest first, at most six.
+func top(counts map[string]int) string {
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if counts[keys[i]] != counts[keys[j]] {
+			return counts[keys[i]] > counts[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	var parts []string
+	for _, k := range keys[:min(6, len(keys))] {
+		parts = append(parts, fmt.Sprintf("%s %d", k, counts[k]))
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, "; ")
 }

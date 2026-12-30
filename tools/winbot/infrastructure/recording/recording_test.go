@@ -3,7 +3,10 @@ package recording_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,10 +16,13 @@ import (
 
 var t0 = time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
 
-type source struct{ batches [][]market.Tick }
+type source struct {
+	batches [][]market.Tick
+	close   market.Points
+}
 
 func (s *source) History(_ context.Context, _ string, frame market.Timeframe, _ int) ([]market.Bar, error) {
-	return []market.Bar{{Start: t0.Add(-frame.Duration()), Frame: frame, Open: 1, High: 3, Low: 1, Close: 2, Volume: 9}}, nil
+	return []market.Bar{{Start: t0.Add(-frame.Duration()), Frame: frame, Open: 1, High: 3, Low: 1, Close: max(s.close, 2), Volume: 9}}, nil
 }
 
 func (s *source) Ticks(context.Context, string) ([]market.Tick, error) {
@@ -85,5 +91,104 @@ func TestOpenReplayRefusesBadDays(t *testing.T) {
 	}
 	if _, err := recording.OpenReplay(t.TempDir(), "2026-12-29"); err == nil {
 		t.Error("a missing day was accepted")
+	}
+}
+
+// A restart reads the backlog of ticks again: the recording keeps each tick
+// once, and the bars of the first start of the day, which the replay begins
+// with.
+func TestARestartRecordsNoTickTwiceAndKeepsTheFirstHistory(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	tick := func(after time.Duration, v int64) market.Tick {
+		return market.Tick{At: t0.Add(after), Last: 130000, Bid: 129995, Ask: 130000, Volume: v}
+	}
+	first := []market.Tick{tick(0, 1), tick(time.Second, 2), tick(time.Second, 3)}
+	rec, _ := recording.NewRecorder(&source{batches: [][]market.Tick{first}}, dir, t0)
+	_, _ = rec.History(ctx, "WING27", market.M5, 10)
+	_, _ = rec.Ticks(ctx, "WING27")
+	_ = rec.Close()
+
+	// The restart reads the backlog, a tick new at the same millisecond and
+	// one later; its history ends later.
+	again := []market.Tick{tick(0, 1), tick(time.Second, 2), tick(time.Second, 3), tick(time.Second, 4), tick(2*time.Second, 5)}
+	later := &source{batches: [][]market.Tick{again}, close: 7}
+	rec, _ = recording.NewRecorder(later, dir, t0.Add(time.Hour))
+	_, _ = rec.History(ctx, "WING27", market.M5, 10)
+	got, _ := rec.Ticks(ctx, "WING27")
+	if len(got) != len(again) {
+		t.Errorf("the engine gets %d ticks, want every one", len(got))
+	}
+	_ = rec.Close()
+
+	replay, err := recording.OpenReplay(dir, "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var volumes []int64
+	for {
+		ticks, err := replay.Ticks(ctx, "WING27")
+		if err != nil {
+			break
+		}
+		for _, x := range ticks {
+			volumes = append(volumes, x.Volume)
+		}
+	}
+	if fmt.Sprint(volumes) != "[1 2 3 4 5]" {
+		t.Errorf("replayed volumes = %v, want each tick once", volumes)
+	}
+	if bars, _ := replay.History(ctx, "WING27", market.M5, 10); len(bars) != 1 || bars[0].Close != 2 {
+		t.Errorf("history = %+v, want that of the first start", bars)
+	}
+}
+
+// A recording made before the fix went back in time at each restart: the
+// replay drops the ticks older than one it played.
+func TestTheReplaySkipsTicksThatGoBackInTime(t *testing.T) {
+	dir := t.TempDir()
+	day := filepath.Join(dir, "2026-12-29")
+	_ = os.MkdirAll(day, 0o700)
+	ms := t0.UnixMilli()
+	rows := fmt.Sprintf("%d,1,1,1,1\n%d,1,1,1,2\n%d,1,1,1,1\n%d,1,1,1,2\n%d,1,1,1,3\n", ms, ms+1000, ms, ms+1000, ms+2000)
+	_ = os.WriteFile(filepath.Join(day, "ticks.csv"), []byte(rows), 0o600)
+	replay, err := recording.OpenReplay(dir, "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var volumes []int64
+	for {
+		ticks, err := replay.Ticks(context.Background(), "WING27")
+		if err != nil {
+			break
+		}
+		for _, x := range ticks {
+			volumes = append(volumes, x.Volume)
+		}
+	}
+	if fmt.Sprint(volumes) != "[1 2 3]" {
+		t.Errorf("replayed volumes = %v", volumes)
+	}
+}
+
+// A recording of before kept the history of its last start, which ends after
+// the first tick: the replay takes only the bars closed before it.
+func TestTheReplayHistoryEndsBeforeTheFirstTick(t *testing.T) {
+	dir := t.TempDir()
+	day := filepath.Join(dir, "2026-12-29")
+	_ = os.MkdirAll(day, 0o700)
+	_ = os.WriteFile(filepath.Join(day, "ticks.csv"), []byte(fmt.Sprintf("%d,1,1,1,1\n", t0.UnixMilli())), 0o600)
+	history := ""
+	for i := -3; i < 3; i++ {
+		history += fmt.Sprintf("%d,1,1,1,%d,1\n", t0.Add(time.Duration(i)*5*time.Minute).Unix(), 10+i)
+	}
+	_ = os.WriteFile(filepath.Join(day, "history-5m.csv"), []byte(history), 0o600)
+	replay, err := recording.OpenReplay(dir, "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bars, _ := replay.History(context.Background(), "WING27", market.M5, 10)
+	if len(bars) != 3 || bars[2].Close != 9 {
+		t.Errorf("history = %+v, want the three bars closed before the first tick", bars)
 	}
 }

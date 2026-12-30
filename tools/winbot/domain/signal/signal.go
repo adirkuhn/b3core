@@ -184,6 +184,8 @@ func read(frame market.Timeframe, bars []market.Bar, vwap float64, checks []Chec
 			v.Direction, v.Detail = structure(bars)
 		case Volume:
 			v.Direction, v.Detail = volume(bars)
+		case Pullback:
+			v.Direction, v.Detail = pullback(bars)
 		}
 		r.Votes = append(r.Votes, v)
 	}

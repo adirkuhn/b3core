@@ -19,6 +19,11 @@ lose. Nothing here is investment advice.**
    and 21), momentum (RSI 14 and MACD), VWAP of the session, structure (swing
    highs and lows) and volume. One sign against, or a frame with too little
    history, and there is no trade. The AI is not asked.
+   A move that has run is skipped before the AI is asked: a price more than
+   `signals.max_vwap_atr` (1) ATRs of the 5-minute bars from the VWAP the
+   way of the trade, or an RSI of the minute bars past `signals.rsi_limit`
+   (70, or 30 for a short). The `pullback` sign enters on the turn after the
+   frame came back to its EMA 21, instead of on the run.
 3. **Risk.** The stop is the ATR of the 5-minute bars times
    `atr_multiplier`, between the minimum and maximum points. The target is far
    enough that the net gain is `reward_risk` (3) times the net loss, costs
@@ -28,7 +33,9 @@ lose. Nothing here is investment advice.**
    the plan, and answers a direction and a confidence. Only the same direction
    at `min_confidence` (80) or more lets the trade through. If the model fails,
    times out or answers in another shape, there is no trade. The model never
-   sizes or places an order.
+   sizes or places an order. After a refusal, the same side is not asked again
+   for `advisor.cooldown_minutes` (5): the same picture gets the same answer,
+   and each answer is a paid call.
 5. **Order.** Market order, with the stop and target kept at their distances
    from the price filled. In live mode both are in MetaTrader 5, so they hold
    if the bot stops.
