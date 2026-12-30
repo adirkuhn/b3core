@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,7 +50,9 @@ func recordedDays(root, from, to string) ([]string, error) {
 
 // backtest replays the recorded days with the settings and each try, without
 // the advisor, and tells how each did and where the current settings lose.
-func backtest(path, from, to string, tries []string, saved bool, stdout io.Writer) error {
+func backtest(path, from, to string, tries []string, saved bool, terminal io.Writer) error {
+	var report bytes.Buffer
+	stdout := io.MultiWriter(terminal, &report)
 	s, err := load(path)
 	if err != nil {
 		return err
@@ -132,9 +136,13 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 		why.add(results[0].decisions)
 	}
 	current := all[0]
+	rows := make([]recording.BacktestRow, len(settings))
 	for i := range settings {
 		st := trade.Summarize(all[i])
 		mean, worst, best := daily(nets[i])
+		rows[i] = recording.BacktestRow{Try: variants[i], Changes: changesOf(s, variants[i]), Trades: st.Trades, DaysUp: up[i],
+			WinRate: st.WinRate, ProfitFactor: st.ProfitFactor, Net: st.Net, MaxDrawdown: st.MaxDrawdown,
+			PerDay: mean, WorstDay: worst, BestDay: best}
 		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d %12s %12s %12s\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up[i], mean, worst, best)
 	}
 	months(stdout, variants, width, days, monthly)
@@ -153,6 +161,22 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 		st := trade.Summarize(perDay[d])
 		fmt.Fprintf(stdout, "  %s %3d trades %14s\n", d, st.Trades, st.Net)
 	}
+	fmt.Fprintln(stdout, "\nSettings of each try:")
+	for _, r := range rows {
+		fmt.Fprintf(stdout, "  %s: %s\n", r.Try, cmp.Or(r.Changes, "the settings file as it is"))
+	}
+	file, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	kept, err := recording.KeepBacktest(filepath.Join(s.DataDir, "backtests"), recording.BacktestRun{
+		At: time.Now(), From: days[0], To: days[len(days)-1], Days: len(days),
+		Report: report.Bytes(), Settings: file, Rows: rows,
+	})
+	if err != nil {
+		return fmt.Errorf("keep the backtest: %w", err)
+	}
+	fmt.Fprintf(terminal, "Kept in %s, with a row a try in summary.csv.\n", kept)
 	return nil
 }
 
@@ -192,6 +216,26 @@ func groups(w io.Writer, title string, gs []trade.Group) {
 		parts = append(parts, "no trades")
 	}
 	fmt.Fprintf(w, "%s: %s\n", title, strings.Join(parts, "; "))
+}
+
+// changesOf is what a try changes over the settings file, with the strategy
+// it names spelled out.
+func changesOf(s config.Settings, try string) string {
+	if try == "current" {
+		if s.Strategy == "" {
+			return ""
+		}
+		try = "strategy=" + s.Strategy
+	}
+	var out []string
+	for _, pair := range strings.Fields(try) {
+		if name, ok := strings.CutPrefix(pair, "strategy="); ok {
+			out = append(out, s.Strategies[name])
+			continue
+		}
+		out = append(out, pair)
+	}
+	return strings.Join(strings.Fields(strings.Join(out, " ")), " ")
 }
 
 // daily is the mean net of the days, the days without trades too, and the

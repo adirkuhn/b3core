@@ -240,6 +240,7 @@ var fields = func() []field {
 
 		moneyText("Risk", "risk per trade (R$)", "risk.risk_per_trade", func(s *config.Settings) *string { return &s.Risk.RiskPerTrade }),
 		moneyText("Risk", "max daily loss (R$)", "risk.max_daily_loss", func(s *config.Settings) *string { return &s.Risk.MaxDailyLoss }),
+		moneyText("Risk", "daily target (R$, 0 = off)", "risk.daily_target", func(s *config.Settings) *string { return &s.Risk.DailyTarget }),
 		whole("Risk", "max contracts", "risk.max_contracts", true, func(s *config.Settings) *int { return &s.Risk.MaxContracts }),
 		whole("Risk", "max trades a day", "risk.max_trades", true, func(s *config.Settings) *int { return &s.Risk.MaxTrades }),
 		whole("Risk", "max losses in a row", "risk.max_consecutive_losses", true, func(s *config.Settings) *int { return &s.Risk.MaxConsecutiveLosses }),

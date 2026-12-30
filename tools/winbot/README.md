@@ -59,6 +59,9 @@ of too few contracts to keep one goes without it. In live mode the partial is
 a market order the bot sends; if the bot stops before it, the first stop and
 target still hold in MetaTrader 5.
 
+`risk.daily_target`, above 0, stops the entries of a day once its closed
+trades made that much.
+
 The levels of the day are the high and low of the session before and of the
 first candle of today (`signals.first_candle`, 5m by default, once it
 closed). `level_break` points the way the last bar closed past a level, and
@@ -184,7 +187,7 @@ Days already recorded stay. The backtest never asks the advisor: it measures
 the signs and the risk. Each `-try` changes settings by their names in
 winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`,
-`risk_per_trade`, `max_daily_loss`, `max_trades`, `max_consecutive_losses`,
+`risk_per_trade`, `max_daily_loss`, `daily_target`, `max_trades`, `max_consecutive_losses`,
 `target_mode`, `stop_mode`, `first_candle`,
 `breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
 `edge_atr`, `edge_bars`,

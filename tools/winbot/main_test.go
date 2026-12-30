@@ -189,6 +189,39 @@ func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
 	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31", "-try", "magic_number=1"}, nil, &out); err == nil {
 		t.Error("a setting that cannot be tried was taken")
 	}
+
+	// Each run is kept to compare: its report with the settings of each try,
+	// a copy of the settings file, and a row a try in the summary.
+	kept := filepath.Join(s.DataDir, "backtests")
+	reports, _ := filepath.Glob(filepath.Join(kept, "*-report.txt"))
+	copies, _ := filepath.Glob(filepath.Join(kept, "*-winbot.yaml"))
+	if len(reports) != 1 || len(copies) != 1 {
+		t.Fatalf("kept %v and %v", reports, copies)
+	}
+	report, _ := os.ReadFile(reports[0])
+	for _, want := range []string{"Backtest of 1 day", "Settings of each try:", "reward_risk=2 max_stop_points=450", "By day:"} {
+		if !strings.Contains(string(report), want) {
+			t.Errorf("no %q in the report kept:\n%s", want, report)
+		}
+	}
+	if !strings.Contains(got, "Kept in ") {
+		t.Errorf("the run does not tell where it was kept:\n%s", got)
+	}
+	time.Sleep(1100 * time.Millisecond) // a run a second
+	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := os.ReadFile(filepath.Join(kept, "summary.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(summary)), "\n")
+	if len(lines) != 1+3+1 || !strings.HasPrefix(lines[0], "run;from;to;days;try;changes;trades;win%;net;pf;max drawdown;days+;per day;worst day;best day") {
+		t.Errorf("summary =\n%s", summary)
+	}
+	if !strings.Contains(lines[3], ";reward_risk=2 max_stop_points=450;reward_risk=2 max_stop_points=450;") {
+		t.Errorf("a try row = %s", lines[3])
+	}
 }
 
 func TestThePastDaysAreTheSessionsBeforeTodayWithTheirContract(t *testing.T) {
@@ -233,6 +266,10 @@ func TestTheBacktestComparesTheStrategiesSaved(t *testing.T) {
 	var out bytes.Buffer
 	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-29", "-to", "2026-12-29", "-strategies"}, nil, &out); err != nil {
 		t.Fatal(err)
+	}
+	summary, _ := os.ReadFile(filepath.Join(s.DataDir, "backtests", "summary.csv"))
+	if !strings.Contains(string(summary), ";strategy=far;reward_risk=2;") {
+		t.Errorf("the strategy is not spelled out in the summary:\n%s", summary)
 	}
 	for _, want := range []string{"\nstrategy=far ", "\nstrategy=near "} {
 		if !strings.Contains(out.String(), want) {

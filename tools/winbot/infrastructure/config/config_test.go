@@ -384,3 +384,16 @@ func TestATryIsNotStoppedByAStrategyItDoesNotRun(t *testing.T) {
 		t.Errorf("try = %v, %v", got.Risk.RewardRisk, err)
 	}
 }
+
+func TestTheTargetOfADayIsASetting(t *testing.T) {
+	s, err := config.Apply(config.Default(), "daily_target=400")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.Limits(); err != nil || l.DailyTarget != risk.Reais(400) {
+		t.Errorf("limits = %v, %v", l.DailyTarget, err)
+	}
+	if l, _ := config.Default().Limits(); l.DailyTarget != 0 {
+		t.Errorf("default target = %v", l.DailyTarget)
+	}
+}

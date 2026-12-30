@@ -20,7 +20,10 @@ type Limits struct {
 	RiskPerTrade Money
 	// MaxDailyLoss stops the day: no new trade may risk past it, and when the
 	// loss of the day reaches it every position is closed.
-	MaxDailyLoss         Money
+	MaxDailyLoss Money
+	// DailyTarget stops the entries of the day once the closed trades made
+	// it; 0 is off.
+	DailyTarget          Money
 	MaxContracts         int
 	MaxTrades            int
 	MaxConsecutiveLosses int
@@ -72,6 +75,8 @@ func (l Limits) Validate() error {
 		return errors.New("max trades must be at least 1")
 	case l.MaxConsecutiveLosses < 1:
 		return errors.New("max consecutive losses must be at least 1")
+	case l.DailyTarget < 0:
+		return errors.New("the daily target is 0 or more")
 	case l.RewardRisk < 1:
 		return errors.New("reward to risk must be at least 1")
 	case l.CostPerContractSide < 0:
@@ -133,6 +138,7 @@ var (
 	ErrTooSmall          = errors.New("the risk allowed does not pay for one contract")
 	ErrNoVolatility      = errors.New("no ATR to place the stop")
 	ErrTargetTooClose    = errors.New("the next level is short of the reward")
+	ErrDailyTarget       = errors.New("the day made its target")
 )
 
 // Plan is a trade ready to be sent: its stop and target are part of it.
@@ -186,6 +192,8 @@ func ProposeAt(l Limits, d Day, side signal.Direction, entry market.Points, atr 
 		return Plan{}, ErrHalted
 	case d.Realized <= -l.MaxDailyLoss:
 		return Plan{}, ErrDailyLoss
+	case l.DailyTarget > 0 && d.Realized >= l.DailyTarget:
+		return Plan{}, ErrDailyTarget
 	case d.Trades >= l.MaxTrades:
 		return Plan{}, ErrMaxTrades
 	case d.ConsecutiveLosses >= l.MaxConsecutiveLosses:

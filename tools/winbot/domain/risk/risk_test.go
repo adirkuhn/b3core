@@ -328,3 +328,22 @@ func TestTheTargetAtTheNextLevelAndTheStopBehindTheFirstCandle(t *testing.T) {
 		t.Errorf("a first low too far = %+v", p)
 	}
 }
+
+func TestNoTradeOpensOnceTheDayMadeItsTarget(t *testing.T) {
+	l := limits()
+	l.DailyTarget = risk.Reais(400)
+	if _, err := risk.Propose(l, risk.Day{Realized: risk.Reais(399)}, signal.Long, 1000, 40); err != nil {
+		t.Errorf("under the target: %v", err)
+	}
+	if _, err := risk.Propose(l, risk.Day{Realized: risk.Reais(400)}, signal.Long, 1000, 40); !errors.Is(err, risk.ErrDailyTarget) {
+		t.Errorf("at the target: %v", err)
+	}
+	l.DailyTarget = 0
+	if _, err := risk.Propose(l, risk.Day{Realized: risk.Reais(5000)}, signal.Long, 1000, 40); err != nil {
+		t.Errorf("no target: %v", err)
+	}
+	l.DailyTarget = -1
+	if l.Validate() == nil {
+		t.Error("a target under zero was taken")
+	}
+}

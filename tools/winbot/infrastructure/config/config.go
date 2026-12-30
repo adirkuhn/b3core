@@ -4,6 +4,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -116,8 +117,11 @@ func Apply(s Settings, changes string) (Settings, error) {
 
 // RiskSettings writes amounts in reais, as "100" or "250,50".
 type RiskSettings struct {
-	RiskPerTrade         string  `yaml:"risk_per_trade"`
-	MaxDailyLoss         string  `yaml:"max_daily_loss"`
+	RiskPerTrade string `yaml:"risk_per_trade"`
+	MaxDailyLoss string `yaml:"max_daily_loss"`
+	// DailyTarget stops the entries of the day once it made this much; 0
+	// is off.
+	DailyTarget          string  `yaml:"daily_target"`
 	MaxContracts         int     `yaml:"max_contracts"`
 	MaxTrades            int     `yaml:"max_trades"`
 	MaxConsecutiveLosses int     `yaml:"max_consecutive_losses"`
@@ -406,6 +410,9 @@ func (s Settings) limits() (risk.Limits, error) {
 	if l.MaxDailyLoss, err = parse("max_daily_loss", s.Risk.MaxDailyLoss); err != nil {
 		return l, err
 	}
+	if l.DailyTarget, err = parse("daily_target", cmp.Or(s.Risk.DailyTarget, "0")); err != nil {
+		return l, err
+	}
 	if l.CostPerContractSide, err = parse("cost_per_contract_side", s.Risk.CostPerContractSide); err != nil {
 		return l, err
 	}
@@ -600,6 +607,9 @@ func (s *Settings) With(key, value string) error {
 	case "max_daily_loss":
 		_, err = risk.ParseMoney(value)
 		next.Risk.MaxDailyLoss = value
+	case "daily_target":
+		_, err = risk.ParseMoney(value)
+		next.Risk.DailyTarget = value
 	case "max_trades":
 		next.Risk.MaxTrades, err = whole()
 	case "max_consecutive_losses":
