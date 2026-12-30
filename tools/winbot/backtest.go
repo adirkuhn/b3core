@@ -103,11 +103,12 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 	for _, v := range variants {
 		width = max(width, len(v))
 	}
-	fmt.Fprintf(stdout, "%-*s %6s %6s %14s %6s %14s %5s\n", width, "settings", "trades", "win%", "net", "pf", "max drawdown", "days+")
+	fmt.Fprintf(stdout, "%-*s %6s %6s %14s %6s %14s %5s %12s %12s %12s\n", width, "settings", "trades", "win%", "net", "pf", "max drawdown", "days+", "per day", "worst day", "best day")
 	perDay := map[string][]trade.Trade{}
 	monthly := make([]map[string]risk.Money, len(settings))
 	all := make([][]trade.Trade, len(settings))
 	up := make([]int, len(settings))
+	nets := make([][]risk.Money, len(settings))
 	for i := range monthly {
 		monthly[i] = map[string]risk.Money{}
 	}
@@ -122,6 +123,7 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 			all[i] = append(all[i], r.trades...)
 			net := trade.Summarize(r.trades).Net
 			monthly[i][d[:7]] += net
+			nets[i] = append(nets[i], net)
 			if net > 0 {
 				up[i]++
 			}
@@ -132,7 +134,8 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 	current := all[0]
 	for i := range settings {
 		st := trade.Summarize(all[i])
-		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up[i])
+		mean, worst, best := daily(nets[i])
+		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d %12s %12s %12s\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up[i], mean, worst, best)
 	}
 	months(stdout, variants, width, days, monthly)
 	a := trade.Analyze(current, config.Brasilia)
@@ -189,6 +192,21 @@ func groups(w io.Writer, title string, gs []trade.Group) {
 		parts = append(parts, "no trades")
 	}
 	fmt.Fprintf(w, "%s: %s\n", title, strings.Join(parts, "; "))
+}
+
+// daily is the mean net of the days, the days without trades too, and the
+// worst and the best of them.
+func daily(nets []risk.Money) (mean, worst, best risk.Money) {
+	if len(nets) == 0 {
+		return 0, 0, 0
+	}
+	var sum risk.Money
+	worst, best = nets[0], nets[0]
+	for _, n := range nets {
+		sum += n
+		worst, best = min(worst, n), max(best, n)
+	}
+	return sum / risk.Money(len(nets)), worst, best
 }
 
 // replayAll plays a day read once with each of the settings, as many at

@@ -12,6 +12,7 @@ import (
 
 	"github.com/adirkuhn/b3core/tools/winbot/application"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/recording"
 )
@@ -171,7 +172,7 @@ func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{"Backtest of 1 day from 2026-12-29 to 2026-12-29", "without the advisor",
-		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By month (net, then the sum from the first month)", "2026-12", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
+		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By month (net, then the sum from the first month)", "per day", "worst day", "best day", "2026-12", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
@@ -237,5 +238,15 @@ func TestTheBacktestComparesTheStrategiesSaved(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestTheDaysOfATryAreSummedByTheirMeanTheWorstAndTheBest(t *testing.T) {
+	mean, worst, best := daily([]risk.Money{risk.Reais(100), -risk.Reais(250), 0, risk.Reais(30)})
+	if mean != -risk.Cents(3000) || worst != -risk.Reais(250) || best != risk.Reais(100) {
+		t.Errorf("daily = %s %s %s", mean, worst, best)
+	}
+	if mean, worst, best := daily(nil); mean != 0 || worst != 0 || best != 0 {
+		t.Errorf("no days = %s %s %s", mean, worst, best)
 	}
 }
