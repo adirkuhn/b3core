@@ -124,6 +124,12 @@ func (a Assessment) Against() []string {
 
 // Assess reads every frame of the rules, the longest first.
 func Assess(in Input, rules Rules) Assessment {
+	return assess(in, rules, func(frame market.Timeframe, checks []Check, vwap float64) FrameReading {
+		return read(frame, in.Bars[frame], in.Session, in.Levels, vwap, checks)
+	})
+}
+
+func assess(in Input, rules Rules, readFrame func(market.Timeframe, []Check, float64) FrameReading) Assessment {
 	a := Assessment{Ready: true}
 	var long, short, total int
 	vwap := indicator.VWAP(in.Session)
@@ -132,7 +138,7 @@ func Assess(in Input, rules Rules) Assessment {
 		if !ok {
 			continue
 		}
-		reading := read(frame, in.Bars[frame], in.Session, in.Levels, vwap, checks)
+		reading := readFrame(frame, checks, vwap)
 		a.Ready = a.Ready && reading.Ready
 		for _, v := range reading.Votes {
 			total++

@@ -129,12 +129,18 @@ type Engine struct {
 	warmEnd    map[market.Timeframe]time.Time
 	sessionDay string
 	sessionM1  []market.Bar
-	last       market.Tick
-	pos        *trade.Position
-	day        risk.Day
-	dayKey     string
-	haltReason string
-	lastExit   time.Time
+	// reader keeps the reading of each frame until it may change.
+	reader *signal.Reader
+	// The high and low of the session before the day of prevKey, found
+	// once a day.
+	prevKey           string
+	prevHigh, prevLow market.Points
+	last              market.Tick
+	pos               *trade.Position
+	day               risk.Day
+	dayKey            string
+	haltReason        string
+	lastExit          time.Time
 	// refusedAt and refused are when the advisor last refused a side, and
 	// which.
 	refusedAt time.Time
@@ -164,6 +170,7 @@ func NewEngine(cfg Config, feed Feed, clock Clock, broker Broker, advisor Adviso
 		warmEnd: map[market.Timeframe]time.Time{}, requests: make(chan request, 8), status: "starting",
 	}
 	size := max(cfg.HistoryBars, 100)
+	e.reader = signal.NewReader()
 	for _, f := range market.Frames {
 		e.aggs[f] = market.NewAggregator(f)
 		e.series[f] = market.NewSeries(f, size)
@@ -555,7 +562,14 @@ func (e *Engine) input() signal.Input {
 // minute bars of the session start at its open.
 func (e *Engine) levels() signal.Levels {
 	var lv signal.Levels
-	lv.PrevHigh, lv.PrevLow, _ = signal.PreviousDay(e.series[market.M5].View(), e.cfg.Schedule.Day, e.dayKey)
+	if e.prevKey != e.dayKey {
+		high, low, ok := signal.PreviousDay(e.series[market.M5].View(), e.cfg.Schedule.Day, e.dayKey)
+		e.prevHigh, e.prevLow = high, low
+		if ok {
+			e.prevKey = e.dayKey
+		}
+	}
+	lv.PrevHigh, lv.PrevLow = e.prevHigh, e.prevLow
 	frame := e.cfg.FirstCandle
 	if frame <= 0 {
 		frame = market.M5
@@ -585,7 +599,7 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		return
 	}
 	in := e.input()
-	a := signal.Assess(in, e.cfg.Rules)
+	a := e.reader.Assess(in, e.cfg.Rules)
 	e.assessment = a
 	d.Side, d.Score = a.Direction, a.Score
 	if !a.Agree {
