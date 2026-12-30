@@ -171,7 +171,7 @@ func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{"Backtest of 1 day from 2026-12-29 to 2026-12-29", "without the advisor",
-		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
+		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By month (net, then the sum from the first month)", "2026-12", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
@@ -215,5 +215,27 @@ func TestThePastDaysAreTheSessionsBeforeTodayWithTheirContract(t *testing.T) {
 	}
 	if _, err := pastDays(s, 0, time.Now()); err == nil {
 		t.Error("0 weeks taken")
+	}
+}
+
+func TestTheBacktestComparesTheStrategiesSaved(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "winbot.yaml")
+	s := config.Default()
+	s.DataDir = filepath.Join(dir, "data")
+	s.Signals.MaxVWAPATR, s.Signals.RSILimit = 0, 0
+	s.Strategies = map[string]string{"near": "reward_risk=1,5", "far": "reward_risk=2"}
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s.DataDir)
+	var out bytes.Buffer
+	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-29", "-to", "2026-12-29", "-strategies"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nstrategy=far ", "\nstrategy=near "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
 	}
 }

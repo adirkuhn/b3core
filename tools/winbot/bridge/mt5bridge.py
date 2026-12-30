@@ -51,6 +51,7 @@ class Bridge:
             "open": self.open,
             "close": self.close,
             "reduce": self.reduce,
+            "move_stop": self.move_stop,
         }.get(op)
         if handler is None:
             raise BridgeError(f"unknown op {op!r}")
@@ -256,6 +257,19 @@ class Bridge:
         except BridgeError as err:
             return {"price": float(result.price), "stop_moved": False, "error": str(err)}
         return {"price": float(result.price), "stop_moved": True}
+
+    def move_stop(self, req: dict) -> dict:
+        """Move the stop of a position, keeping its target."""
+        self._require_live()
+        symbol = self._symbol(req)
+        ticket, sl = int(req.get("ticket", 0)), float(req.get("sl", 0))
+        found = self.mt5.positions_get(ticket=ticket)
+        if not found:
+            raise BridgeError(f"position {ticket} is not open")
+        if sl <= 0:
+            raise BridgeError("bad stop")
+        self._send({"action": self.mt5.TRADE_ACTION_SLTP, "symbol": symbol, "position": ticket, "sl": sl, "tp": float(found[0].tp), "magic": MAGIC})
+        return {"sl": sl}
 
 
 def serve(bridge: Bridge, stdin, stdout) -> None:

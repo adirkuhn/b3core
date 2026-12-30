@@ -322,3 +322,25 @@ func TestSettingsScroll(t *testing.T) {
 		t.Errorf("the list does not scroll:\n%s", v)
 	}
 }
+
+func TestTheStrategyIsChosenAmongThoseSaved(t *testing.T) {
+	var saved *config.Settings
+	save := func(s config.Settings) error { saved = &s; return nil }
+	s := config.Default()
+	s.Strategies = map[string]string{"b-5m": "frames.1m=off", "a-hours": "reward_risk=1,5"}
+	m := moveTo(t, tui.New(&ctl{state: state()}, s, save, &keys{}), "strategy")
+	if view := m.View(); !strings.Contains(view, "none / a-hours / b-5m") {
+		t.Errorf("the choices are not shown:\n%s", view)
+	}
+	m = press(m, "enter")
+	if saved == nil || saved.Strategy != "a-hours" {
+		t.Fatalf("saved = %+v", saved)
+	}
+	if view := m.View(); !strings.Contains(view, "reward_risk=1,5") {
+		t.Errorf("the changes of the strategy are not shown:\n%s", view)
+	}
+	press(m, "enter", "enter")
+	if saved.Strategy != "" {
+		t.Errorf("after the last the strategy is %q, want none", saved.Strategy)
+	}
+}

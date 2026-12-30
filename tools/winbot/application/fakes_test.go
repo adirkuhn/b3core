@@ -102,6 +102,12 @@ type fakeBroker struct {
 	why  trade.ExitReason
 	// reduced are the contracts and new stops of the partials.
 	reduced [][2]market.Points
+	moved   []market.Points
+}
+
+func (b *fakeBroker) MoveStop(_ context.Context, _ trade.Position, stop market.Points) error {
+	b.moved = append(b.moved, stop)
+	return nil
 }
 
 func (b *fakeBroker) Reduce(_ context.Context, pos trade.Position, contracts int, stop market.Points, last market.Tick) (application.Fill, error) {

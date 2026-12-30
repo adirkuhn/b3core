@@ -138,3 +138,41 @@ func TestAStopBeforeThePartialLosesEveryContract(t *testing.T) {
 		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
 	}
 }
+
+func moving() trade.Position {
+	return trade.Position{Plan: risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129900, Target: 130300, Contracts: 1,
+		Risk: 2050, Breakeven: 130005, BreakevenR: 1.5, TrailR: 2}, OpenedAt: t0}
+}
+
+func TestTheStopMovesToBreakevenThenTrailsTheBestPrice(t *testing.T) {
+	p := moving()
+	for _, step := range []struct {
+		bid, stop market.Points
+	}{{130100, 129900}, {130150, 130005}, {130120, 130005}, {130200, 130100}, {130260, 130160}, {130200, 130160}} {
+		p = p.Track(q(step.bid, step.bid+5))
+		if p.Stop() != step.stop {
+			t.Errorf("at %d the stop is %d, want %d", step.bid, p.Stop(), step.stop)
+		}
+	}
+	exit, reason, ok := p.SimulatedExit(q(130160, 130165), 0)
+	if tr := p.Close(t0, exit, reason, risk.Cents(25)); !ok || tr.ExitReason != trade.ExitTrail || tr.Net <= 0 {
+		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
+	}
+	// A short mirrors it.
+	s := trade.Position{Plan: risk.Plan{Side: signal.Short, Entry: 130000, Stop: 130100, Target: 129700, Contracts: 1,
+		Breakeven: 129995, BreakevenR: 1.5, TrailR: 2}}
+	if s = s.Track(q(129845, 129850)); s.Stop() != 129995 {
+		t.Errorf("short stop at 1.5R = %d", s.Stop())
+	}
+	if s = s.Track(q(129790, 129795)); s.Stop() != 129895 {
+		t.Errorf("short stop trailed = %d", s.Stop())
+	}
+}
+
+func TestBackToBreakevenEndsAtNoLoss(t *testing.T) {
+	p := moving().Track(q(130150, 130155))
+	exit, reason, ok := p.SimulatedExit(q(130005, 130010), 0)
+	if tr := p.Close(t0, exit, reason, risk.Cents(25)); !ok || tr.ExitReason != trade.ExitBreakeven || tr.Net != 50 {
+		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
+	}
+}

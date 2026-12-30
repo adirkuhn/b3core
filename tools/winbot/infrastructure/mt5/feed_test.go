@@ -164,3 +164,15 @@ func TestTheBrokerTakesThePartialAndTellsAStopThatDidNotMove(t *testing.T) {
 		t.Errorf("Reduce() = %+v, %v, want the fill and a note of the stop", fill, err)
 	}
 }
+
+func TestTheBrokerMovesTheStop(t *testing.T) {
+	s := &scripted{results: map[string][]string{"move_stop": {`{"sl":130100.0}`}}}
+	b := mt5.NewBroker(s, mt5.DefaultServerOffset, 10, 0)
+	pos := trade.Position{ID: "77", Symbol: "WING27"}
+	if err := b.MoveStop(context.Background(), pos, 130100); err != nil {
+		t.Fatal(err)
+	}
+	if c := s.calls[0]; c["ticket"] != int64(77) || c["sl"] != market.Points(130100) || c["symbol"] != "WING27" {
+		t.Errorf("call = %v", c)
+	}
+}

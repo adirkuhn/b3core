@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/tools/winbot/application"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/mt5"
@@ -23,20 +24,6 @@ type tryList []string
 
 func (t *tryList) String() string     { return strings.Join(*t, "; ") }
 func (t *tryList) Set(v string) error { *t = append(*t, strings.TrimSpace(v)); return nil }
-
-// apply changes the settings by a try: key=value pairs apart by spaces.
-func apply(s config.Settings, try string) (config.Settings, error) {
-	for _, pair := range strings.Fields(try) {
-		key, value, ok := strings.Cut(pair, "=")
-		if !ok {
-			return s, fmt.Errorf("try %q: use key=value", pair)
-		}
-		if err := s.With(key, value); err != nil {
-			return s, fmt.Errorf("try %q: %w", pair, err)
-		}
-	}
-	return s, nil
-}
 
 // recordedDays are the days recorded from from to to, the oldest first.
 func recordedDays(root, from, to string) ([]string, error) {
@@ -60,7 +47,7 @@ func recordedDays(root, from, to string) ([]string, error) {
 
 // backtest replays the recorded days with the settings and each try, without
 // the advisor, and tells how each did and where the current settings lose.
-func backtest(path, from, to string, tries []string, stdout io.Writer) error {
+func backtest(path, from, to string, tries []string, saved bool, stdout io.Writer) error {
 	s, err := load(path)
 	if err != nil {
 		return err
@@ -77,12 +64,22 @@ func backtest(path, from, to string, tries []string, stdout io.Writer) error {
 	if len(days) == 0 {
 		return fmt.Errorf("no day recorded from %s to %s: run winbot fetch", from, to)
 	}
+	if saved {
+		names := make([]string, 0, len(s.Strategies))
+		for n := range s.Strategies {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			tries = append(tries, "strategy="+n)
+		}
+	}
 	variants := []string{"current"}
 	settings := []config.Settings{s}
 	for _, try := range tries {
-		v, err := apply(s, try)
+		v, err := config.Apply(s, try)
 		if err != nil {
-			return err
+			return fmt.Errorf("try %q: %w", try, err)
 		}
 		variants, settings = append(variants, try), append(settings, v)
 	}
@@ -109,15 +106,18 @@ func backtest(path, from, to string, tries []string, stdout io.Writer) error {
 	var current []trade.Trade
 	var decisions []application.Decision
 	perDay := map[string][]trade.Trade{}
+	monthly := make([]map[string]risk.Money, len(settings))
 	for i, v := range settings {
 		var all []trade.Trade
 		up := 0
+		monthly[i] = map[string]risk.Money{}
 		for _, d := range days {
 			r, err := replayDay(v, d, nil)
 			if err != nil {
 				return fmt.Errorf("%s: %w", d, err)
 			}
 			all = append(all, r.trades...)
+			monthly[i][d[:7]] += trade.Summarize(r.trades).Net
 			if trade.Summarize(r.trades).Net > 0 {
 				up++
 			}
@@ -132,6 +132,7 @@ func backtest(path, from, to string, tries []string, stdout io.Writer) error {
 		st := trade.Summarize(all)
 		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up)
 	}
+	months(stdout, variants, width, days, monthly)
 	a := trade.Analyze(current, config.Brasilia)
 	fmt.Fprintln(stdout, "\nThe current settings:")
 	groups(stdout, "By hour", a.ByHour)
@@ -148,6 +149,33 @@ func backtest(path, from, to string, tries []string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "  %s %3d trades %14s\n", d, st.Trades, st.Net)
 	}
 	return nil
+}
+
+// months prints the net of each month of each try, and below it the sum
+// from the first month, as an account that began at zero would hold.
+func months(w io.Writer, variants []string, width int, days []string, monthly []map[string]risk.Money) {
+	var names []string
+	for _, d := range days {
+		if n := len(names); n == 0 || names[n-1] != d[:7] {
+			names = append(names, d[:7])
+		}
+	}
+	fmt.Fprintf(w, "\nBy month (net, then the sum from the first month):\n%-*s", width, "settings")
+	for _, m := range names {
+		fmt.Fprintf(w, " %14s", m)
+	}
+	fmt.Fprintln(w)
+	for i, v := range variants {
+		var sum risk.Money
+		net, total := fmt.Sprintf("%-*s", width, v), fmt.Sprintf("%-*s", width, "")
+		for _, m := range names {
+			sum += monthly[i][m]
+			net += fmt.Sprintf(" %14s", monthly[i][m])
+			total += fmt.Sprintf(" %14s", "= "+sum.String())
+		}
+		fmt.Fprintln(w, net)
+		fmt.Fprintln(w, total)
+	}
 }
 
 func groups(w io.Writer, title string, gs []trade.Group) {

@@ -292,8 +292,8 @@ func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			switch {
-			case f.choices != nil:
-				m.message = m.commit(f, f.next(f.get(m.settings)))
+			case f.choices != nil || f.options != nil:
+				m.message = m.commit(f, f.next(m.settings))
 			case f.key != "":
 				m.editing, m.input = true, ""
 			default:
@@ -667,8 +667,11 @@ func (m Model) settingsView(b *strings.Builder) {
 			}
 			value += "▏"
 		}
-		if f.choices != nil {
-			value += faint.Render("  (" + strings.Join(f.choices, " / ") + ")")
+		if f.detail != nil && f.detail(m.settings) != "" {
+			value += " = " + f.detail(m.settings)
+		}
+		if choices := f.choicesOf(m.settings); choices != nil {
+			value += faint.Render("  (" + strings.Join(choices, " / ") + ")")
 		}
 		mark := "  "
 		if i == m.field {

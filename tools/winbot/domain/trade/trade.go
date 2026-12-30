@@ -17,7 +17,8 @@ type ExitReason string
 // The exits.
 const (
 	ExitStop      ExitReason = "stop"
-	ExitBreakeven ExitReason = "breakeven" // the stop moved after the partial
+	ExitBreakeven ExitReason = "breakeven" // the stop moved to the entry
+	ExitTrail     ExitReason = "trailing stop"
 	ExitTarget    ExitReason = "target"
 	ExitDailyLoss ExitReason = "daily loss"
 	ExitSession   ExitReason = "end of session"
@@ -44,18 +45,37 @@ type Position struct {
 	PartialExit market.Points
 	PartialAt   time.Time
 	Banked      risk.Money
+	// StopSent is the stop the broker holds.
+	StopSent market.Points
 }
 
 // Contracts is how many contracts are still open.
 func (p Position) Contracts() int { return p.Plan.Contracts - p.Taken }
 
-// Stop is where the open contracts stop: the breakeven once the partial is
-// taken.
+// Stop is where the open contracts stop: the first stop, the breakeven once
+// the partial is taken or the trade went BreakevenR in favour, or a stop
+// behind the best price once it went TrailR, whichever is the closest.
 func (p Position) Stop() market.Points {
-	if p.Taken > 0 {
-		return p.Plan.Breakeven
+	stop, _ := p.stop()
+	return stop
+}
+
+func (p Position) stop() (market.Points, ExitReason) {
+	sign := market.Points(p.Plan.Side)
+	stop, why := p.Plan.Stop, ExitStop
+	tighter := func(s market.Points, r ExitReason) {
+		if (s-stop)*sign > 0 {
+			stop, why = s, r
+		}
 	}
-	return p.Plan.Stop
+	risked := float64(p.Plan.StopPoints())
+	if p.Taken > 0 || p.Plan.BreakevenR > 0 && float64(p.MaxFavorable) >= p.Plan.BreakevenR*risked {
+		tighter(p.Plan.Breakeven, ExitBreakeven)
+	}
+	if p.Plan.TrailR > 0 && float64(p.MaxFavorable) >= p.Plan.TrailR*risked {
+		tighter(p.Plan.Entry+sign*(p.MaxFavorable-p.Plan.StopPoints()), ExitTrail)
+	}
+	return stop, why
 }
 
 // PartialDue tells whether a tick reaches the partial not taken yet.
@@ -134,8 +154,8 @@ func (p Position) ExitAt(t market.Tick) market.Points { return p.exitPrice(t) }
 
 // Close turns the position into a closed trade.
 func (p Position) Close(at time.Time, exit market.Points, reason ExitReason, costPerSide risk.Money) Trade {
-	if reason == ExitStop && p.Taken > 0 {
-		reason = ExitBreakeven
+	if reason == ExitStop {
+		_, reason = p.stop()
 	}
 	return Trade{Position: p, ClosedAt: at, Exit: exit, ExitReason: reason,
 		Net: p.Banked + risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Contracts(), costPerSide)}

@@ -22,7 +22,9 @@ lose. Nothing here is investment advice.**
    A move that has run is skipped before the AI is asked: a price more than
    `signals.max_vwap_atr` (1) ATRs of the 5-minute bars from the VWAP the
    way of the trade, or an RSI of the minute bars past `signals.rsi_limit`
-   (70, or 30 for a short). The `pullback` sign enters on the turn after the
+   (70, or 30 for a short). With `signals.edge_atr` above 0, a buy must be
+   that many ATRs of 5m under the top, and a sell over the bottom, of the last
+   `signals.edge_bars` 5-minute bars, or of the session at 0. The `pullback` sign enters on the turn after the
    frame came back to its EMA 21, instead of on the run.
 3. **Risk.** The stop is the ATR of the 5-minute bars times
    `atr_multiplier`, between the minimum and maximum points. The target is far
@@ -46,6 +48,11 @@ entry with its costs, so the rest ends at the target or at no loss. A trade
 of too few contracts to keep one goes without it. In live mode the partial is
 a market order the bot sends; if the bot stops before it, the first stop and
 target still hold in MetaTrader 5.
+
+With `risk.breakeven_r` above 0, the stop moves to the entry with its costs
+once the trade went that many stops in favour; with `risk.trail_r` above 0,
+it follows the best price one stop behind from that many stops. In live mode
+the bot moves the stop in MetaTrader 5.
 
 During the trade: when the loss of the day, closed and open, reaches
 `max_daily_loss`, the position is closed and the day halts. Positions are
@@ -148,11 +155,32 @@ Days already recorded stay. The backtest never asks the advisor: it measures
 the signs and the risk. Each `-try` changes settings by their names in
 winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`,
+`breakeven_r`, `trail_r`, `edge_atr`, `edge_bars`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
-`cooldown_minutes`, and `frames.1m=trend+pullback` or `frames.30s=off`), and
+`cooldown_minutes`, `no_entry_first_minutes`, `no_entry_last_minutes`,
+`blackouts=11:00-12:00+15:00-16:00` or `blackouts=none`, and
+`frames.1m=trend+pullback` or `frames.30s=off`), and
 gets a row of trades, win rate, net, profit factor, drawdown and days up. The
 current settings are split by hour, side and exit, with why they did not
 enter.
+
+## Strategies
+
+Keep the strategies you test in winbot.yaml, each a name and its changes to
+the settings, written as a `-try`:
+
+```yaml
+strategy: hours-1.5r
+strategies:
+    hours-1.5r: no_entry_first_minutes=60 blackouts=11:00-12:00 reward_risk=1,5
+    5m-only: frames.1m=off stop_frame=5m
+```
+
+`strategy` names the one that runs, or `none` for the settings as they are;
+choose it in Settings. The changes apply over the settings at each start and
+replay, and the file keeps the settings themselves. `winbot backtest
+-strategies` adds a row for each strategy saved, and `-try strategy=5m-only`
+tries one.
 
 ## Live mode
 

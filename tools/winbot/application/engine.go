@@ -132,11 +132,13 @@ type Engine struct {
 	refusedAt time.Time
 	// partialTried is when the partial was last sent, to try again slowly.
 	partialTried time.Time
-	refused      signal.Direction
-	trades       []trade.Trade
-	assessment   signal.Assessment
-	decisions    []Decision
-	status       string
+	// stopTried is when a moved stop was last sent.
+	stopTried  time.Time
+	refused    signal.Direction
+	trades     []trade.Trade
+	assessment signal.Assessment
+	decisions  []Decision
+	status     string
 
 	requests chan request
 	state    atomic.Pointer[State]
@@ -410,6 +412,9 @@ func (e *Engine) checkExit(ctx context.Context, t market.Tick) {
 	if e.pos.PartialDue(t) {
 		e.takePartial(ctx, t)
 	}
+	if stop := e.pos.Stop(); stop != e.pos.StopSent {
+		e.moveStop(ctx, t, stop)
+	}
 	fill, reason, closed, err := e.broker.Exited(ctx, *e.pos, t)
 	if err != nil {
 		e.status = fmt.Sprintf("broker: %v", err)
@@ -440,12 +445,31 @@ func (e *Engine) takePartial(ctx context.Context, t market.Tick) {
 		at = t.At
 	}
 	taken := e.pos.TakePartial(at, fill.Price, e.cfg.Limits.CostPerContractSide)
+	if fill.Note == "" {
+		taken.StopSent = taken.Plan.Breakeven
+	}
 	e.pos = &taken
 	if fill.Note != "" {
 		e.status = "partial: " + fill.Note
 		e.log.Warn("partial", "note", fill.Note)
 	}
 	e.log.Info("partial", "contracts", taken.Taken, "exit", fill.Price, "net", taken.Banked.String(), "stop", taken.Stop())
+}
+
+// moveStop sends the stop that moved to the broker, at most once a second.
+// Until it holds there, the stop of before does.
+func (e *Engine) moveStop(ctx context.Context, t market.Tick, stop market.Points) {
+	if t.At.Sub(e.stopTried) < time.Second {
+		return
+	}
+	e.stopTried = t.At
+	if err := e.broker.MoveStop(ctx, *e.pos, stop); err != nil {
+		e.status = fmt.Sprintf("stop not moved: %v", err)
+		e.log.Error("move stop", "err", err)
+		return
+	}
+	e.pos.StopSent = stop
+	e.log.Info("stop moved", "stop", stop)
 }
 
 // manage closes the position at the daily loss or the end of the session.
@@ -592,7 +616,7 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	if at.IsZero() {
 		at = now
 	}
-	e.pos = &trade.Position{ID: fill.ID, Symbol: e.cfg.Symbol, Plan: plan, OpenedAt: at, Live: e.cfg.Mode == "live",
+	e.pos = &trade.Position{ID: fill.ID, Symbol: e.cfg.Symbol, Plan: plan, OpenedAt: at, Live: e.cfg.Mode == "live", StopSent: plan.Stop,
 		Context: entryContext(a, plan, atr, d.Advice, d.Reason)}
 	d.Outcome = OutcomeOpened
 	e.log.Info("opened", "side", plan.Side, "entry", plan.Entry, "stop", plan.Stop, "target", plan.Target, "contracts", plan.Contracts)

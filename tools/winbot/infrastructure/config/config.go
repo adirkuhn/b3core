@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,48 @@ type Settings struct {
 	Simulate SimulateSettings `yaml:"simulation"`
 
 	CooldownMinutes int `yaml:"cooldown_minutes"`
+
+	// Strategies are named changes to these settings, each as key=value
+	// pairs apart by spaces, such as "reward_risk=1,5 frames.1m=off"; Strategy
+	// names the one that runs, or none when empty.
+	Strategy   string            `yaml:"strategy"`
+	Strategies map[string]string `yaml:"strategies,omitempty"`
+}
+
+// strategyName is a name of a strategy: letters, digits, dots, dashes.
+var strategyName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
+
+// Selected is the settings with the changes of the strategy chosen, without
+// strategies of their own.
+func (s Settings) Selected() (Settings, error) {
+	if s.Strategy == "" {
+		return s, nil
+	}
+	changes, ok := s.Strategies[s.Strategy]
+	if !ok {
+		return s, fmt.Errorf("strategy %q is not saved", s.Strategy)
+	}
+	base := s
+	base.Strategy, base.Strategies = "", nil
+	out, err := Apply(base, changes)
+	if err != nil {
+		return s, fmt.Errorf("strategy %s: %w", s.Strategy, err)
+	}
+	return out, nil
+}
+
+// Apply changes the settings by key=value pairs apart by spaces.
+func Apply(s Settings, changes string) (Settings, error) {
+	for _, pair := range strings.Fields(changes) {
+		key, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			return s, fmt.Errorf("%q: use key=value", pair)
+		}
+		if err := s.With(key, value); err != nil {
+			return s, fmt.Errorf("%q: %w", pair, err)
+		}
+	}
+	return s, nil
 }
 
 // RiskSettings writes amounts in reais, as "100" or "250,50".
@@ -64,6 +107,10 @@ type RiskSettings struct {
 	// moves to the entry with its costs; a PartialR of 0 turns it off.
 	PartialR         float64 `yaml:"partial_r"`
 	PartialContracts int     `yaml:"partial_contracts"`
+	// The stop moves to the entry with its costs at BreakevenR × the stop in
+	// favour, and trails the best price a stop behind from TrailR; 0 is off.
+	BreakevenR float64 `yaml:"breakeven_r"`
+	TrailR     float64 `yaml:"trail_r"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -88,6 +135,11 @@ type SignalSettings struct {
 	// RSILimit is the highest RSI of the minute bars for a long, and 100 less
 	// it the lowest for a short; 0 is off.
 	RSILimit int `yaml:"rsi_limit"`
+	// EdgeATR is how many ATRs of 5m a buy must be under the top, and a sell
+	// over the bottom, of the last EdgeBars 5-minute bars or of the session
+	// when EdgeBars is 0. An EdgeATR of 0 is off.
+	EdgeATR  float64 `yaml:"edge_atr"`
+	EdgeBars int     `yaml:"edge_bars"`
 }
 
 // AdvisorSettings choose the AI model.
@@ -167,7 +219,7 @@ func Load(path string) (Settings, error) {
 	if s.Signals.Frames == nil {
 		s.Signals.Frames = Default().Signals.Frames
 	}
-	if _, err := s.Limits(); err != nil {
+	if _, err := s.limits(); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := s.Validate(); err != nil {
@@ -233,6 +285,9 @@ func (s Settings) Validate() error {
 	if s.Signals.MaxVWAPATR < 0 || s.Signals.MaxVWAPATR > 10 {
 		return errors.New("signals.max_vwap_atr must be from 0 (off) to 10")
 	}
+	if s.Signals.EdgeATR < 0 || s.Signals.EdgeATR > 10 || s.Signals.EdgeBars < 0 || s.Signals.EdgeBars > 200 {
+		return errors.New("signals.edge_atr must be from 0 to 10 and signals.edge_bars from 0 to 200")
+	}
 	if s.Signals.RSILimit != 0 && (s.Signals.RSILimit < 50 || s.Signals.RSILimit > 100) {
 		return errors.New("signals.rsi_limit must be 0 (off) or from 50 to 100")
 	}
@@ -251,14 +306,27 @@ func (s Settings) Validate() error {
 	if s.Simulate.SlippagePoints < 0 {
 		return errors.New("simulation.slippage_points cannot be negative")
 	}
-	if _, err := s.Limits(); err != nil {
+	if _, err := s.limits(); err != nil {
 		return err
 	}
-	if _, err := s.Schedule(); err != nil {
+	if _, err := s.schedule(); err != nil {
 		return err
 	}
-	if _, _, _, err := s.Rules(); err != nil {
+	if _, _, _, err := s.rules(); err != nil {
 		return err
+	}
+	for name, changes := range s.Strategies {
+		if !strategyName.MatchString(name) {
+			return fmt.Errorf("strategy name %q: use letters, digits, dots and dashes", name)
+		}
+		base := s
+		base.Strategy, base.Strategies = "", nil
+		if _, err := Apply(base, changes); err != nil {
+			return fmt.Errorf("strategy %s: %w", name, err)
+		}
+	}
+	if _, ok := s.Strategies[s.Strategy]; s.Strategy != "" && !ok {
+		return fmt.Errorf("strategy %q is not saved", s.Strategy)
 	}
 	return nil
 }
@@ -272,6 +340,14 @@ func validSymbol(s string) bool {
 
 // Limits turns the risk settings into limits.
 func (s Settings) Limits() (risk.Limits, error) {
+	e, err := s.Selected()
+	if err != nil {
+		return risk.Limits{}, err
+	}
+	return e.limits()
+}
+
+func (s Settings) limits() (risk.Limits, error) {
 	parse := func(name, v string) (risk.Money, error) {
 		m, err := risk.ParseMoney(v)
 		if err != nil {
@@ -294,6 +370,7 @@ func (s Settings) Limits() (risk.Limits, error) {
 	l.RewardRisk, l.ATRMultiplier = s.Risk.RewardRisk, s.Risk.ATRMultiplier
 	l.MinStop, l.MaxStop = market.Points(s.Risk.MinStopPoints), market.Points(s.Risk.MaxStopPoints)
 	l.PartialR, l.PartialContracts = s.Risk.PartialR, s.Risk.PartialContracts
+	l.BreakevenR, l.TrailR = s.Risk.BreakevenR, s.Risk.TrailR
 	return l, l.Validate()
 }
 
@@ -302,6 +379,14 @@ var Brasilia = time.FixedZone("BRT", -3*3600)
 
 // Schedule turns the session settings into a schedule.
 func (s Settings) Schedule() (session.Schedule, error) {
+	e, err := s.Selected()
+	if err != nil {
+		return session.Schedule{}, err
+	}
+	return e.schedule()
+}
+
+func (s Settings) schedule() (session.Schedule, error) {
 	x := s.Session
 	if x.NoEntryFirstMinutes < 0 || x.NoEntryLastMinutes < 0 || x.FlattenBeforeCloseMinutes < 0 {
 		return session.Schedule{}, errors.New("session minutes cannot be negative")
@@ -316,6 +401,14 @@ func minutes(n int) time.Duration { return time.Duration(n) * time.Minute }
 
 // Rules turns the signal settings into rules and frames.
 func (s Settings) Rules() (signal.Rules, market.Timeframe, market.Timeframe, error) {
+	e, err := s.Selected()
+	if err != nil {
+		return signal.Rules{}, 0, 0, err
+	}
+	return e.rules()
+}
+
+func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, error) {
 	rules := signal.Rules{Frames: map[market.Timeframe][]signal.Check{}}
 	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true}
 	for name, checks := range s.Signals.Frames {
@@ -363,9 +456,13 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 	if err := s.Validate(); err != nil {
 		return application.Config{}, err
 	}
-	limits, _ := s.Limits()
-	sched, _ := s.Schedule()
-	rules, trigger, stop, _ := s.Rules()
+	s, err := s.Selected()
+	if err != nil {
+		return application.Config{}, err
+	}
+	limits, _ := s.limits()
+	sched, _ := s.schedule()
+	rules, trigger, stop, _ := s.rules()
 	cfg := application.Config{
 		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
 		TriggerFrame: trigger, StopFrame: stop, MinConfidence: s.Advisor.MinConfidence,
@@ -373,8 +470,9 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
 		Cooldown:        minutes(s.CooldownMinutes), HistoryBars: 300,
 		AdvisorCooldown: minutes(s.Advisor.CooldownMinutes),
-		Stretch:         signal.Stretch{MaxVWAPATR: s.Signals.MaxVWAPATR, RSILimit: float64(s.Signals.RSILimit)},
-		PollEvery:       time.Duration(s.MT5.PollMillis) * time.Millisecond,
+		Stretch: signal.Stretch{MaxVWAPATR: s.Signals.MaxVWAPATR, RSILimit: float64(s.Signals.RSILimit),
+			EdgeATR: s.Signals.EdgeATR, EdgeBars: s.Signals.EdgeBars},
+		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
 	}
 	if s.Mode == Replay {
 		cfg.PollEvery = 0
@@ -403,14 +501,36 @@ func (s *Settings) With(key, value string) error {
 		var n int
 		n, err = whole()
 		next.Risk.MinStopPoints = int64(n)
+	case "strategy":
+		next.Strategy = value
+		if value == "none" {
+			next.Strategy = ""
+		}
+	case "blackouts":
+		next.Session.Blackouts = []string{}
+		if value != "none" {
+			next.Session.Blackouts = strings.Split(value, "+")
+		}
+	case "no_entry_first_minutes":
+		next.Session.NoEntryFirstMinutes, err = whole()
+	case "no_entry_last_minutes":
+		next.Session.NoEntryLastMinutes, err = whole()
 	case "max_contracts":
 		next.Risk.MaxContracts, err = whole()
+	case "breakeven_r":
+		next.Risk.BreakevenR, err = number()
+	case "trail_r":
+		next.Risk.TrailR, err = number()
 	case "partial_r":
 		next.Risk.PartialR, err = number()
 	case "partial_contracts":
 		next.Risk.PartialContracts, err = whole()
 	case "max_vwap_atr":
 		next.Signals.MaxVWAPATR, err = number()
+	case "edge_atr":
+		next.Signals.EdgeATR, err = number()
+	case "edge_bars":
+		next.Signals.EdgeBars, err = whole()
 	case "rsi_limit":
 		next.Signals.RSILimit, err = whole()
 	case "trigger_frame":

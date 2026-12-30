@@ -441,3 +441,21 @@ func TestThePartialClosesAContractAndTheRestStopsAtBreakeven(t *testing.T) {
 		t.Errorf("partial sent %d times", len(r.broker.reduced))
 	}
 }
+
+func TestTheStopMovedIsSentToTheBroker(t *testing.T) {
+	cfg := config(t)
+	cfg.Limits.BreakevenR = 1.5
+	r := newRig(t, cfg, 1, []market.Tick{})
+	r.run(t) // opens
+	pos := r.engine.State().Position
+	if pos == nil || pos.StopSent != pos.Plan.Stop {
+		t.Fatalf("position = %+v", pos)
+	}
+	at := lastTick(r).At
+	far := pos.Plan.Entry + 2*pos.Plan.StopPoints()
+	r.feed.batches = [][]market.Tick{{{At: at.Add(time.Second), Last: far, Bid: far, Ask: far + 5, Volume: 1}, {At: at.Add(2 * time.Second), Last: far, Bid: far, Ask: far + 5, Volume: 1}}}
+	st := r.run(t)
+	if len(r.broker.moved) != 1 || r.broker.moved[0] != pos.Plan.Breakeven || st.Position.StopSent != pos.Plan.Breakeven {
+		t.Errorf("moved = %v, stop sent %d, want once to %d", r.broker.moved, st.Position.StopSent, pos.Plan.Breakeven)
+	}
+}

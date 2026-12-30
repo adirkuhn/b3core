@@ -187,6 +187,17 @@ class BridgeTest(unittest.TestCase):
         self.assertFalse(call(mt5bridge.Bridge(mt5, live=False), op="reduce", symbol="WING27", ticket=5, volume=1, sl=130005)["ok"])
         self.assertFalse(call(bridge, op="reduce", symbol="WING27", ticket=9, volume=1, sl=130005)["ok"])
 
+    def test_move_stop_keeps_the_target(self):
+        mt5 = FakeMT5()
+        mt5.open_positions = [NS(ticket=5, magic=mt5bridge.MAGIC, price_open=130000, type=0, volume=1.0, tp=130300.0)]
+        bridge = mt5bridge.Bridge(mt5, live=True)
+        got = call(bridge, op="move_stop", symbol="WING27", ticket=5, sl=130100)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual([(r["action"], r["position"], r["sl"], r["tp"]) for r in mt5.sent], [(mt5.TRADE_ACTION_SLTP, 5, 130100.0, 130300.0)])
+        for req in ({"ticket": 5, "sl": 0}, {"ticket": 9, "sl": 130100}):
+            self.assertFalse(call(bridge, op="move_stop", symbol="WING27", **req)["ok"], req)
+        self.assertFalse(call(mt5bridge.Bridge(mt5, live=False), op="move_stop", symbol="WING27", ticket=5, sl=130100)["ok"])
+
     def test_reduce_keeps_the_old_stop_when_the_new_one_is_refused(self):
         mt5 = FakeMT5()
         mt5.refuse_sltp = True

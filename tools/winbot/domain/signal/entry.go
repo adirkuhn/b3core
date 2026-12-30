@@ -49,6 +49,11 @@ type Stretch struct {
 	// RSILimit is the highest RSI 14 of the minute bars for a long; a short
 	// takes 100 less it as its lowest.
 	RSILimit float64
+	// EdgeATR is how many ATRs of the 5-minute bars a buy must be under the
+	// top, and a sell over the bottom: the high and low of the last EdgeBars
+	// 5-minute bars, or of the session when EdgeBars is 0.
+	EdgeATR  float64
+	EdgeBars int
 }
 
 // Stretched tells whether a trade of the direction would enter a move that
@@ -68,11 +73,43 @@ func (s Stretch) Stretched(in Input, d Direction) (bool, string) {
 			}
 		}
 	}
+	if s.EdgeATR > 0 {
+		if near, why := s.atTheEdge(in, d, last); near {
+			return true, why
+		}
+	}
 	if s.RSILimit > 0 {
 		rsi := indicator.RSI(indicator.Closes(m1), 14)
 		if d == Long && rsi > s.RSILimit || d == Short && rsi < 100-s.RSILimit {
 			return true, fmt.Sprintf("stretched: RSI of 1m %.1f past its limit", rsi)
 		}
+	}
+	return false, ""
+}
+
+// atTheEdge tells whether a buy is near the top or a sell near the bottom.
+func (s Stretch) atTheEdge(in Input, d Direction, last float64) (bool, string) {
+	m5 := in.Bars[market.M5]
+	atr := indicator.ATR(m5, 14)
+	bars := in.Session
+	if s.EdgeBars > 0 {
+		bars = m5[max(0, len(m5)-s.EdgeBars):]
+	}
+	if atr <= 0 || len(bars) == 0 {
+		return false, ""
+	}
+	top, bottom := bars[0].High, bars[0].Low
+	for _, b := range bars {
+		top, bottom = max(top, b.High), min(bottom, b.Low)
+	}
+	if d == Long {
+		if room := (float64(top) - last) / atr; room < s.EdgeATR {
+			return true, fmt.Sprintf("stretched: a buy %.1f ATRs of 5m under the top %d, under %.1f", room, top, s.EdgeATR)
+		}
+		return false, ""
+	}
+	if room := (last - float64(bottom)) / atr; room < s.EdgeATR {
+		return true, fmt.Sprintf("stretched: a sell %.1f ATRs of 5m over the bottom %d, under %.1f", room, bottom, s.EdgeATR)
 	}
 	return false, ""
 }

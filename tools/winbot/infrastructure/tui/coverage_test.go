@@ -20,6 +20,8 @@ func yamlPaths(t reflect.Type, prefix string) []string {
 		switch {
 		case f.Type.Kind() == reflect.Struct:
 			out = append(out, yamlPaths(f.Type, path+".")...)
+		case name == "strategies":
+			// Written in winbot.yaml; the app chooses among them.
 		case f.Type.Kind() == reflect.Map:
 			for _, frame := range market.Frames {
 				out = append(out, path+"."+frame.String())

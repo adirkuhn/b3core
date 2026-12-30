@@ -109,6 +109,15 @@ func (b *Broker) Reduce(ctx context.Context, pos trade.Position, contracts int, 
 	return fill, nil
 }
 
+// MoveStop moves the stop of the position in the terminal, keeping its
+// target.
+func (b *Broker) MoveStop(ctx context.Context, pos trade.Position, stop market.Points) error {
+	var res struct {
+		SL float64 `json:"sl"`
+	}
+	return b.c.Call(ctx, "move_stop", map[string]any{"symbol": pos.Symbol, "ticket": ticket(pos), "sl": stop}, &res)
+}
+
 func ticket(pos trade.Position) int64 {
 	n, _ := strconv.ParseInt(pos.ID, 10, 64)
 	return n

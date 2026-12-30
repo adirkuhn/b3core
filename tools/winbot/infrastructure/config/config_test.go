@@ -189,3 +189,111 @@ func TestThePartialIsSetAndTried(t *testing.T) {
 		t.Error("a partial of every contract was taken")
 	}
 }
+
+func TestTheHoursOfTheSessionAreTried(t *testing.T) {
+	s := config.Default()
+	for key, value := range map[string]string{"blackouts": "09:00-10:00+11:00-12:00", "no_entry_first_minutes": "30", "no_entry_last_minutes": "60"} {
+		if err := s.With(key, value); err != nil {
+			t.Fatalf("With(%s) = %v", key, err)
+		}
+	}
+	if strings.Join(s.Session.Blackouts, ",") != "09:00-10:00,11:00-12:00" || s.Session.NoEntryFirstMinutes != 30 || s.Session.NoEntryLastMinutes != 60 {
+		t.Errorf("session = %+v", s.Session)
+	}
+	if err := s.With("blackouts", "9h-10h"); err == nil {
+		t.Error("a bad blackout was taken")
+	}
+	if err := s.With("blackouts", "none"); err != nil || len(s.Session.Blackouts) != 0 {
+		t.Errorf("blackouts none = %v, %v", s.Session.Blackouts, err)
+	}
+}
+
+func TestTheMovesOfTheStopAreSetAndTried(t *testing.T) {
+	s := config.Default()
+	if err := s.With("breakeven_r", "1,5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.With("trail_r", "2"); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.Limits(); err != nil || l.BreakevenR != 1.5 || l.TrailR != 2 {
+		t.Errorf("limits = %+v, %v", l, err)
+	}
+	if err := s.With("trail_r", "3"); err == nil {
+		t.Error("a trail at the target was taken")
+	}
+}
+
+func TestTheTopAndBottomFilterIsSetAndTried(t *testing.T) {
+	s := config.Default()
+	if err := s.With("edge_atr", "0,5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.With("edge_bars", "12"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || cfg.Stretch.EdgeATR != 0.5 || cfg.Stretch.EdgeBars != 12 {
+		t.Errorf("stretch = %+v, %v", cfg.Stretch, err)
+	}
+	for key, value := range map[string]string{"edge_atr": "-1", "edge_bars": "500"} {
+		if err := s.With(key, value); err == nil {
+			t.Errorf("With(%s, %s) was taken", key, value)
+		}
+	}
+}
+
+func TestAStrategySavedChangesTheSettingsItRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "winbot.yaml")
+	s := config.Default()
+	s.Strategies = map[string]string{
+		"hours-1.5r": "no_entry_first_minutes=60 blackouts=11:00-12:00 reward_risk=1,5",
+		"5m-only":    "frames.1m=off stop_frame=5m",
+	}
+	s.Strategy = "hours-1.5r"
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Risk.RewardRisk != 3 || got.Strategy != "hours-1.5r" || len(got.Strategies) != 2 {
+		t.Errorf("the saved settings changed: %+v", got.Risk)
+	}
+	l, err := got.Limits()
+	if err != nil || l.RewardRisk != 1.5 {
+		t.Errorf("limits of the strategy = %v, %v", l.RewardRisk, err)
+	}
+	cfg, err := got.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || cfg.Limits.RewardRisk != 1.5 {
+		t.Fatalf("engine = %v, %v", cfg.Limits.RewardRisk, err)
+	}
+	if ok, why := cfg.Schedule.CanEnter(time.Date(2026, 12, 29, 14, 30, 0, 0, time.UTC)); ok {
+		t.Error("the blackout of the strategy does not hold") // 11:30 in Brasília
+	} else if why != "blackout for news" {
+		t.Errorf("why = %s", why)
+	}
+	if err := got.With("strategy", "5m-only"); err != nil {
+		t.Fatal(err)
+	}
+	if rules, _, stop, _ := got.Rules(); stop != market.M5 || rules.Frames[market.M1] != nil || rules.Frames[market.M5] == nil {
+		t.Errorf("rules of 5m-only = %+v, stop %s", rules.Frames, stop)
+	}
+	if err := got.With("strategy", "none"); err != nil || got.Strategy != "" {
+		t.Errorf("strategy none = %q, %v", got.Strategy, err)
+	}
+	for name, change := range map[string]func(*config.Settings){
+		"unknown":       func(s *config.Settings) { s.Strategy = "nope" },
+		"bad change":    func(s *config.Settings) { s.Strategies["bad"] = "reward_risk=0" },
+		"bad name":      func(s *config.Settings) { s.Strategies["a b/c"] = "reward_risk=2" },
+		"not a setting": func(s *config.Settings) { s.Strategies["x"] = "risk_per_trade=1" },
+	} {
+		s := got
+		s.Strategies = map[string]string{"ok": "reward_risk=2"}
+		change(&s)
+		if s.Validate() == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}

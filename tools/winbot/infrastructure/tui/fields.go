@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -20,7 +21,11 @@ type field struct {
 	// risk settings apply at once when flat; the rest on the next start.
 	risk bool
 	// choices, when set, are the only values; enter moves to the next one.
+	// options gives them from the settings, when they depend on it.
 	choices []string
+	options func(config.Settings) []string
+	// detail, when set, tells more of the value, such as what it changes.
+	detail func(config.Settings) string
 	// key names the provider of an API key field, kept in the Credential
 	// Manager and never in the file.
 	key string
@@ -226,6 +231,7 @@ var frameNames = []string{"5s", "30s", "1m", "5m", "15m", "30m", "60m"}
 
 var fields = func() []field {
 	f := []field{
+		strategy(),
 		choice("General", "mode", "mode", []string{config.Simulation, config.Live, config.Replay}, func(s *config.Settings) *string { return &s.Mode }),
 		text("General", "symbol (auto or WING27)", "symbol", func(s *config.Settings) *string { return &s.Symbol }),
 		whole("General", "roll days before expiry", "roll_days", false, func(s *config.Settings) *int { return &s.RollDays }),
@@ -243,6 +249,8 @@ var fields = func() []field {
 		whole64("Risk", "stop: minimum points", "risk.min_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MinStopPoints }),
 		whole64("Risk", "stop: maximum points", "risk.max_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
 		number("Risk", "partial at R (0 = off)", "risk.partial_r", func(s *config.Settings) *float64 { return &s.Risk.PartialR }),
+		number("Risk", "stop to breakeven at R (0 = off)", "risk.breakeven_r", func(s *config.Settings) *float64 { return &s.Risk.BreakevenR }),
+		number("Risk", "trailing stop from R (0 = off)", "risk.trail_r", func(s *config.Settings) *float64 { return &s.Risk.TrailR }),
 		whole("Risk", "partial: contracts closed", "risk.partial_contracts", true, func(s *config.Settings) *int { return &s.Risk.PartialContracts }),
 
 		text("Session", "open (HH:MM)", "session.open", func(s *config.Settings) *string { return &s.Session.Open }),
@@ -256,6 +264,8 @@ var fields = func() []field {
 		choice("Signals", "trigger frame", "signals.trigger_frame", []string{"5s", "30s", "1m", "5m"}, func(s *config.Settings) *string { return &s.Signals.TriggerFrame }),
 		choice("Signals", "stop frame", "signals.stop_frame", frameNames, func(s *config.Settings) *string { return &s.Signals.StopFrame }),
 		plainNumber("Signals", "stretch: ATRs of 5m from VWAP (0 = off)", "signals.max_vwap_atr", func(s *config.Settings) *float64 { return &s.Signals.MaxVWAPATR }),
+		plainNumber("Signals", "top/bottom: ATRs of 5m away (0 = off)", "signals.edge_atr", func(s *config.Settings) *float64 { return &s.Signals.EdgeATR }),
+		whole("Signals", "top/bottom: 5m bars (0 = session)", "signals.edge_bars", false, func(s *config.Settings) *int { return &s.Signals.EdgeBars }),
 		whole("Signals", "stretch: RSI 1m limit (0 = off)", "signals.rsi_limit", false, func(s *config.Settings) *int { return &s.Signals.RSILimit }),
 	}
 	for _, frame := range market.Frames {
@@ -284,12 +294,42 @@ var fields = func() []field {
 	return f
 }()
 
+// choicesOf are the values a choice may take with the settings.
+func (f field) choicesOf(s config.Settings) []string {
+	if f.options != nil {
+		return f.options(s)
+	}
+	return f.choices
+}
+
 // next is the choice after the current one.
-func (f field) next(current string) string {
-	for i, c := range f.choices {
+func (f field) next(s config.Settings) string {
+	choices, current := f.choicesOf(s), f.get(s)
+	for i, c := range choices {
 		if c == current {
-			return f.choices[(i+1)%len(f.choices)]
+			return choices[(i+1)%len(choices)]
 		}
 	}
-	return f.choices[0]
+	return choices[0]
+}
+
+// strategy chooses the strategy that runs among those saved in winbot.yaml.
+func strategy() field {
+	return field{section: "General", label: "strategy", path: "strategy",
+		options: func(s config.Settings) []string {
+			names := make([]string, 0, len(s.Strategies))
+			for n := range s.Strategies {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			return append([]string{"none"}, names...)
+		},
+		detail: func(s config.Settings) string { return s.Strategies[s.Strategy] },
+		get: func(s config.Settings) string {
+			if s.Strategy == "" {
+				return "none"
+			}
+			return s.Strategy
+		},
+		set: func(s *config.Settings, v string) error { return s.With("strategy", v) }}
 }

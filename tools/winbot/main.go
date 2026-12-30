@@ -61,6 +61,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	to := fs.String("to", "", "last day of the backtest, YYYY-MM-DD")
 	weeks := fs.Int("weeks", 8, "weeks of past sessions to fetch")
 	var tries tryList
+	strategies := fs.Bool("strategies", false, "also backtest each strategy saved in winbot.yaml")
 	fs.Var(&tries, "try", `settings to try in the backtest, such as "reward_risk=2 max_stop_points=450"; may repeat`)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -83,7 +84,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	case "replay":
 		return replay(*path, *day, stdout)
 	case "backtest":
-		return backtest(*path, *from, *to, tries, stdout)
+		return backtest(*path, *from, *to, tries, *strategies, stdout)
 	case "fetch":
 		return fetch(*path, *weeks, stdout)
 	case "":

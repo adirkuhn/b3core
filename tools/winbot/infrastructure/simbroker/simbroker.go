@@ -57,6 +57,9 @@ func (b *Broker) Reduce(_ context.Context, pos trade.Position, _ int, _ market.P
 	return application.Fill{ID: pos.ID, Price: exit, At: last.At}, nil
 }
 
+// MoveStop has nothing to send: the position follows its own stop.
+func (b *Broker) MoveStop(context.Context, trade.Position, market.Points) error { return nil }
+
 // Exited checks the tick against the stop and target.
 func (b *Broker) Exited(_ context.Context, pos trade.Position, last market.Tick) (application.Fill, trade.ExitReason, bool, error) {
 	exit, reason, ok := pos.SimulatedExit(last, b.slippage)

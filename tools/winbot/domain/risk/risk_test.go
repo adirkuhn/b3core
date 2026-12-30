@@ -241,3 +241,26 @@ func TestAPartialMustComeBeforeTheTargetAndLeaveAContract(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestTheStopMovesToBreakevenAndTrailsAtItsReward(t *testing.T) {
+	l := limits()
+	l.BreakevenR, l.TrailR = 1.5, 2
+	p, err := risk.Propose(l, risk.Day{}, signal.Long, 130000, 100)
+	if err != nil || p.BreakevenR != 1.5 || p.TrailR != 2 || p.Breakeven != 130005 {
+		t.Errorf("plan = %+v, %v", p, err)
+	}
+	if off, _ := risk.Propose(limits(), risk.Day{}, signal.Long, 130000, 100); off.Breakeven != 0 || off.BreakevenR != 0 || off.TrailR != 0 {
+		t.Errorf("plan without them = %+v", off)
+	}
+	for name, change := range map[string]func(*risk.Limits){
+		"breakeven at the target": func(l *risk.Limits) { l.BreakevenR = 3 },
+		"trail at the target":     func(l *risk.Limits) { l.TrailR = 3 },
+		"negative":                func(l *risk.Limits) { l.BreakevenR = -1 },
+	} {
+		l := limits()
+		change(&l)
+		if l.Validate() == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}
