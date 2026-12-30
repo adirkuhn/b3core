@@ -1,0 +1,568 @@
+// Package config reads and writes winbot.yaml, the only settings of the bot.
+// API keys are never in it: they live in the Windows Credential Manager.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/adirkuhn/b3core/tools/winbot/application"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/contract"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/session"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
+)
+
+// The modes.
+const (
+	Simulation = "simulation"
+	Live       = "live"
+	Replay     = "replay"
+)
+
+// Settings is winbot.yaml.
+type Settings struct {
+	// Mode is simulation, live or replay. Simulation is the default.
+	Mode string `yaml:"mode"`
+	// Symbol is a contract such as WING27, or auto for the current one.
+	Symbol   string `yaml:"symbol"`
+	RollDays int    `yaml:"roll_days"`
+	DataDir  string `yaml:"data_dir"`
+
+	Risk     RiskSettings     `yaml:"risk"`
+	Session  SessionSettings  `yaml:"session"`
+	Signals  SignalSettings   `yaml:"signals"`
+	Advisor  AdvisorSettings  `yaml:"advisor"`
+	MT5      MT5Settings      `yaml:"mt5"`
+	Simulate SimulateSettings `yaml:"simulation"`
+
+	CooldownMinutes int `yaml:"cooldown_minutes"`
+
+	// Strategies are named changes to these settings, each as key=value
+	// pairs apart by spaces, such as "reward_risk=1,5 frames.1m=off"; Strategy
+	// names the one that runs, or none when empty.
+	Strategy   string            `yaml:"strategy"`
+	Strategies map[string]string `yaml:"strategies,omitempty"`
+}
+
+// strategyName is a name of a strategy: letters, digits, dots, dashes.
+var strategyName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
+
+// Selected is the settings with the changes of the strategy chosen, without
+// strategies of their own.
+func (s Settings) Selected() (Settings, error) {
+	if s.Strategy == "" {
+		return s, nil
+	}
+	changes, ok := s.Strategies[s.Strategy]
+	if !ok {
+		return s, fmt.Errorf("strategy %q is not saved", s.Strategy)
+	}
+	base := s
+	base.Strategy, base.Strategies = "", nil
+	out, err := Apply(base, changes)
+	if err != nil {
+		return s, fmt.Errorf("strategy %s: %w", s.Strategy, err)
+	}
+	return out, nil
+}
+
+// Apply changes the settings by key=value pairs apart by spaces.
+func Apply(s Settings, changes string) (Settings, error) {
+	for _, pair := range strings.Fields(changes) {
+		key, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			return s, fmt.Errorf("%q: use key=value", pair)
+		}
+		if err := s.With(key, value); err != nil {
+			return s, fmt.Errorf("%q: %w", pair, err)
+		}
+	}
+	return s, nil
+}
+
+// RiskSettings writes amounts in reais, as "100" or "250,50".
+type RiskSettings struct {
+	RiskPerTrade         string  `yaml:"risk_per_trade"`
+	MaxDailyLoss         string  `yaml:"max_daily_loss"`
+	MaxContracts         int     `yaml:"max_contracts"`
+	MaxTrades            int     `yaml:"max_trades"`
+	MaxConsecutiveLosses int     `yaml:"max_consecutive_losses"`
+	RewardRisk           float64 `yaml:"reward_risk"`
+	CostPerContractSide  string  `yaml:"cost_per_contract_side"`
+	ATRMultiplier        float64 `yaml:"atr_multiplier"`
+	MinStopPoints        int64   `yaml:"min_stop_points"`
+	MaxStopPoints        int64   `yaml:"max_stop_points"`
+	// PartialContracts close at PartialR × the risk, and the stop of the rest
+	// moves to the entry with its costs; a PartialR of 0 turns it off.
+	PartialR         float64 `yaml:"partial_r"`
+	PartialContracts int     `yaml:"partial_contracts"`
+	// The stop moves to the entry with its costs at BreakevenR × the stop in
+	// favour, and trails the best price a stop behind from TrailR; 0 is off.
+	BreakevenR float64 `yaml:"breakeven_r"`
+	TrailR     float64 `yaml:"trail_r"`
+}
+
+// SessionSettings are on the clock of Brasília.
+type SessionSettings struct {
+	Open                      string   `yaml:"open"`
+	Close                     string   `yaml:"close"`
+	NoEntryFirstMinutes       int      `yaml:"no_entry_first_minutes"`
+	NoEntryLastMinutes        int      `yaml:"no_entry_last_minutes"`
+	FlattenBeforeCloseMinutes int      `yaml:"flatten_before_close_minutes"`
+	Blackouts                 []string `yaml:"blackouts"`
+	Holidays                  []string `yaml:"holidays"`
+}
+
+// SignalSettings name the signs each frame is read by.
+type SignalSettings struct {
+	TriggerFrame string              `yaml:"trigger_frame"`
+	StopFrame    string              `yaml:"stop_frame"`
+	Frames       map[string][]string `yaml:"frames"`
+	// MaxVWAPATR is how many ATRs of the 5-minute bars the price may be from
+	// the VWAP the way of a trade; 0 is off.
+	MaxVWAPATR float64 `yaml:"max_vwap_atr"`
+	// RSILimit is the highest RSI of the minute bars for a long, and 100 less
+	// it the lowest for a short; 0 is off.
+	RSILimit int `yaml:"rsi_limit"`
+	// EdgeATR is how many ATRs of 5m a buy must be under the top, and a sell
+	// over the bottom, of the last EdgeBars 5-minute bars or of the session
+	// when EdgeBars is 0. An EdgeATR of 0 is off.
+	EdgeATR  float64 `yaml:"edge_atr"`
+	EdgeBars int     `yaml:"edge_bars"`
+}
+
+// AdvisorSettings choose the AI model.
+type AdvisorSettings struct {
+	// Provider is claude, gemini or none. None is refused in live mode.
+	Provider       string `yaml:"provider"`
+	Model          string `yaml:"model"`
+	Effort         string `yaml:"effort"`
+	MinConfidence  int    `yaml:"min_confidence"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
+	// CooldownMinutes is the wait after the advisor refuses a side before it
+	// is asked of that side again. Zero asks every time.
+	CooldownMinutes int `yaml:"cooldown_minutes"`
+}
+
+// MT5Settings run the bridge.
+type MT5Settings struct {
+	Python string `yaml:"python"`
+	// Terminal is the terminal64.exe to open, when MetaTrader 5 does not find
+	// the one running by itself.
+	Terminal            string `yaml:"terminal"`
+	Bridge              string `yaml:"bridge"`
+	ServerOffsetMinutes int    `yaml:"server_offset_minutes"`
+	PollMillis          int    `yaml:"poll_millis"`
+	BacklogMinutes      int    `yaml:"backlog_minutes"`
+	DeviationPoints     int    `yaml:"deviation_points"`
+}
+
+// SimulateSettings tune the simulated fills.
+type SimulateSettings struct {
+	SlippagePoints int64 `yaml:"slippage_points"`
+}
+
+// Default is a cautious start: simulation, R$100 a trade, R$300 a day.
+func Default() Settings {
+	context := []string{"trend", "momentum", "structure"}
+	entry := []string{"trend", "momentum", "vwap"}
+	return Settings{
+		Mode: Simulation, Symbol: "auto", RollDays: 3, DataDir: "data",
+		Risk: RiskSettings{
+			RiskPerTrade: "100", MaxDailyLoss: "300", MaxContracts: 5, MaxTrades: 6, MaxConsecutiveLosses: 3,
+			RewardRisk: 3, CostPerContractSide: "0,25", ATRMultiplier: 1.5, MinStopPoints: 50, MaxStopPoints: 300,
+			PartialContracts: 1,
+		},
+		Session: SessionSettings{
+			Open: "09:00", Close: "18:25", NoEntryFirstMinutes: 15, NoEntryLastMinutes: 30, FlattenBeforeCloseMinutes: 10,
+			Blackouts: []string{}, Holidays: []string{},
+		},
+		Signals: SignalSettings{TriggerFrame: "1m", StopFrame: "5m", Frames: map[string][]string{
+			"60m": context, "30m": context, "15m": context,
+			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
+		}, MaxVWAPATR: 1, RSILimit: 70},
+		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30, CooldownMinutes: 5},
+		MT5:      MT5Settings{Python: `.venv\Scripts\python.exe`, Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
+		Simulate: SimulateSettings{SlippagePoints: 5},
+
+		CooldownMinutes: 5,
+	}
+}
+
+// Load reads a settings file. Unknown keys are refused, so a typo cannot
+// leave a limit at its default.
+func Load(path string) (Settings, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Settings{}, err
+	}
+	s := Default()
+	// The frames of the file replace the defaults, not merge into them: a
+	// frame left out is off.
+	s.Signals.Frames = nil
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&s); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if s.Signals.Frames == nil {
+		s.Signals.Frames = Default().Signals.Frames
+	}
+	if _, err := s.limits(); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := s.Validate(); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return s, nil
+}
+
+// Save writes the settings, replacing the file at once.
+func Save(path string, s Settings) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	raw, err := yaml.Marshal(s)
+	if err != nil {
+		return err
+	}
+	header := []byte("# winbot settings, written by the app: change them in its Settings tab. Amounts in reais. API keys are kept in the Windows Credential Manager, never here.\n")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".winbot-*.yaml")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(append(header, raw...))
+	cerr := tmp.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// Validate checks every setting.
+func (s Settings) Validate() error {
+	switch s.Mode {
+	case Simulation, Live, Replay:
+	default:
+		return fmt.Errorf("mode %q: use simulation, live or replay", s.Mode)
+	}
+	switch s.Advisor.Provider {
+	case "claude", "gemini":
+	case "none":
+		if s.Mode == Live {
+			return errors.New("live mode needs an advisor: claude or gemini")
+		}
+	default:
+		return fmt.Errorf("advisor %q: use claude, gemini or none", s.Advisor.Provider)
+	}
+	if s.Advisor.Provider == "gemini" && s.Advisor.Model == "" {
+		return errors.New("name the gemini model in advisor.model")
+	}
+	if s.Advisor.MinConfidence < 50 || s.Advisor.MinConfidence > 100 {
+		return errors.New("advisor.min_confidence must be from 50 to 100")
+	}
+	if s.Advisor.TimeoutSeconds < 1 || s.Advisor.TimeoutSeconds > 120 {
+		return errors.New("advisor.timeout_seconds must be from 1 to 120")
+	}
+	if s.Advisor.CooldownMinutes < 0 || s.Advisor.CooldownMinutes > 120 {
+		return errors.New("advisor.cooldown_minutes must be from 0 to 120")
+	}
+	if s.Signals.MaxVWAPATR < 0 || s.Signals.MaxVWAPATR > 10 {
+		return errors.New("signals.max_vwap_atr must be from 0 (off) to 10")
+	}
+	if s.Signals.EdgeATR < 0 || s.Signals.EdgeATR > 10 || s.Signals.EdgeBars < 0 || s.Signals.EdgeBars > 200 {
+		return errors.New("signals.edge_atr must be from 0 to 10 and signals.edge_bars from 0 to 200")
+	}
+	if s.Signals.RSILimit != 0 && (s.Signals.RSILimit < 50 || s.Signals.RSILimit > 100) {
+		return errors.New("signals.rsi_limit must be 0 (off) or from 50 to 100")
+	}
+	if s.Symbol != "auto" && !validSymbol(s.Symbol) {
+		return fmt.Errorf("symbol %q: use auto or a contract such as WING27", s.Symbol)
+	}
+	if s.RollDays < 0 || s.RollDays > 10 {
+		return errors.New("roll_days must be from 0 to 10")
+	}
+	if s.CooldownMinutes < 0 {
+		return errors.New("cooldown_minutes cannot be negative")
+	}
+	if s.MT5.PollMillis < 100 || s.MT5.BacklogMinutes < 0 || s.MT5.DeviationPoints < 0 {
+		return errors.New("mt5: poll_millis at least 100, backlog and deviation not negative")
+	}
+	if s.Simulate.SlippagePoints < 0 {
+		return errors.New("simulation.slippage_points cannot be negative")
+	}
+	if _, err := s.limits(); err != nil {
+		return err
+	}
+	if _, err := s.schedule(); err != nil {
+		return err
+	}
+	if _, _, _, err := s.rules(); err != nil {
+		return err
+	}
+	for name, changes := range s.Strategies {
+		if !strategyName.MatchString(name) {
+			return fmt.Errorf("strategy name %q: use letters, digits, dots and dashes", name)
+		}
+		base := s
+		base.Strategy, base.Strategies = "", nil
+		if _, err := Apply(base, changes); err != nil {
+			return fmt.Errorf("strategy %s: %w", name, err)
+		}
+	}
+	if _, ok := s.Strategies[s.Strategy]; s.Strategy != "" && !ok {
+		return fmt.Errorf("strategy %q is not saved", s.Strategy)
+	}
+	return nil
+}
+
+func validSymbol(s string) bool {
+	if len(s) != 6 || s[:3] != contract.Root {
+		return false
+	}
+	return s[4] >= '0' && s[4] <= '9' && s[5] >= '0' && s[5] <= '9' && s[3] >= 'A' && s[3] <= 'Z'
+}
+
+// Limits turns the risk settings into limits.
+func (s Settings) Limits() (risk.Limits, error) {
+	e, err := s.Selected()
+	if err != nil {
+		return risk.Limits{}, err
+	}
+	return e.limits()
+}
+
+func (s Settings) limits() (risk.Limits, error) {
+	parse := func(name, v string) (risk.Money, error) {
+		m, err := risk.ParseMoney(v)
+		if err != nil {
+			return 0, fmt.Errorf("risk.%s: %w", name, err)
+		}
+		return m, nil
+	}
+	var l risk.Limits
+	var err error
+	if l.RiskPerTrade, err = parse("risk_per_trade", s.Risk.RiskPerTrade); err != nil {
+		return l, err
+	}
+	if l.MaxDailyLoss, err = parse("max_daily_loss", s.Risk.MaxDailyLoss); err != nil {
+		return l, err
+	}
+	if l.CostPerContractSide, err = parse("cost_per_contract_side", s.Risk.CostPerContractSide); err != nil {
+		return l, err
+	}
+	l.MaxContracts, l.MaxTrades, l.MaxConsecutiveLosses = s.Risk.MaxContracts, s.Risk.MaxTrades, s.Risk.MaxConsecutiveLosses
+	l.RewardRisk, l.ATRMultiplier = s.Risk.RewardRisk, s.Risk.ATRMultiplier
+	l.MinStop, l.MaxStop = market.Points(s.Risk.MinStopPoints), market.Points(s.Risk.MaxStopPoints)
+	l.PartialR, l.PartialContracts = s.Risk.PartialR, s.Risk.PartialContracts
+	l.BreakevenR, l.TrailR = s.Risk.BreakevenR, s.Risk.TrailR
+	return l, l.Validate()
+}
+
+// Brasilia is the clock of B3. Brazil keeps no summer time since 2019.
+var Brasilia = time.FixedZone("BRT", -3*3600)
+
+// Schedule turns the session settings into a schedule.
+func (s Settings) Schedule() (session.Schedule, error) {
+	e, err := s.Selected()
+	if err != nil {
+		return session.Schedule{}, err
+	}
+	return e.schedule()
+}
+
+func (s Settings) schedule() (session.Schedule, error) {
+	x := s.Session
+	if x.NoEntryFirstMinutes < 0 || x.NoEntryLastMinutes < 0 || x.FlattenBeforeCloseMinutes < 0 {
+		return session.Schedule{}, errors.New("session minutes cannot be negative")
+	}
+	if x.FlattenBeforeCloseMinutes > x.NoEntryLastMinutes {
+		return session.Schedule{}, errors.New("session: entries must stop before the positions are flattened")
+	}
+	return session.New(Brasilia, x.Open, x.Close, minutes(x.NoEntryFirstMinutes), minutes(x.NoEntryLastMinutes), minutes(x.FlattenBeforeCloseMinutes), x.Blackouts, x.Holidays)
+}
+
+func minutes(n int) time.Duration { return time.Duration(n) * time.Minute }
+
+// Rules turns the signal settings into rules and frames.
+func (s Settings) Rules() (signal.Rules, market.Timeframe, market.Timeframe, error) {
+	e, err := s.Selected()
+	if err != nil {
+		return signal.Rules{}, 0, 0, err
+	}
+	return e.rules()
+}
+
+func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, error) {
+	rules := signal.Rules{Frames: map[market.Timeframe][]signal.Check{}}
+	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true,
+		signal.Cross: true, signal.Larry91: true, signal.OpeningRange: true, signal.Bollinger: true, signal.Donchian: true,
+		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true}
+	for name, checks := range s.Signals.Frames {
+		frame, err := market.ParseTimeframe(name)
+		if err != nil {
+			return rules, 0, 0, fmt.Errorf("signals.frames: %w", err)
+		}
+		if len(checks) == 0 {
+			return rules, 0, 0, fmt.Errorf("signals.frames.%s: name at least one sign", name)
+		}
+		for _, c := range checks {
+			if !known[signal.Check(c)] {
+				return rules, 0, 0, fmt.Errorf("signals.frames.%s: unknown sign %q", name, c)
+			}
+			rules.Frames[frame] = append(rules.Frames[frame], signal.Check(c))
+		}
+	}
+	if len(rules.Frames) == 0 {
+		return rules, 0, 0, errors.New("signals.frames: name at least one frame")
+	}
+	trigger, err := market.ParseTimeframe(s.Signals.TriggerFrame)
+	if err != nil {
+		return rules, 0, 0, fmt.Errorf("signals.trigger_frame: %w", err)
+	}
+	if trigger > market.M5 {
+		return rules, 0, 0, errors.New("signals.trigger_frame: trades are on 5m or less")
+	}
+	stop, err := market.ParseTimeframe(s.Signals.StopFrame)
+	if err != nil {
+		return rules, 0, 0, fmt.Errorf("signals.stop_frame: %w", err)
+	}
+	return rules, trigger, stop, nil
+}
+
+// SymbolOn is the contract to trade on a day.
+func (s Settings) SymbolOn(t time.Time) string {
+	if s.Symbol == "auto" {
+		return contract.Current(t.In(Brasilia), s.RollDays)
+	}
+	return s.Symbol
+}
+
+// Engine builds the config of the engine.
+func (s Settings) Engine(now time.Time) (application.Config, error) {
+	if err := s.Validate(); err != nil {
+		return application.Config{}, err
+	}
+	s, err := s.Selected()
+	if err != nil {
+		return application.Config{}, err
+	}
+	limits, _ := s.limits()
+	sched, _ := s.schedule()
+	rules, trigger, stop, _ := s.rules()
+	cfg := application.Config{
+		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
+		TriggerFrame: trigger, StopFrame: stop, MinConfidence: s.Advisor.MinConfidence,
+		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
+		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
+		Cooldown:        minutes(s.CooldownMinutes), HistoryBars: 300,
+		AdvisorCooldown: minutes(s.Advisor.CooldownMinutes),
+		Stretch: signal.Stretch{MaxVWAPATR: s.Signals.MaxVWAPATR, RSILimit: float64(s.Signals.RSILimit),
+			EdgeATR: s.Signals.EdgeATR, EdgeBars: s.Signals.EdgeBars},
+		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
+	}
+	if s.Mode == Replay {
+		cfg.PollEvery = 0
+	}
+	return cfg, nil
+}
+
+// With changes one setting of those a backtest tries, by its name in
+// winbot.yaml, and checks the settings. The frames are copied, so that the
+// settings it came from keep theirs.
+func (s *Settings) With(key, value string) error {
+	number := func() (float64, error) { return strconv.ParseFloat(strings.ReplaceAll(value, ",", "."), 64) }
+	whole := func() (int, error) { return strconv.Atoi(value) }
+	next := *s
+	var err error
+	switch key {
+	case "reward_risk":
+		next.Risk.RewardRisk, err = number()
+	case "atr_multiplier":
+		next.Risk.ATRMultiplier, err = number()
+	case "max_stop_points":
+		var n int
+		n, err = whole()
+		next.Risk.MaxStopPoints = int64(n)
+	case "min_stop_points":
+		var n int
+		n, err = whole()
+		next.Risk.MinStopPoints = int64(n)
+	case "strategy":
+		next.Strategy = value
+		if value == "none" {
+			next.Strategy = ""
+		}
+	case "blackouts":
+		next.Session.Blackouts = []string{}
+		if value != "none" {
+			next.Session.Blackouts = strings.Split(value, "+")
+		}
+	case "no_entry_first_minutes":
+		next.Session.NoEntryFirstMinutes, err = whole()
+	case "no_entry_last_minutes":
+		next.Session.NoEntryLastMinutes, err = whole()
+	case "max_contracts":
+		next.Risk.MaxContracts, err = whole()
+	case "breakeven_r":
+		next.Risk.BreakevenR, err = number()
+	case "trail_r":
+		next.Risk.TrailR, err = number()
+	case "partial_r":
+		next.Risk.PartialR, err = number()
+	case "partial_contracts":
+		next.Risk.PartialContracts, err = whole()
+	case "max_vwap_atr":
+		next.Signals.MaxVWAPATR, err = number()
+	case "edge_atr":
+		next.Signals.EdgeATR, err = number()
+	case "edge_bars":
+		next.Signals.EdgeBars, err = whole()
+	case "rsi_limit":
+		next.Signals.RSILimit, err = whole()
+	case "trigger_frame":
+		next.Signals.TriggerFrame = value
+	case "stop_frame":
+		next.Signals.StopFrame = value
+	case "cooldown_minutes":
+		next.CooldownMinutes, err = whole()
+	default:
+		frame, ok := strings.CutPrefix(key, "frames.")
+		if !ok {
+			return fmt.Errorf("%s cannot be tried", key)
+		}
+		frames := make(map[string][]string, len(s.Signals.Frames))
+		for k, v := range s.Signals.Frames {
+			frames[k] = v
+		}
+		if value == "off" {
+			delete(frames, frame)
+		} else {
+			frames[frame] = strings.Split(value, "+")
+		}
+		next.Signals.Frames = frames
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %q is not a number", key, value)
+	}
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	*s = next
+	return nil
+}

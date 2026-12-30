@@ -41,6 +41,15 @@ func TestCheckLayerRules(t *testing.T) {
 		{"similar folder name", "domain/asset/a.go", module + "/applications/x", false},
 		{"same folder name in another module", "domain/asset/a.go", "example.com/other/infrastructure", false},
 		{"testdata is ignored", "domain/testdata/a.go", module + "/infrastructure/http", false},
+
+		{"bot domain to bot application", "tools/winbot/domain/risk/a.go", module + "/tools/winbot/application", true},
+		{"bot domain to bot infrastructure", "tools/winbot/domain/risk/a.go", module + "/tools/winbot/infrastructure/mt5", true},
+		{"bot application to bot infrastructure", "tools/winbot/application/a.go", module + "/tools/winbot/infrastructure/mt5", true},
+		{"bot to the server", "tools/winbot/infrastructure/mt5/a.go", module + "/domain/chart", true},
+		{"server to the bot", "domain/chart/a.go", module + "/tools/winbot/domain/market", true},
+		{"bot application to bot domain", "tools/winbot/application/a.go", module + "/tools/winbot/domain/risk", false},
+		{"bot infrastructure to bot application", "tools/winbot/infrastructure/mt5/a.go", module + "/tools/winbot/application", false},
+		{"bot main to bot infrastructure", "tools/winbot/main.go", module + "/tools/winbot/infrastructure/mt5", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

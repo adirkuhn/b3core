@@ -1,0 +1,266 @@
+package risk_test
+
+import (
+	"errors"
+	"math"
+	"testing"
+
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
+)
+
+func limits() risk.Limits {
+	return risk.Limits{
+		RiskPerTrade:         risk.Reais(100),
+		MaxDailyLoss:         risk.Reais(300),
+		MaxContracts:         10,
+		MaxTrades:            5,
+		MaxConsecutiveLosses: 3,
+		RewardRisk:           3,
+		CostPerContractSide:  risk.Cents(25),
+		ATRMultiplier:        1.5,
+		MinStop:              50,
+		MaxStop:              300,
+	}
+}
+
+func TestMoneyFormat(t *testing.T) {
+	tests := map[risk.Money]string{risk.Reais(1234) + 56: "R$ 1.234,56", -risk.Cents(5): "-R$ 0,05", 0: "R$ 0,00"}
+	for m, want := range tests {
+		if got := m.String(); got != want {
+			t.Errorf("String(%d) = %q, want %q", m, got, want)
+		}
+	}
+}
+
+func TestParseMoney(t *testing.T) {
+	tests := map[string]risk.Money{"100": risk.Reais(100), "250,50": risk.Reais(250) + 50, "1.000,5": risk.Reais(1000) + 50, "12.34": risk.Reais(12) + 34}
+	for in, want := range tests {
+		got, err := risk.ParseMoney(in)
+		if err != nil || got != want {
+			t.Errorf("ParseMoney(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "-5", "abc", "1,234"} {
+		if _, err := risk.ParseMoney(bad); err == nil {
+			t.Errorf("ParseMoney(%q) error = nil", bad)
+		}
+	}
+}
+
+func TestPlanLongSizesByRisk(t *testing.T) {
+	plan, err := risk.Propose(limits(), risk.Day{}, signal.Long, 130000, 60)
+	if err != nil {
+		t.Fatalf("Propose() error = %v", err)
+	}
+	// Stop: 60 × 1.5 = 90 points. Risk of a contract: 90 × R$0,20 + 2 × R$0,25 = R$18,50.
+	// R$100 / R$18,50 = 5 contracts.
+	if plan.Stop != 129910 || plan.Contracts != 5 {
+		t.Errorf("plan = %+v, want stop 129910 and 5 contracts", plan)
+	}
+	// Net reward must be 3 × the net risk: target points t with
+	// t × 20 − 50 ≥ 3 × 1850 → t ≥ 280, already on a step.
+	if plan.Target != 130280 {
+		t.Errorf("target = %d, want 130280", plan.Target)
+	}
+	if plan.Risk != risk.Cents(1850)*5 || plan.Reward < 3*plan.Risk {
+		t.Errorf("risk %v reward %v, want R$92,50 and at least 3×", plan.Risk, plan.Reward)
+	}
+}
+
+func TestPlanShortMirrors(t *testing.T) {
+	plan, err := risk.Propose(limits(), risk.Day{}, signal.Short, 130000, 60)
+	if err != nil {
+		t.Fatalf("Propose() error = %v", err)
+	}
+	if plan.Stop != 130090 || plan.Target != 129720 {
+		t.Errorf("plan = %+v, want stop 130090 and target 129720", plan)
+	}
+}
+
+func TestStopIsClamped(t *testing.T) {
+	plan, err := risk.Propose(limits(), risk.Day{}, signal.Long, 130000, 10)
+	if err != nil {
+		t.Fatalf("Propose() error = %v", err)
+	}
+	if plan.Stop != 129950 {
+		t.Errorf("stop = %d, want the minimum of 50 points", plan.Stop)
+	}
+	plan, _ = risk.Propose(limits(), risk.Day{}, signal.Long, 130000, 1000)
+	if plan.Stop != 129700 {
+		t.Errorf("stop = %d, want the maximum of 300 points", plan.Stop)
+	}
+}
+
+func TestRemainingDailyLossShrinksSize(t *testing.T) {
+	day := risk.Day{Realized: -risk.Reais(250)} // R$50 left
+	plan, err := risk.Propose(limits(), day, signal.Long, 130000, 60)
+	if err != nil {
+		t.Fatalf("Propose() error = %v", err)
+	}
+	if plan.Contracts != 2 { // R$50 / R$18,50
+		t.Errorf("contracts = %d, want 2", plan.Contracts)
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	tests := []struct {
+		name string
+		edit func(*risk.Limits, *risk.Day) (market.Points, float64)
+		want error
+	}{
+		{"halted", func(_ *risk.Limits, d *risk.Day) (market.Points, float64) { d.Halted = true; return 130000, 60 }, risk.ErrHalted},
+		{"daily loss used", func(_ *risk.Limits, d *risk.Day) (market.Points, float64) {
+			d.Realized = -risk.Reais(300)
+			return 130000, 60
+		}, risk.ErrDailyLoss},
+		{"too little left", func(_ *risk.Limits, d *risk.Day) (market.Points, float64) {
+			d.Realized = -risk.Reais(290)
+			return 130000, 60
+		}, risk.ErrTooSmall},
+		{"trades", func(_ *risk.Limits, d *risk.Day) (market.Points, float64) { d.Trades = 5; return 130000, 60 }, risk.ErrMaxTrades},
+		{"losses in a row", func(_ *risk.Limits, d *risk.Day) (market.Points, float64) { d.ConsecutiveLosses = 3; return 130000, 60 }, risk.ErrConsecutiveLosses},
+		{"risk too small", func(l *risk.Limits, _ *risk.Day) (market.Points, float64) {
+			l.RiskPerTrade = risk.Reais(5)
+			return 130000, 60
+		}, risk.ErrTooSmall},
+		{"no ATR", func(_ *risk.Limits, _ *risk.Day) (market.Points, float64) { return 130000, math.NaN() }, risk.ErrNoVolatility},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, d := limits(), risk.Day{}
+			entry, atr := tt.edit(&l, &d)
+			if _, err := risk.Propose(l, d, signal.Long, entry, atr); !errors.Is(err, tt.want) {
+				t.Errorf("Propose() error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	if _, err := risk.Propose(limits(), risk.Day{}, signal.None, 130000, 60); err == nil {
+		t.Error("Propose(None) error = nil")
+	}
+}
+
+func TestValidateLimits(t *testing.T) {
+	if err := limits().Validate(); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+	bad := []func(*risk.Limits){
+		func(l *risk.Limits) { l.RiskPerTrade = 0 },
+		func(l *risk.Limits) { l.MaxDailyLoss = 0 },
+		func(l *risk.Limits) { l.MaxDailyLoss = risk.Reais(50) }, // less than one trade
+		func(l *risk.Limits) { l.MaxContracts = 0 },
+		func(l *risk.Limits) { l.RewardRisk = 0.5 },
+		func(l *risk.Limits) { l.MinStop = 0 },
+		func(l *risk.Limits) { l.MaxStop = 40 },
+		func(l *risk.Limits) { l.ATRMultiplier = 0 },
+		func(l *risk.Limits) { l.MaxTrades = 0 },
+		func(l *risk.Limits) { l.CostPerContractSide = -1 },
+	}
+	for i, edit := range bad {
+		l := limits()
+		edit(&l)
+		if err := l.Validate(); err == nil {
+			t.Errorf("case %d: Validate() error = nil", i)
+		}
+	}
+}
+
+func TestDailyLossHit(t *testing.T) {
+	l := limits()
+	if risk.DailyLossHit(l, risk.Day{Realized: -risk.Reais(200)}, -risk.Reais(99)) {
+		t.Error("hit at R$299 of loss")
+	}
+	if !risk.DailyLossHit(l, risk.Day{Realized: -risk.Reais(200)}, -risk.Reais(100)) {
+		t.Error("not hit at R$300 of loss")
+	}
+}
+
+func TestDayRecord(t *testing.T) {
+	var d risk.Day
+	d = d.Record(-risk.Reais(10))
+	d = d.Record(-risk.Reais(10))
+	if d.ConsecutiveLosses != 2 || d.Trades != 2 || d.Realized != -risk.Reais(20) {
+		t.Errorf("day = %+v", d)
+	}
+	d = d.Record(risk.Reais(30))
+	if d.ConsecutiveLosses != 0 || d.Realized != risk.Reais(10) {
+		t.Errorf("day = %+v", d)
+	}
+}
+
+func partialLimits() risk.Limits {
+	l := limits()
+	l.MinStop, l.MaxStop, l.MaxContracts, l.RewardRisk = 80, 80, 2, 2
+	l.PartialR, l.PartialContracts = 1, 1
+	return l
+}
+
+func TestAPartialClosesSomeContractsAtItsRewardAndTheRestGoesToTheTarget(t *testing.T) {
+	p, err := risk.Propose(partialLimits(), risk.Day{}, signal.Long, 130000, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 80 points cost R$ 16,50 a contract with costs; the partial nets that
+	// once, the target twice; the stop of the rest moves to cover the costs.
+	want := risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129920, Target: 130170, Contracts: 2,
+		Risk: 2 * 1650, Reward: 1650 + 3350, Partial: 130085, PartialContracts: 1, Breakeven: 130005}
+	if p != want {
+		t.Errorf("plan = %+v\nwant   %+v", p, want)
+	}
+	short, _ := risk.Propose(partialLimits(), risk.Day{}, signal.Short, 130000, 50)
+	if short.Partial != 129915 || short.Breakeven != 129995 {
+		t.Errorf("short = %+v", short)
+	}
+}
+
+func TestOneContractTradesWithoutAPartial(t *testing.T) {
+	l := partialLimits()
+	l.RiskPerTrade = risk.Reais(20)
+	p, err := risk.Propose(l, risk.Day{}, signal.Long, 130000, 50)
+	if err != nil || p.Contracts != 1 || p.PartialContracts != 0 || p.Partial != 0 || p.Reward != 3350 {
+		t.Errorf("plan = %+v, %v", p, err)
+	}
+}
+
+func TestAPartialMustComeBeforeTheTargetAndLeaveAContract(t *testing.T) {
+	for name, change := range map[string]func(*risk.Limits){
+		"at the target":      func(l *risk.Limits) { l.PartialR = 2 },
+		"negative":           func(l *risk.Limits) { l.PartialR = -1 },
+		"every contract":     func(l *risk.Limits) { l.PartialContracts = 2 },
+		"no contract":        func(l *risk.Limits) { l.PartialContracts = 0 },
+		"negative contracts": func(l *risk.Limits) { l.PartialR, l.PartialContracts = 0, -1 },
+	} {
+		l := partialLimits()
+		change(&l)
+		if l.Validate() == nil {
+			t.Errorf("%s: a partial %v of %d contracts at %v was taken", name, l.PartialR, l.PartialContracts, l.RewardRisk)
+		}
+	}
+	if err := partialLimits().Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTheStopMovesToBreakevenAndTrailsAtItsReward(t *testing.T) {
+	l := limits()
+	l.BreakevenR, l.TrailR = 1.5, 2
+	p, err := risk.Propose(l, risk.Day{}, signal.Long, 130000, 100)
+	if err != nil || p.BreakevenR != 1.5 || p.TrailR != 2 || p.Breakeven != 130005 {
+		t.Errorf("plan = %+v, %v", p, err)
+	}
+	if off, _ := risk.Propose(limits(), risk.Day{}, signal.Long, 130000, 100); off.Breakeven != 0 || off.BreakevenR != 0 || off.TrailR != 0 {
+		t.Errorf("plan without them = %+v", off)
+	}
+	for name, change := range map[string]func(*risk.Limits){
+		"breakeven at the target": func(l *risk.Limits) { l.BreakevenR = 3 },
+		"trail at the target":     func(l *risk.Limits) { l.TrailR = 3 },
+		"negative":                func(l *risk.Limits) { l.BreakevenR = -1 },
+	} {
+		l := limits()
+		change(&l)
+		if l.Validate() == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}

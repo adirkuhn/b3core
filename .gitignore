@@ -25,6 +25,10 @@ dist/
 
 # Downloaded B3 data
 /data/
+
+# The trading bot's own settings, journal and recorded market data
+winbot.yaml
+tools/winbot/data/
 COTAHIST*.TXT
 COTAHIST*.ZIP
 

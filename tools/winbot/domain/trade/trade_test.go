@@ -1,0 +1,178 @@
+package trade_test
+
+import (
+	"math"
+	"testing"
+	"time"
+
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
+)
+
+var t0 = time.Date(2026, 12, 29, 13, 0, 0, 0, time.UTC)
+
+func long() trade.Position {
+	return trade.Position{Plan: risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129900, Target: 130300, Contracts: 2}, OpenedAt: t0}
+}
+
+func short() trade.Position {
+	return trade.Position{Plan: risk.Plan{Side: signal.Short, Entry: 130000, Stop: 130100, Target: 129700, Contracts: 2}, OpenedAt: t0}
+}
+
+func q(bid, ask market.Points) market.Tick {
+	return market.Tick{At: t0.Add(time.Minute), Bid: bid, Ask: ask, Last: bid}
+}
+
+func TestSimulatedExits(t *testing.T) {
+	tests := []struct {
+		name   string
+		pos    trade.Position
+		tick   market.Tick
+		exit   market.Points
+		reason trade.ExitReason
+		closed bool
+	}{
+		{"long holds", long(), q(130000, 130005), 0, "", false},
+		{"long stop", long(), q(129900, 129905), 129895, trade.ExitStop, true},
+		{"long gap through the stop", long(), q(129850, 129855), 129845, trade.ExitStop, true},
+		{"long target", long(), q(130300, 130305), 130300, trade.ExitTarget, true},
+		{"short holds", short(), q(129995, 130000), 0, "", false},
+		{"short stop", short(), q(130095, 130100), 130105, trade.ExitStop, true},
+		{"short target", short(), q(129695, 129700), 129700, trade.ExitTarget, true},
+	}
+	for _, tt := range tests {
+		exit, reason, closed := tt.pos.SimulatedExit(tt.tick, 5)
+		if closed != tt.closed || exit != tt.exit || reason != tt.reason {
+			t.Errorf("%s: SimulatedExit() = %d %q %v, want %d %q %v", tt.name, exit, reason, closed, tt.exit, tt.reason, tt.closed)
+		}
+	}
+}
+
+func TestOpenResult(t *testing.T) {
+	// Long 2 at 130000, bid 130050: 50 points × R$0,20 × 2 less 2 × 2 × R$0,25.
+	got := long().OpenResult(q(130050, 130055), risk.Cents(25))
+	if want := risk.Cents(2000 - 100); got != want {
+		t.Errorf("OpenResult() = %v, want %v", got, want)
+	}
+}
+
+func TestClose(t *testing.T) {
+	tr := long().Close(t0.Add(time.Hour), 130300, trade.ExitTarget, risk.Cents(25))
+	if tr.Net != risk.Cents(12000-100) || tr.ExitReason != trade.ExitTarget || !tr.Win() {
+		t.Errorf("Close() = %+v", tr)
+	}
+}
+
+func TestStats(t *testing.T) {
+	trades := []trade.Trade{{Net: risk.Reais(300)}, {Net: -risk.Reais(100)}, {Net: -risk.Reais(100)}, {Net: risk.Reais(300)}, {Net: -risk.Reais(100)}}
+	s := trade.Summarize(trades)
+	if s.Trades != 5 || s.Wins != 2 || s.Losses != 3 {
+		t.Fatalf("Summarize() = %+v", s)
+	}
+	if s.Net != risk.Reais(300) || s.GrossProfit != risk.Reais(600) || s.GrossLoss != risk.Reais(300) {
+		t.Errorf("money = %+v", s)
+	}
+	if s.AverageWin != risk.Reais(300) || s.AverageLoss != risk.Reais(100) {
+		t.Errorf("averages = %v %v", s.AverageWin, s.AverageLoss)
+	}
+	if math.Abs(s.WinRate-40) > 1e-9 || math.Abs(s.LossRate-60) > 1e-9 {
+		t.Errorf("rates = %v %v", s.WinRate, s.LossRate)
+	}
+	if math.Abs(s.ProfitFactor-2) > 1e-9 || math.Abs(s.Payoff-3) > 1e-9 {
+		t.Errorf("factor %v payoff %v", s.ProfitFactor, s.Payoff)
+	}
+	// Peak R$300, then down to R$100: R$200 of drawdown.
+	if s.MaxDrawdown != risk.Reais(200) || s.Best != risk.Reais(300) || s.Worst != -risk.Reais(100) {
+		t.Errorf("drawdown %v best %v worst %v", s.MaxDrawdown, s.Best, s.Worst)
+	}
+	if empty := trade.Summarize(nil); empty.Trades != 0 || empty.WinRate != 0 {
+		t.Errorf("empty = %+v", empty)
+	}
+}
+
+func withPartial() trade.Position {
+	return trade.Position{Plan: risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129920, Target: 130170, Contracts: 2,
+		Risk: 3300, Partial: 130085, PartialContracts: 1, Breakeven: 130005}, OpenedAt: t0}
+}
+
+func TestThePartialClosesSomeContractsAndMovesTheStopToBreakeven(t *testing.T) {
+	cost := risk.Cents(25)
+	p := withPartial()
+	if p.PartialDue(q(130080, 130085)) {
+		t.Error("partial due before its price")
+	}
+	if !p.PartialDue(q(130085, 130090)) {
+		t.Fatal("partial not due at its price")
+	}
+	p = p.TakePartial(t0.Add(time.Minute), 130085, cost)
+	if p.PartialDue(q(130100, 130105)) {
+		t.Error("partial taken twice")
+	}
+	if p.Contracts() != 1 || p.Stop() != 130005 || p.Banked != 1650 {
+		t.Errorf("after the partial: %d contracts, stop %d, banked %d", p.Contracts(), p.Stop(), p.Banked)
+	}
+	// Back to the entry with its costs: the rest closes at no loss.
+	exit, reason, ok := p.SimulatedExit(q(130005, 130010), 0)
+	if !ok || exit != 130005 {
+		t.Fatalf("exit = %d %s %v", exit, reason, ok)
+	}
+	tr := p.Close(t0.Add(2*time.Minute), exit, reason, cost)
+	if tr.ExitReason != trade.ExitBreakeven || tr.Net != 1650+50 || tr.Plan.Contracts != 2 {
+		t.Errorf("trade = %s %d, %d contracts", tr.ExitReason, tr.Net, tr.Plan.Contracts)
+	}
+	if open := p.OpenResult(q(130170, 130175), cost); open != 1650+3350 {
+		t.Errorf("open result at the target = %d", open)
+	}
+	if tr := p.Close(t0, 130170, trade.ExitTarget, cost); tr.Net != 1650+3350 || math.Abs(tr.R()-5000.0/3300) > 1e-9 {
+		t.Errorf("at the target: %d, R %.2f", tr.Net, tr.R())
+	}
+}
+
+func TestAStopBeforeThePartialLosesEveryContract(t *testing.T) {
+	p := withPartial()
+	exit, reason, ok := p.SimulatedExit(q(129920, 129925), 0)
+	tr := p.Close(t0, exit, reason, risk.Cents(25))
+	if !ok || tr.ExitReason != trade.ExitStop || tr.Net != -3300 {
+		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
+	}
+}
+
+func moving() trade.Position {
+	return trade.Position{Plan: risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129900, Target: 130300, Contracts: 1,
+		Risk: 2050, Breakeven: 130005, BreakevenR: 1.5, TrailR: 2}, OpenedAt: t0}
+}
+
+func TestTheStopMovesToBreakevenThenTrailsTheBestPrice(t *testing.T) {
+	p := moving()
+	for _, step := range []struct {
+		bid, stop market.Points
+	}{{130100, 129900}, {130150, 130005}, {130120, 130005}, {130200, 130100}, {130260, 130160}, {130200, 130160}} {
+		p = p.Track(q(step.bid, step.bid+5))
+		if p.Stop() != step.stop {
+			t.Errorf("at %d the stop is %d, want %d", step.bid, p.Stop(), step.stop)
+		}
+	}
+	exit, reason, ok := p.SimulatedExit(q(130160, 130165), 0)
+	if tr := p.Close(t0, exit, reason, risk.Cents(25)); !ok || tr.ExitReason != trade.ExitTrail || tr.Net <= 0 {
+		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
+	}
+	// A short mirrors it.
+	s := trade.Position{Plan: risk.Plan{Side: signal.Short, Entry: 130000, Stop: 130100, Target: 129700, Contracts: 1,
+		Breakeven: 129995, BreakevenR: 1.5, TrailR: 2}}
+	if s = s.Track(q(129845, 129850)); s.Stop() != 129995 {
+		t.Errorf("short stop at 1.5R = %d", s.Stop())
+	}
+	if s = s.Track(q(129790, 129795)); s.Stop() != 129895 {
+		t.Errorf("short stop trailed = %d", s.Stop())
+	}
+}
+
+func TestBackToBreakevenEndsAtNoLoss(t *testing.T) {
+	p := moving().Track(q(130150, 130155))
+	exit, reason, ok := p.SimulatedExit(q(130005, 130010), 0)
+	if tr := p.Close(t0, exit, reason, risk.Cents(25)); !ok || tr.ExitReason != trade.ExitBreakeven || tr.Net != 50 {
+		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
+	}
+}

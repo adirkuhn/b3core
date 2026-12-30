@@ -1,0 +1,183 @@
+// Package trade follows an open position to its exit and sums up the closed
+// trades.
+package trade
+
+import (
+	"time"
+
+	"github.com/adirkuhn/b3core/tools/winbot/domain/advice"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
+)
+
+// ExitReason tells why a position closed.
+type ExitReason string
+
+// The exits.
+const (
+	ExitStop      ExitReason = "stop"
+	ExitBreakeven ExitReason = "breakeven" // the stop moved to the entry
+	ExitTrail     ExitReason = "trailing stop"
+	ExitTarget    ExitReason = "target"
+	ExitDailyLoss ExitReason = "daily loss"
+	ExitSession   ExitReason = "end of session"
+	ExitManual    ExitReason = "by hand"
+	ExitBroker    ExitReason = "closed in the broker"
+)
+
+// Position is an open trade.
+type Position struct {
+	ID       string
+	Symbol   string
+	Plan     risk.Plan
+	OpenedAt time.Time
+	// Live is true when the position is in the broker, not simulated.
+	Live bool
+	// MaxFavorable and MaxAdverse are the most points the position went in
+	// its favour and against it while open.
+	MaxFavorable, MaxAdverse market.Points
+	// Context is why the bot entered.
+	Context *Context
+	// Taken is the contracts the partial closed, at PartialExit and
+	// PartialAt, for Banked net.
+	Taken       int
+	PartialExit market.Points
+	PartialAt   time.Time
+	Banked      risk.Money
+	// StopSent is the stop the broker holds.
+	StopSent market.Points
+}
+
+// Contracts is how many contracts are still open.
+func (p Position) Contracts() int { return p.Plan.Contracts - p.Taken }
+
+// Stop is where the open contracts stop: the first stop, the breakeven once
+// the partial is taken or the trade went BreakevenR in favour, or a stop
+// behind the best price once it went TrailR, whichever is the closest.
+func (p Position) Stop() market.Points {
+	stop, _ := p.stop()
+	return stop
+}
+
+func (p Position) stop() (market.Points, ExitReason) {
+	sign := market.Points(p.Plan.Side)
+	stop, why := p.Plan.Stop, ExitStop
+	tighter := func(s market.Points, r ExitReason) {
+		if (s-stop)*sign > 0 {
+			stop, why = s, r
+		}
+	}
+	risked := float64(p.Plan.StopPoints())
+	if p.Taken > 0 || p.Plan.BreakevenR > 0 && float64(p.MaxFavorable) >= p.Plan.BreakevenR*risked {
+		tighter(p.Plan.Breakeven, ExitBreakeven)
+	}
+	if p.Plan.TrailR > 0 && float64(p.MaxFavorable) >= p.Plan.TrailR*risked {
+		tighter(p.Plan.Entry+sign*(p.MaxFavorable-p.Plan.StopPoints()), ExitTrail)
+	}
+	return stop, why
+}
+
+// PartialDue tells whether a tick reaches the partial not taken yet.
+func (p Position) PartialDue(t market.Tick) bool {
+	if p.Plan.PartialContracts <= 0 || p.Taken > 0 {
+		return false
+	}
+	price := p.exitPrice(t)
+	return price > 0 && (price-p.Plan.Partial)*market.Points(p.Plan.Side) >= 0
+}
+
+// TakePartial closes the contracts of the partial at a price.
+func (p Position) TakePartial(at time.Time, exit market.Points, costPerSide risk.Money) Position {
+	p.Taken, p.PartialExit, p.PartialAt = p.Plan.PartialContracts, exit, at
+	p.Banked = risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Taken, costPerSide)
+	return p
+}
+
+// Context is the decision to enter: what every sign read, how volatile the
+// market was and what the advisor answered.
+type Context struct {
+	// Why sums up the decision in one line.
+	Why   string
+	Votes []signal.Vote
+	Score int
+	// ATR is of the stop frame; StopPoints the distance to the stop.
+	ATR, StopPoints market.Points
+	Advice          *advice.Advice
+}
+
+// Track notes how far a tick takes the position in its favour and against it.
+func (p Position) Track(t market.Tick) Position {
+	price := p.exitPrice(t)
+	if price == 0 {
+		return p
+	}
+	move := (price - p.Plan.Entry) * market.Points(p.Plan.Side)
+	p.MaxFavorable = max(p.MaxFavorable, move)
+	p.MaxAdverse = max(p.MaxAdverse, -move)
+	return p
+}
+
+// exitPrice is the price the position closes at: the bid for a long, the ask
+// for a short, or the last trade when the book is empty.
+func (p Position) exitPrice(t market.Tick) market.Points {
+	if p.Plan.Side == signal.Long && t.Bid > 0 {
+		return t.Bid
+	}
+	if p.Plan.Side == signal.Short && t.Ask > 0 {
+		return t.Ask
+	}
+	return t.Last
+}
+
+// SimulatedExit tells whether a tick reaches the stop or the target. A stop
+// fills slippage points worse than the price that reached it; a target is a
+// limit order and fills at its price.
+func (p Position) SimulatedExit(t market.Tick, slippage market.Points) (market.Points, ExitReason, bool) {
+	price, sign := p.exitPrice(t), market.Points(p.Plan.Side)
+	switch {
+	case (price-p.Stop())*sign <= 0:
+		return price - sign*slippage, ExitStop, true
+	case (price-p.Plan.Target)*sign >= 0:
+		return p.Plan.Target, ExitTarget, true
+	}
+	return 0, "", false
+}
+
+// OpenResult is the net money of the position if it closed at the tick.
+func (p Position) OpenResult(t market.Tick, costPerSide risk.Money) risk.Money {
+	return p.Banked + risk.Result(p.Plan.Side, p.Plan.Entry, p.exitPrice(t), p.Contracts(), costPerSide)
+}
+
+// ExitAt is the price a market order closing the position would get.
+func (p Position) ExitAt(t market.Tick) market.Points { return p.exitPrice(t) }
+
+// Close turns the position into a closed trade.
+func (p Position) Close(at time.Time, exit market.Points, reason ExitReason, costPerSide risk.Money) Trade {
+	if reason == ExitStop {
+		_, reason = p.stop()
+	}
+	return Trade{Position: p, ClosedAt: at, Exit: exit, ExitReason: reason,
+		Net: p.Banked + risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Contracts(), costPerSide)}
+}
+
+// Trade is a closed position.
+type Trade struct {
+	Position
+	ClosedAt   time.Time
+	Exit       market.Points
+	ExitReason ExitReason
+	// Net is the result with costs.
+	Net risk.Money
+}
+
+// Win tells whether the trade made money.
+func (t Trade) Win() bool { return t.Net > 0 }
+
+// R is the result in units of the risk taken: -1 is a full stop.
+func (t Trade) R() float64 {
+	if t.Plan.Risk <= 0 {
+		return 0
+	}
+	return float64(t.Net) / float64(t.Plan.Risk)
+}

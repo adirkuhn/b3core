@@ -18,6 +18,10 @@ var forbidden = map[string][]string{
 	"application": {"infrastructure"},
 }
 
+// botTree holds the trading bot, a program of its own with the same layers.
+// It and the server never import each other.
+const botTree = "tools/winbot"
+
 // Violation is an import that a layer is not allowed to have.
 type Violation struct {
 	File   string
@@ -39,17 +43,22 @@ func Check(fsys fs.FS, module string) ([]Violation, error) {
 			}
 			return nil
 		}
-		banned := forbidden[topFolder(file)]
-		if path.Ext(file) != ".go" || len(banned) == 0 {
+		if path.Ext(file) != ".go" {
 			return nil
 		}
+		tree, layer := layerOf(file)
+		banned := forbidden[layer]
 		imports, err := importsOf(fsys, file)
 		if err != nil {
 			return err
 		}
 		for _, imported := range imports {
 			local, ok := strings.CutPrefix(imported, module+"/")
-			if ok && slices.Contains(banned, topFolder(local)) {
+			if !ok {
+				continue
+			}
+			importedTree, importedLayer := layerOf(local)
+			if inBot(tree) != inBot(importedTree) || (importedTree == tree && slices.Contains(banned, importedLayer)) {
 				violations = append(violations, Violation{File: file, Import: imported})
 			}
 		}
@@ -77,6 +86,19 @@ func importsOf(fsys fs.FS, file string) ([]string, error) {
 	}
 	return imports, nil
 }
+
+// layerOf names the tree of a path, the bot or the server (""), and its layer.
+func layerOf(file string) (tree, layer string) {
+	if rest, ok := strings.CutPrefix(file, botTree+"/"); ok {
+		return botTree, topFolder(rest)
+	}
+	if file == botTree {
+		return botTree, ""
+	}
+	return "", topFolder(file)
+}
+
+func inBot(tree string) bool { return tree == botTree }
 
 func topFolder(file string) string {
 	folder, _, _ := strings.Cut(file, "/")

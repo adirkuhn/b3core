@@ -1,0 +1,241 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/adirkuhn/b3core/tools/winbot/application"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
+	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/recording"
+)
+
+var brt = time.FixedZone("BRT", -3*3600)
+
+// session is a recorded rising market: bars of every frame up to 11:00 and
+// an hour of ticks after it.
+type session struct{ ticks []market.Tick }
+
+func (s *session) History(_ context.Context, _ string, frame market.Timeframe, n int) ([]market.Bar, error) {
+	end := time.Date(2026, 12, 29, 11, 0, 0, 0, brt)
+	out := make([]market.Bar, n)
+	price := market.Points(130000)
+	for i := range n {
+		move := market.Points(30)
+		if i%5 >= 3 {
+			move = -20
+		}
+		open := price
+		price += move
+		b := market.Bar{Start: end.Add(-time.Duration(n-i) * frame.Duration()), Frame: frame, Open: open, Close: price, Volume: 100}
+		if price > open {
+			b.High, b.Low = price+5, open
+		} else {
+			b.High, b.Low = open, price-5
+		}
+		out[i] = b
+	}
+	return out, nil
+}
+
+func (s *session) Ticks(context.Context, string) ([]market.Tick, error) {
+	t := s.ticks
+	s.ticks = nil
+	return t, nil
+}
+
+func record(t *testing.T, dataDir string) {
+	t.Helper()
+	start := time.Date(2026, 12, 29, 11, 0, 0, 0, brt)
+	s := &session{}
+	bars, _ := s.History(context.Background(), "", market.M1, 300)
+	price := bars[len(bars)-1].Close
+	for i := range 3600 {
+		if i%3 == 2 {
+			price -= 5
+		} else {
+			price += 5
+		}
+		s.ticks = append(s.ticks, market.Tick{At: start.Add(time.Duration(i) * time.Second), Last: price, Bid: price - 5, Ask: price, Volume: int64(1 + i/30)})
+	}
+	rec, err := recording.NewRecorder(s, filepath.Join(dataDir, "recordings"), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []market.Timeframe{market.M1, market.M5, market.M15, market.M30, market.H1} {
+		_, _ = rec.History(context.Background(), "WING27", f, 300)
+	}
+	_, _ = rec.Ticks(context.Background(), "WING27")
+	_ = rec.Close()
+}
+
+func TestInitThenReplay(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "winbot.yaml")
+	var out bytes.Buffer
+	if err := run([]string{"init", "-config", path}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"init", "-config", path}, nil, &out); err == nil {
+		t.Error("init overwrote the settings")
+	}
+	s, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.DataDir = filepath.Join(dir, "data")
+	s.Advisor.Provider = "none"
+	// The recording is a straight run, which the limits of a stretch skip.
+	s.Signals.MaxVWAPATR, s.Signals.RSILimit = 0, 0
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s.DataDir)
+
+	out.Reset()
+	if err := run([]string{"replay", "-config", path, "-day", "2026-12-29"}, nil, &out); err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	got := out.String()
+	var checks, entries int
+	first := strings.SplitN(got, "\n", 2)[0]
+	if _, err := fmt.Sscanf(first, "Replay of 2026-12-29 on WING27: %d checks, %d entries.", &checks, &entries); err != nil || entries == 0 {
+		t.Fatalf("replay output:\n%s", got)
+	}
+	// Every entry closed, the last at the end of the replay.
+	if closed := strings.Count(got, "→"); closed != entries {
+		t.Errorf("%d trades closed of %d entries:\n%s", closed, entries, got)
+	}
+	if _, err := os.Stat(filepath.Join(s.DataDir, "recordings", "2026-12-29", "ticks.csv")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	if err := run([]string{"dance"}, nil, &bytes.Buffer{}); err == nil {
+		t.Error("unknown command accepted")
+	}
+}
+
+// The first start writes the settings, so that everything is set in the app.
+func TestFirstStartWritesTheSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "winbot.yaml")
+	err := run([]string{"-config", path, "-no-screen"}, strings.NewReader(""), &bytes.Buffer{})
+	if err == nil {
+		t.Fatal("started without an advisor key")
+	}
+	if _, statErr := config.Load(path); statErr != nil {
+		t.Errorf("no settings written: %v", statErr)
+	}
+}
+
+func TestTheReplayTellsWhyItDidNotEnter(t *testing.T) {
+	ds := []application.Decision{
+		{Outcome: application.OutcomeSkipped, Reason: "the signs do not all agree", Against: []string{"1m volume: none (volume 3, average 9)", "5m trend: none (x)"}},
+		{Outcome: application.OutcomeSkipped, Reason: "the signs do not all agree", Against: []string{"1m volume: none (volume 2, average 9)"}},
+		{Outcome: application.OutcomeSkipped, Reason: "stretched: RSI of 1m 75.0 past its limit"},
+		{Outcome: application.OutcomeOpened},
+	}
+	got := whyNot(ds)
+	for _, want := range []string{"the signs do not all agree 2", "stretched: RSI of 1m 1", "1m volume 2", "5m trend 1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("whyNot() = %q, lacks %q", got, want)
+		}
+	}
+}
+
+func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "winbot.yaml")
+	s := config.Default()
+	s.DataDir = filepath.Join(dir, "data")
+	s.Advisor.Provider = "claude" // the backtest leaves the advisor out
+	s.Signals.MaxVWAPATR, s.Signals.RSILimit = 0, 0
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s.DataDir)
+	_ = os.MkdirAll(filepath.Join(s.DataDir, "recordings", "notes"), 0o700)
+
+	var out bytes.Buffer
+	err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31",
+		"-try", "reward_risk=1,5", "-try", "reward_risk=2 max_stop_points=450"}, nil, &out)
+	if err != nil {
+		t.Fatalf("backtest: %v\n%s", err, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{"Backtest of 1 day from 2026-12-29 to 2026-12-29", "without the advisor",
+		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By month (net, then the sum from the first month)", "2026-12", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	var trades int
+	for _, line := range strings.Split(got, "\n") {
+		if strings.HasPrefix(line, "current ") {
+			_, _ = fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(line, "current")), "%d", &trades)
+		}
+	}
+	if trades == 0 {
+		t.Errorf("no trades in the current settings:\n%s", got)
+	}
+	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31", "-try", "risk_per_trade=1"}, nil, &out); err == nil {
+		t.Error("a setting that cannot be tried was taken")
+	}
+}
+
+func TestThePastDaysAreTheSessionsBeforeTodayWithTheirContract(t *testing.T) {
+	s := config.Default()
+	s.Session.Holidays = []string{"2026-12-25"}
+	days, err := pastDays(s, 8, time.Date(2026, 12, 30, 15, 0, 0, 0, brt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(days) == 0 || days[0].Date != "2026-11-04" || days[len(days)-1].Date != "2026-12-29" {
+		t.Fatalf("days = %v .. %v", days[0], days[len(days)-1])
+	}
+	contracts := map[string]bool{}
+	for _, d := range days {
+		if d.Date == "2026-12-25" || d.Date == "2026-12-26" {
+			t.Errorf("%s is no session", d.Date)
+		}
+		if !d.Close.After(d.Open) || d.Open.In(brt).Format("15:04") != s.Session.Open {
+			t.Errorf("%s opens %v and closes %v", d.Date, d.Open, d.Close)
+		}
+		contracts[d.Symbol] = true
+	}
+	if !contracts["WINZ26"] || !contracts["WING27"] {
+		t.Errorf("contracts = %v, want the roll from WINZ26 to WING27", contracts)
+	}
+	if _, err := pastDays(s, 0, time.Now()); err == nil {
+		t.Error("0 weeks taken")
+	}
+}
+
+func TestTheBacktestComparesTheStrategiesSaved(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "winbot.yaml")
+	s := config.Default()
+	s.DataDir = filepath.Join(dir, "data")
+	s.Signals.MaxVWAPATR, s.Signals.RSILimit = 0, 0
+	s.Strategies = map[string]string{"near": "reward_risk=1,5", "far": "reward_risk=2"}
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s.DataDir)
+	var out bytes.Buffer
+	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-29", "-to", "2026-12-29", "-strategies"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nstrategy=far ", "\nstrategy=near "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+}
