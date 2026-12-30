@@ -571,3 +571,26 @@ func TestNoEntryOpensWithoutABookOnBothSides(t *testing.T) {
 		}
 	}
 }
+
+func TestATradeHeldLongerThanItsBarsCloses(t *testing.T) {
+	cfg := config(t)
+	cfg.MaxHold = 8 * time.Minute
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	pos := r.engine.State().Position
+	if pos == nil {
+		t.Fatalf("no trade, last decision %+v", r.journal.last())
+	}
+	tk := lastTick(r)
+	tk.At = pos.OpenedAt.Add(7 * time.Minute)
+	r.feed.batches = [][]market.Tick{{tk}}
+	if st := r.run(t); st.Position == nil {
+		t.Fatal("closed before its bars")
+	}
+	tk.At = pos.OpenedAt.Add(8 * time.Minute)
+	r.feed.batches = [][]market.Tick{{tk}}
+	st := r.run(t)
+	if st.Position != nil || len(r.journal.trades) != 1 || r.journal.trades[0].ExitReason != trade.ExitTime {
+		t.Fatalf("position %+v trades %+v", st.Position, r.journal.trades)
+	}
+}

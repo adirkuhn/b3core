@@ -52,8 +52,11 @@ type Config struct {
 	// for a short, for a bar of TriggerFrame; and enters there, or not at
 	// all.
 	EntryOnBreak bool
-	// Just tunes the sign just.
-	Just signal.JustRule
+	// Just tunes the sign just, and Velez the sign velez.
+	Just  signal.JustRule
+	Velez signal.VelezRule
+	// MaxHold, above 0, closes a position held this long at the market.
+	MaxHold time.Duration
 	// MinConfidence is the least confidence of the advisor, from 0 to 100.
 	MinConfidence  int
 	AdvisorTimeout time.Duration
@@ -537,6 +540,8 @@ func (e *Engine) manage(ctx context.Context) {
 		e.halt(haltDailyLoss)
 	case e.cfg.Schedule.MustFlatten(e.clock.Now()):
 		e.closePosition(ctx, trade.ExitSession)
+	case e.cfg.MaxHold > 0 && !e.clock.Now().Before(e.pos.OpenedAt.Add(e.cfg.MaxHold)):
+		e.closePosition(ctx, trade.ExitTime)
 	}
 }
 
@@ -579,7 +584,7 @@ func (e *Engine) input() signal.Input {
 		in.Bars[f] = s.View()
 	}
 	in.Levels = e.levels()
-	in.Just = e.cfg.Just
+	in.Just, in.Velez = e.cfg.Just, e.cfg.Velez
 	return in
 }
 

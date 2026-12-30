@@ -108,6 +108,23 @@ that (one stop further when a level is missing); at the first the stop of the
 rest moves to the entry with its costs, and at the second to the first. It
 takes no `partial_r`; `max_contracts: 3` gives a contract a target.
 
+`velez` reads the SMA 20 and the SMA 200 of its frame. In a squeeze the two
+are close and flat with the price near them, within `signals.velez_tight`
+ATRs (1 by default), in one of the `signals.velez_bars` bars before the last
+(6). Out of it, position 1, it buys a bar of power closed over both: an
+elephant (a green at least 1.5 times the usual range, closed in its top
+third), a bottoming tail (a lower wick twice the body), or a green closed
+over the opens of the reds right before it; and sells the mirror under both.
+In a hockey stick the SMA 20 is at least `signals.velez_wide` ATRs (3) from
+the SMA 200 and the price 1.5 ATRs past the SMA 20; position 3 buys the
+tail or the green that turns it after a fall, and sells the turn after a
+rise. Between the two averages, the trap zone, it never trades.
+`signals.velez_position` is 1, 3 or both (1 by default). Its frame needs 215
+bars, as the 5-minute bars of three sessions.
+
+`risk.max_bars`, above 0, closes a position at the market once it was held
+that many bars of the trigger frame.
+
 `risk.target_points` and `risk.partial_points`, above 0, place the target
 and the partial at those points from the entry, as the order strategies of
 a chart platform do in ticks (a tick of the mini index is 5 points):
@@ -218,14 +235,16 @@ winbot backtest -from 2026-11-04 -to 2026-12-29 -try "reward_risk=2" -try "trigg
 The fetch reads the trades of each day the terminal still has, and builds
 four ticks a minute from the minute bars of older days, marked `synthetic`:
 their results are an estimate, and their 5 and 30 second bars are not real.
-Days already recorded stay. The backtest never asks the advisor: it measures
+Days already recorded stay. `-weeks` goes up to 105, two years, as far as
+the terminal still has the contracts. The backtest never asks the advisor: it measures
 the signs and the risk. Each `-try` changes settings by their names in
 winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
-`max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`,
+`max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`, `max_bars`,
 `risk_per_trade`, `max_daily_loss`, `daily_target`, `max_trades`, `max_consecutive_losses`,
 `target_mode`, `stop_mode`, `first_candle`,
 `breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
-`edge_atr`, `edge_bars`,
+`edge_atr`, `edge_bars`, `entry`, `just_percent`, `just_bars`, `just_mode`,
+`velez_position`, `velez_tight`, `velez_wide`, `velez_bars`, `stop_offset_points`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
 `cooldown_minutes`, `no_entry_first_minutes`, `no_entry_last_minutes`,
 `blackouts=11:00-12:00+15:00-16:00` or `blackouts=none`, and

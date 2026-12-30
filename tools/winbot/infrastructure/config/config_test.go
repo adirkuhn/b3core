@@ -445,3 +445,24 @@ func TestTheStopBehindTheBarBeforeTheLastAndALadderOfTargets(t *testing.T) {
 		t.Error("a negative offset was taken")
 	}
 }
+
+func TestTheSignVelezAndTheExitAfterBars(t *testing.T) {
+	at := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	cfg, err := config.Default().Engine(at)
+	if err != nil || cfg.MaxHold != 0 || cfg.Velez != (signal.VelezRule{Position: 1, Tight: 1, Wide: 3, Bars: 6}) {
+		t.Fatalf("default = %v %+v, %v", cfg.MaxHold, cfg.Velez, err)
+	}
+	s, err := config.Apply(config.Default(), "trigger_frame=5m frames.5m=velez velez_position=both velez_tight=0,5 velez_wide=4 velez_bars=3 max_bars=8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = s.Engine(at)
+	if err != nil || cfg.MaxHold != 40*time.Minute || cfg.Velez != (signal.VelezRule{Tight: 0.5, Wide: 4, Bars: 3}) {
+		t.Errorf("velez = %v %+v, %v", cfg.MaxHold, cfg.Velez, err)
+	}
+	for _, bad := range []string{"velez_position=2", "velez_tight=-1", "velez_wide=0", "velez_bars=0", "max_bars=-1"} {
+		if _, err := config.Apply(config.Default(), bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}

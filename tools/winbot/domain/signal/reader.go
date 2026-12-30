@@ -44,6 +44,7 @@ type readingKey struct {
 	lastBar, lastMinute market.Bar
 	levels              Levels
 	just                JustRule
+	velez               VelezRule
 	checks              string
 }
 
@@ -59,7 +60,7 @@ func NewReader() *Reader { return &Reader{kept: map[market.Timeframe]keptReading
 func (r *Reader) Assess(in Input, rules Rules) Assessment {
 	return assess(in, rules, func(frame market.Timeframe, checks []Check, vwap float64) FrameReading {
 		bars := in.Bars[frame]
-		key := readingKey{bars: len(bars), session: len(in.Session), levels: in.Levels, just: in.Just, checks: joined(checks)}
+		key := readingKey{bars: len(bars), session: len(in.Session), levels: in.Levels, just: in.Just, velez: in.Velez, checks: joined(checks)}
 		if len(bars) > 0 {
 			key.lastBar = bars[len(bars)-1]
 		}
@@ -83,7 +84,7 @@ func (r *Reader) Assess(in Input, rules Rules) Assessment {
 				return v
 			}
 		}
-		reading := readBy(frame, bars, in.Session, in.Levels, in.Just, vwap, checks, known)
+		reading := readBy(frame, bars, in.Session, in.Levels, in.tuning(), vwap, checks, known)
 		r.kept[frame] = keptReading{key: key, reading: reading}
 		return reading
 	})

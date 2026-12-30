@@ -151,6 +151,9 @@ type RiskSettings struct {
 	// StopOffsetPoints is how many points further than a tick behind its
 	// level or bar the stop is.
 	StopOffsetPoints int `yaml:"stop_offset_points"`
+	// MaxBars, above 0, closes a position at the market once it was held
+	// this many bars of the trigger frame.
+	MaxBars int `yaml:"max_bars"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -195,6 +198,15 @@ type SignalSettings struct {
 	JustPercent float64 `yaml:"just_percent"`
 	JustBars    int     `yaml:"just_bars"`
 	JustMode    string  `yaml:"just_mode"`
+	// VelezPosition is the setups the sign velez reads: 1, out of a squeeze
+	// of the SMA 20 and the SMA 200; 3, the turn of a hockey stick; or both.
+	// VelezTight is the most ATRs the averages and the price are apart in a
+	// squeeze, VelezWide the least the averages are apart in a hockey stick,
+	// and VelezBars how many bars before the last a squeeze counts.
+	VelezPosition string  `yaml:"velez_position"`
+	VelezTight    float64 `yaml:"velez_tight"`
+	VelezWide     float64 `yaml:"velez_wide"`
+	VelezBars     int     `yaml:"velez_bars"`
 }
 
 // AdvisorSettings choose the AI model.
@@ -247,7 +259,8 @@ func Default() Settings {
 			"60m": context, "30m": context, "15m": context,
 			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
 		}, MaxVWAPATR: 1, RSILimit: 70, Side: "both", FirstCandle: "5m",
-			Entry: "close", JustPercent: 1, JustBars: 12, JustMode: "break"},
+			Entry: "close", JustPercent: 1, JustBars: 12, JustMode: "break",
+			VelezPosition: "1", VelezTight: 1, VelezWide: 3, VelezBars: 6},
 		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30, CooldownMinutes: 5},
 		MT5:      MT5Settings{Python: `.venv\Scripts\python.exe`, Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
 		Simulate: SimulateSettings{SlippagePoints: 5},
@@ -358,6 +371,18 @@ func (s Settings) Validate() error {
 	}
 	if s.Signals.JustPercent < 0 || s.Signals.JustPercent > 20 || s.Signals.JustBars < 1 || s.Signals.JustBars > 200 {
 		return errors.New("signals.just_percent must be from 0 to 20 and signals.just_bars from 1 to 200")
+	}
+	switch s.Signals.VelezPosition {
+	case "1", "3", "both":
+	default:
+		return fmt.Errorf("signals.velez_position %q: use 1, 3 or both", s.Signals.VelezPosition)
+	}
+	if s.Signals.VelezTight <= 0 || s.Signals.VelezTight > 10 || s.Signals.VelezWide <= 0 || s.Signals.VelezWide > 20 ||
+		s.Signals.VelezBars < 1 || s.Signals.VelezBars > 100 {
+		return errors.New("signals.velez_tight must be over 0 and up to 10, signals.velez_wide over 0 and up to 20, and signals.velez_bars from 1 to 100")
+	}
+	if s.Risk.MaxBars < 0 || s.Risk.MaxBars > 500 {
+		return errors.New("risk.max_bars must be from 0 to 500")
 	}
 	if s.Signals.EdgeATR < 0 || s.Signals.EdgeATR > 10 || s.Signals.EdgeBars < 0 || s.Signals.EdgeBars > 200 {
 		return errors.New("signals.edge_atr must be from 0 to 10 and signals.edge_bars from 0 to 200")
@@ -510,7 +535,7 @@ func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, err
 	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true,
 		signal.Cross: true, signal.Larry91: true, signal.OpeningRange: true, signal.Bollinger: true, signal.Donchian: true,
 		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true,
-		signal.LevelBreak: true, signal.LevelReject: true, signal.UpBar: true, signal.UpBarClose: true, signal.Just: true, signal.LevelBar: true}
+		signal.LevelBreak: true, signal.LevelReject: true, signal.UpBar: true, signal.UpBarClose: true, signal.Just: true, signal.LevelBar: true, signal.Velez: true}
 	for name, checks := range s.Signals.Frames {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
@@ -590,8 +615,11 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 			EdgeATR: s.Signals.EdgeATR, EdgeBars: s.Signals.EdgeBars},
 		EntryOnBreak: s.Signals.Entry == "break",
 		Just:         signal.JustRule{Percent: s.Signals.JustPercent, Bars: s.Signals.JustBars, Confirm: s.Signals.JustMode == "confirm"},
-		Side:         map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
-		PollEvery:    time.Duration(s.MT5.PollMillis) * time.Millisecond,
+		Velez: signal.VelezRule{Position: map[string]int{"1": 1, "3": 3}[s.Signals.VelezPosition],
+			Tight: s.Signals.VelezTight, Wide: s.Signals.VelezWide, Bars: s.Signals.VelezBars},
+		MaxHold:   time.Duration(s.Risk.MaxBars) * time.Duration(trigger),
+		Side:      map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
+		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
 	}
 	if s.Mode == Replay {
 		cfg.PollEvery = 0
@@ -667,6 +695,16 @@ func (s *Settings) With(key, value string) error {
 		next.Signals.JustBars, err = whole()
 	case "just_mode":
 		next.Signals.JustMode = value
+	case "velez_position":
+		next.Signals.VelezPosition = value
+	case "velez_tight":
+		next.Signals.VelezTight, err = number()
+	case "velez_wide":
+		next.Signals.VelezWide, err = number()
+	case "velez_bars":
+		next.Signals.VelezBars, err = whole()
+	case "max_bars":
+		next.Risk.MaxBars, err = whole()
 	case "breakeven_r":
 		next.Risk.BreakevenR, err = number()
 	case "trail_r":

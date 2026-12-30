@@ -123,7 +123,7 @@ func split(v string) []string {
 }
 
 // signNames are the signs a frame may be read by, in the order of its boxes.
-var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback", "cross", "larry91", "orb", "bollinger", "donchian", "rsi2", "vwap_touch", "rsi_break", "level_break", "level_reject", "upbar", "upbar_close", "just", "level_bar"}
+var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback", "cross", "larry91", "orb", "bollinger", "donchian", "rsi2", "vwap_touch", "rsi_break", "level_break", "level_reject", "upbar", "upbar_close", "just", "level_bar", "velez"}
 
 // boxes is how many boxes a frame row has: on or off, then one a sign.
 var boxes = 1 + len(signNames)
@@ -257,6 +257,7 @@ var fields = func() []field {
 		whole64("Risk", "partial in points (0 = by R)", "risk.partial_points", true, func(s *config.Settings) *int64 { return &s.Risk.PartialPoints }),
 		number("Risk", "stop to breakeven at R (0 = off)", "risk.breakeven_r", func(s *config.Settings) *float64 { return &s.Risk.BreakevenR }),
 		number("Risk", "trailing stop from R (0 = off)", "risk.trail_r", func(s *config.Settings) *float64 { return &s.Risk.TrailR }),
+		whole("Risk", "close after trigger bars (0 = off)", "risk.max_bars", false, func(s *config.Settings) *int { return &s.Risk.MaxBars }),
 		whole("Risk", "partial: contracts closed", "risk.partial_contracts", true, func(s *config.Settings) *int { return &s.Risk.PartialContracts }),
 
 		text("Session", "open (HH:MM)", "session.open", func(s *config.Settings) *string { return &s.Session.Open }),
@@ -278,6 +279,10 @@ var fields = func() []field {
 		plainNumber("Signals", "just: % from yesterday's close", "signals.just_percent", func(s *config.Settings) *float64 { return &s.Signals.JustPercent }),
 		whole("Signals", "just: bars of the bottom/top", "signals.just_bars", false, func(s *config.Settings) *int { return &s.Signals.JustBars }),
 		choice("Signals", "just: enter", "signals.just_mode", []string{"break", "confirm"}, func(s *config.Settings) *string { return &s.Signals.JustMode }),
+		choice("Signals", "velez: position", "signals.velez_position", []string{"1", "3", "both"}, func(s *config.Settings) *string { return &s.Signals.VelezPosition }),
+		plainNumber("Signals", "velez: squeeze, ATRs apart", "signals.velez_tight", func(s *config.Settings) *float64 { return &s.Signals.VelezTight }),
+		plainNumber("Signals", "velez: hockey stick, ATRs apart", "signals.velez_wide", func(s *config.Settings) *float64 { return &s.Signals.VelezWide }),
+		whole("Signals", "velez: bars a squeeze counts", "signals.velez_bars", false, func(s *config.Settings) *int { return &s.Signals.VelezBars }),
 		whole("Signals", "stretch: RSI 1m limit (0 = off)", "signals.rsi_limit", false, func(s *config.Settings) *int { return &s.Signals.RSILimit }),
 	}
 	for _, frame := range market.Frames {

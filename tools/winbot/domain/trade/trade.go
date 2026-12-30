@@ -22,6 +22,7 @@ const (
 	ExitTarget    ExitReason = "target"
 	ExitDailyLoss ExitReason = "daily loss"
 	ExitSession   ExitReason = "end of session"
+	ExitTime      ExitReason = "held its bars"
 	ExitManual    ExitReason = "by hand"
 	ExitBroker    ExitReason = "closed in the broker"
 )
