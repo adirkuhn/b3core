@@ -186,7 +186,7 @@ func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
 	if trades == 0 {
 		t.Errorf("no trades in the current settings:\n%s", got)
 	}
-	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31", "-try", "risk_per_trade=1"}, nil, &out); err == nil {
+	if err := run([]string{"backtest", "-config", path, "-from", "2026-12-01", "-to", "2026-12-31", "-try", "magic_number=1"}, nil, &out); err == nil {
 		t.Error("a setting that cannot be tried was taken")
 	}
 }

@@ -288,7 +288,7 @@ func TestAStrategySavedChangesTheSettingsItRuns(t *testing.T) {
 		"unknown":       func(s *config.Settings) { s.Strategy = "nope" },
 		"bad change":    func(s *config.Settings) { s.Strategies["bad"] = "reward_risk=0" },
 		"bad name":      func(s *config.Settings) { s.Strategies["a b/c"] = "reward_risk=2" },
-		"not a setting": func(s *config.Settings) { s.Strategies["x"] = "risk_per_trade=1" },
+		"not a setting": func(s *config.Settings) { s.Strategies["x"] = "magic_number=1" },
 	} {
 		s := got
 		s.Strategies = map[string]string{"ok": "reward_risk=2"}
@@ -333,5 +333,22 @@ func TestATryChangesTheStrategyItNames(t *testing.T) {
 	}
 	if got, _ := config.Try(s, "reward_risk=2"); got.Risk.RewardRisk != 2 {
 		t.Errorf("a try without a strategy = %v", got.Risk.RewardRisk)
+	}
+}
+
+func TestTheMoneyAndTheLimitsOfADayCanBeTried(t *testing.T) {
+	s, err := config.Apply(config.Default(), "risk_per_trade=150 max_daily_loss=450,50 max_trades=4 max_consecutive_losses=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.Limits()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.RiskPerTrade != risk.Reais(150) || l.MaxDailyLoss != risk.Cents(45050) || l.MaxTrades != 4 || l.MaxConsecutiveLosses != 2 {
+		t.Errorf("limits = %+v", l)
+	}
+	if _, err := config.Apply(config.Default(), "risk_per_trade=abc"); err == nil {
+		t.Error("a risk that is not money was taken")
 	}
 }

@@ -553,6 +553,16 @@ func (s *Settings) With(key, value string) error {
 		next.Session.NoEntryLastMinutes, err = whole()
 	case "max_contracts":
 		next.Risk.MaxContracts, err = whole()
+	case "risk_per_trade":
+		_, err = risk.ParseMoney(value)
+		next.Risk.RiskPerTrade = value
+	case "max_daily_loss":
+		_, err = risk.ParseMoney(value)
+		next.Risk.MaxDailyLoss = value
+	case "max_trades":
+		next.Risk.MaxTrades, err = whole()
+	case "max_consecutive_losses":
+		next.Risk.MaxConsecutiveLosses, err = whole()
 	case "target_points":
 		var n int
 		n, err = whole()

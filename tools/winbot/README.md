@@ -173,6 +173,7 @@ Days already recorded stay. The backtest never asks the advisor: it measures
 the signs and the risk. Each `-try` changes settings by their names in
 winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`,
+`risk_per_trade`, `max_daily_loss`, `max_trades`, `max_consecutive_losses`,
 `breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
 `edge_atr`, `edge_bars`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
