@@ -59,6 +59,14 @@ of too few contracts to keep one goes without it. In live mode the partial is
 a market order the bot sends; if the bot stops before it, the first stop and
 target still hold in MetaTrader 5.
 
+`risk.target_points` and `risk.partial_points`, above 0, place the target
+and the partial at those points from the entry, as the order strategies of
+a chart platform do in ticks (a tick of the mini index is 5 points):
+`min_stop_points=80 max_stop_points=80 max_contracts=2 target_points=200
+partial_points=50 partial_contracts=1` is 2 contracts, a loss of 16 ticks,
+one out at 10 ticks and the other at 40 with the stop at breakeven.
+`signals.side` trades both ways, or only long or short.
+
 With `risk.breakeven_r` above 0, the stop moves to the entry with its costs
 once the trade went that many stops in favour; with `risk.trail_r` above 0,
 it follows the best price one stop behind from that many stops. In live mode
@@ -165,7 +173,8 @@ Days already recorded stay. The backtest never asks the advisor: it measures
 the signs and the risk. Each `-try` changes settings by their names in
 winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`,
-`breakeven_r`, `trail_r`, `edge_atr`, `edge_bars`,
+`breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
+`edge_atr`, `edge_bars`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
 `cooldown_minutes`, `no_entry_first_minutes`, `no_entry_last_minutes`,
 `blackouts=11:00-12:00+15:00-16:00` or `blackouts=none`, and

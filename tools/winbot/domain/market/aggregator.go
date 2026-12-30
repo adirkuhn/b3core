@@ -7,6 +7,7 @@ import "time"
 type Aggregator struct {
 	frame   Timeframe
 	current Bar
+	end     time.Time
 	open    bool
 	// closed is the start of the last bar closed: a tick of it or before
 	// came too late and is ignored.
@@ -23,6 +24,11 @@ func NewAggregator(frame Timeframe) *Aggregator { return &Aggregator{frame: fram
 // Add takes a tick and returns the bar it closed, if any. A tick older than the
 // bar being built is ignored.
 func (a *Aggregator) Add(t Tick) []Bar {
+	// Most ticks fall in the bar being built: no need to find their start.
+	if a.open && !t.At.Before(a.current.Start) && t.At.Before(a.end) {
+		a.take(t)
+		return nil
+	}
 	start := t.At.Truncate(a.frame.Duration())
 	if a.open && start.Before(a.current.Start) || !a.closed.IsZero() && !start.After(a.closed) {
 		return nil
@@ -34,13 +40,17 @@ func (a *Aggregator) Add(t Tick) []Bar {
 	}
 	if !a.open {
 		a.current = Bar{Start: start, Frame: a.frame, Open: t.Last, High: t.Last, Low: t.Last, Close: t.Last}
-		a.open = true
+		a.end, a.open = a.current.End(), true
 	}
+	a.take(t)
+	return closed
+}
+
+func (a *Aggregator) take(t Tick) {
 	a.current.High = max(a.current.High, t.Last)
 	a.current.Low = min(a.current.Low, t.Last)
 	a.current.Close = t.Last
 	a.current.Volume += t.Volume
-	return closed
 }
 
 // CloseUntil closes the bar being built when its time and LateTicks are over

@@ -9,6 +9,7 @@ import (
 
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
 )
 
@@ -295,5 +296,20 @@ func TestAStrategySavedChangesTheSettingsItRuns(t *testing.T) {
 		if s.Validate() == nil {
 			t.Errorf("%s was taken", name)
 		}
+	}
+}
+
+func TestTheOrderStrategyInPointsAndTheSide(t *testing.T) {
+	s := config.Default()
+	s, err := config.Apply(s, "side=short min_stop_points=80 max_stop_points=80 max_contracts=2 target_points=200 partial_points=50 partial_contracts=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || cfg.Side != signal.Short || cfg.Limits.TargetPoints != 200 || cfg.Limits.PartialPoints != 50 {
+		t.Errorf("engine = %+v, %v", cfg.Limits, err)
+	}
+	if err := s.With("side", "up"); err == nil {
+		t.Error("a bad side was taken")
 	}
 }

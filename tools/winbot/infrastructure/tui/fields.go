@@ -249,6 +249,8 @@ var fields = func() []field {
 		whole64("Risk", "stop: minimum points", "risk.min_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MinStopPoints }),
 		whole64("Risk", "stop: maximum points", "risk.max_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
 		number("Risk", "partial at R (0 = off)", "risk.partial_r", func(s *config.Settings) *float64 { return &s.Risk.PartialR }),
+		whole64("Risk", "target in points (0 = by reward)", "risk.target_points", true, func(s *config.Settings) *int64 { return &s.Risk.TargetPoints }),
+		whole64("Risk", "partial in points (0 = by R)", "risk.partial_points", true, func(s *config.Settings) *int64 { return &s.Risk.PartialPoints }),
 		number("Risk", "stop to breakeven at R (0 = off)", "risk.breakeven_r", func(s *config.Settings) *float64 { return &s.Risk.BreakevenR }),
 		number("Risk", "trailing stop from R (0 = off)", "risk.trail_r", func(s *config.Settings) *float64 { return &s.Risk.TrailR }),
 		whole("Risk", "partial: contracts closed", "risk.partial_contracts", true, func(s *config.Settings) *int { return &s.Risk.PartialContracts }),
@@ -263,6 +265,7 @@ var fields = func() []field {
 
 		choice("Signals", "trigger frame", "signals.trigger_frame", []string{"5s", "30s", "1m", "5m"}, func(s *config.Settings) *string { return &s.Signals.TriggerFrame }),
 		choice("Signals", "stop frame", "signals.stop_frame", frameNames, func(s *config.Settings) *string { return &s.Signals.StopFrame }),
+		choice("Signals", "side", "signals.side", []string{"both", "long", "short"}, func(s *config.Settings) *string { return &s.Signals.Side }),
 		plainNumber("Signals", "stretch: ATRs of 5m from VWAP (0 = off)", "signals.max_vwap_atr", func(s *config.Settings) *float64 { return &s.Signals.MaxVWAPATR }),
 		plainNumber("Signals", "top/bottom: ATRs of 5m away (0 = off)", "signals.edge_atr", func(s *config.Settings) *float64 { return &s.Signals.EdgeATR }),
 		whole("Signals", "top/bottom: 5m bars (0 = session)", "signals.edge_bars", false, func(s *config.Settings) *int { return &s.Signals.EdgeBars }),

@@ -41,6 +41,9 @@ type Limits struct {
 	// BreakevenR × its stop in favour, and follows the best price a stop
 	// behind once it went TrailR × its stop. 0 turns each off.
 	BreakevenR, TrailR float64
+	// TargetPoints and PartialPoints, when above 0, place the target and the
+	// partial at those points from the entry instead of by their reward.
+	TargetPoints, PartialPoints market.Points
 }
 
 // Validate refuses limits that would not hold the risk.
@@ -74,6 +77,12 @@ func (l Limits) Validate() error {
 		return errors.New("the moves of the stop cannot be negative")
 	case l.BreakevenR >= l.RewardRisk || l.TrailR >= l.RewardRisk:
 		return errors.New("the stop must move before the target")
+	case l.TargetPoints < 0 || l.PartialPoints < 0 || l.TargetPoints > 0 && l.TargetPoints < market.TickSize:
+		return fmt.Errorf("the target and the partial in points are 0 or at least %d", market.TickSize)
+	case l.PartialPoints > 0 && l.TargetPoints > 0 && l.PartialPoints >= l.TargetPoints:
+		return errors.New("the partial must come before the target")
+	case l.PartialPoints > 0 && (l.PartialContracts < 1 || l.PartialContracts >= l.MaxContracts):
+		return errors.New("the partial closes at least one contract and keeps one")
 	case l.PartialR > 0 && (l.PartialContracts < 1 || l.PartialContracts >= l.MaxContracts):
 		return errors.New("the partial closes at least one contract and keeps one")
 	}
@@ -172,6 +181,9 @@ func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr fl
 	// The net gain must be RewardRisk × the net loss.
 	need := math.Ceil((l.RewardRisk*float64(lossEach) + float64(costs)) / float64(PointValue))
 	target := market.RoundUp(market.Points(need))
+	if l.TargetPoints > 0 {
+		target = market.RoundUp(l.TargetPoints)
+	}
 
 	allowed := min(l.RiskPerTrade, l.MaxDailyLoss+d.Realized)
 	contracts := min(int(allowed/lossEach), l.MaxContracts)
@@ -193,8 +205,11 @@ func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr fl
 	if l.BreakevenR > 0 || l.TrailR > 0 {
 		p.Breakeven, p.BreakevenR, p.TrailR = even, l.BreakevenR, l.TrailR
 	}
-	if l.PartialR > 0 && contracts > l.PartialContracts {
+	if (l.PartialR > 0 || l.PartialPoints > 0) && contracts > l.PartialContracts {
 		partial := market.RoundUp(market.Points(math.Ceil((l.PartialR*float64(lossEach) + float64(costs)) / float64(PointValue))))
+		if l.PartialPoints > 0 {
+			partial = market.RoundUp(l.PartialPoints)
+		}
 		p.Partial, p.PartialContracts, p.Breakeven = entry+sign*partial, l.PartialContracts, even
 		p.Reward = (Money(partial)*PointValue-costs)*Money(l.PartialContracts) + gainEach*Money(contracts-l.PartialContracts)
 	}

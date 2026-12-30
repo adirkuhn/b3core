@@ -111,6 +111,11 @@ type RiskSettings struct {
 	// favour, and trails the best price a stop behind from TrailR; 0 is off.
 	BreakevenR float64 `yaml:"breakeven_r"`
 	TrailR     float64 `yaml:"trail_r"`
+	// TargetPoints and PartialPoints place the target and the partial at
+	// fixed points from the entry instead of by reward_risk and partial_r;
+	// 0 is off.
+	TargetPoints  int64 `yaml:"target_points"`
+	PartialPoints int64 `yaml:"partial_points"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -126,9 +131,11 @@ type SessionSettings struct {
 
 // SignalSettings name the signs each frame is read by.
 type SignalSettings struct {
-	TriggerFrame string              `yaml:"trigger_frame"`
-	StopFrame    string              `yaml:"stop_frame"`
-	Frames       map[string][]string `yaml:"frames"`
+	TriggerFrame string `yaml:"trigger_frame"`
+	StopFrame    string `yaml:"stop_frame"`
+	// Side is the only way trades open: both, long or short.
+	Side   string              `yaml:"side"`
+	Frames map[string][]string `yaml:"frames"`
 	// MaxVWAPATR is how many ATRs of the 5-minute bars the price may be from
 	// the VWAP the way of a trade; 0 is off.
 	MaxVWAPATR float64 `yaml:"max_vwap_atr"`
@@ -191,7 +198,7 @@ func Default() Settings {
 		Signals: SignalSettings{TriggerFrame: "1m", StopFrame: "5m", Frames: map[string][]string{
 			"60m": context, "30m": context, "15m": context,
 			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
-		}, MaxVWAPATR: 1, RSILimit: 70},
+		}, MaxVWAPATR: 1, RSILimit: 70, Side: "both"},
 		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30, CooldownMinutes: 5},
 		MT5:      MT5Settings{Python: `.venv\Scripts\python.exe`, Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
 		Simulate: SimulateSettings{SlippagePoints: 5},
@@ -285,6 +292,11 @@ func (s Settings) Validate() error {
 	if s.Signals.MaxVWAPATR < 0 || s.Signals.MaxVWAPATR > 10 {
 		return errors.New("signals.max_vwap_atr must be from 0 (off) to 10")
 	}
+	switch s.Signals.Side {
+	case "both", "long", "short":
+	default:
+		return fmt.Errorf("signals.side %q: use both, long or short", s.Signals.Side)
+	}
 	if s.Signals.EdgeATR < 0 || s.Signals.EdgeATR > 10 || s.Signals.EdgeBars < 0 || s.Signals.EdgeBars > 200 {
 		return errors.New("signals.edge_atr must be from 0 to 10 and signals.edge_bars from 0 to 200")
 	}
@@ -371,6 +383,7 @@ func (s Settings) limits() (risk.Limits, error) {
 	l.MinStop, l.MaxStop = market.Points(s.Risk.MinStopPoints), market.Points(s.Risk.MaxStopPoints)
 	l.PartialR, l.PartialContracts = s.Risk.PartialR, s.Risk.PartialContracts
 	l.BreakevenR, l.TrailR = s.Risk.BreakevenR, s.Risk.TrailR
+	l.TargetPoints, l.PartialPoints = market.Points(s.Risk.TargetPoints), market.Points(s.Risk.PartialPoints)
 	return l, l.Validate()
 }
 
@@ -474,6 +487,7 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		AdvisorCooldown: minutes(s.Advisor.CooldownMinutes),
 		Stretch: signal.Stretch{MaxVWAPATR: s.Signals.MaxVWAPATR, RSILimit: float64(s.Signals.RSILimit),
 			EdgeATR: s.Signals.EdgeATR, EdgeBars: s.Signals.EdgeBars},
+		Side:      map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
 		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
 	}
 	if s.Mode == Replay {
@@ -519,6 +533,16 @@ func (s *Settings) With(key, value string) error {
 		next.Session.NoEntryLastMinutes, err = whole()
 	case "max_contracts":
 		next.Risk.MaxContracts, err = whole()
+	case "target_points":
+		var n int
+		n, err = whole()
+		next.Risk.TargetPoints = int64(n)
+	case "partial_points":
+		var n int
+		n, err = whole()
+		next.Risk.PartialPoints = int64(n)
+	case "side":
+		next.Signals.Side = value
 	case "breakeven_r":
 		next.Risk.BreakevenR, err = number()
 	case "trail_r":

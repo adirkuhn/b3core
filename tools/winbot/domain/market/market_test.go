@@ -125,3 +125,18 @@ func TestALateTickNeverOpensAClosedBarAgain(t *testing.T) {
 		t.Errorf("current = %+v", got)
 	}
 }
+
+func TestTheViewOfASeriesIsItsBarsWithoutACopyThatCannotGrowIntoThem(t *testing.T) {
+	s := market.NewSeries(market.M1, 3)
+	start := time.Date(2026, 12, 29, 13, 0, 0, 0, time.UTC)
+	for i := range 3 {
+		s.Append(market.Bar{Start: start.Add(time.Duration(i) * time.Minute), Frame: market.M1, Close: market.Points(i)})
+	}
+	v := s.View()
+	if len(v) != 3 || &v[0] != &s.View()[0] {
+		t.Fatalf("view = %+v", v)
+	}
+	if _ = append(v, market.Bar{Close: 99}); s.Len() != 3 || s.View()[2].Close != 2 {
+		t.Error("an append to the view reached the series")
+	}
+}

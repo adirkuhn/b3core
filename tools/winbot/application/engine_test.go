@@ -459,3 +459,35 @@ func TestTheStopMovedIsSentToTheBroker(t *testing.T) {
 		t.Errorf("moved = %v, stop sent %d, want once to %d", r.broker.moved, st.Position.StopSent, pos.Plan.Breakeven)
 	}
 }
+
+func TestOnlyTheSideChosenIsTraded(t *testing.T) {
+	cfg := config(t)
+	cfg.Side = signal.Short
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	if len(r.broker.opened) != 0 || r.advisor.calls != 0 {
+		t.Fatalf("opened %d, asked %d", len(r.broker.opened), r.advisor.calls)
+	}
+	if d := r.journal.last(); d.Outcome != application.OutcomeSkipped || !strings.Contains(d.Reason, "only short") {
+		t.Errorf("decision = %+v", d)
+	}
+	r = newRig(t, cfg, -1)
+	r.run(t)
+	if len(r.broker.opened) != 1 {
+		t.Errorf("a short was not opened: %+v", r.journal.last())
+	}
+}
+
+func TestAnEngineNoOneWatchesKeepsItsStateForTheEnd(t *testing.T) {
+	cfg := config(t)
+	cfg.Unwatched = true
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	if st := r.engine.State(); st.Position != nil || len(st.Decisions) != 0 {
+		t.Errorf("state kept while unwatched: %+v", st.Position)
+	}
+	r.engine.Finish(context.Background())
+	if st := r.engine.State(); len(st.Decisions) == 0 || st.All.Trades != 1 {
+		t.Errorf("state at the end = %d decisions, %d trades", len(st.Decisions), st.All.Trades)
+	}
+}

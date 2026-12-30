@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime/pprof"
 	"sort"
 	"strings"
 	"time"
@@ -62,6 +63,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	weeks := fs.Int("weeks", 8, "weeks of past sessions to fetch")
 	var tries tryList
 	strategies := fs.Bool("strategies", false, "also backtest each strategy saved in winbot.yaml")
+	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile of the backtest to this file")
 	fs.Var(&tries, "try", `settings to try in the backtest, such as "reward_risk=2 max_stop_points=450"; may repeat`)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -84,6 +86,17 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	case "replay":
 		return replay(*path, *day, stdout)
 	case "backtest":
+		if *cpuProfile != "" {
+			f, err := os.Create(*cpuProfile)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			if err := pprof.StartCPUProfile(f); err != nil {
+				return err
+			}
+			defer pprof.StopCPUProfile()
+		}
 		return backtest(*path, *from, *to, tries, *strategies, stdout)
 	case "fetch":
 		return fetch(*path, *weeks, stdout)
@@ -365,6 +378,7 @@ func replayFeed(s config.Settings, day string, feed *recording.Replay, adv appli
 	if err != nil {
 		return dayResult{}, err
 	}
+	cfg.Unwatched = true
 	mem := journal.NewMemory()
 	engine := application.NewEngine(cfg, feed, feed, simbroker.New(market.Points(s.Simulate.SlippagePoints)), adv, mem, nil)
 	if err := engine.Run(context.Background()); err != nil {

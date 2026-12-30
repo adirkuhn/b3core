@@ -38,5 +38,10 @@ func (s *Series) Append(b Bar) {
 // Bars returns a copy of the bars, the oldest first.
 func (s *Series) Bars() []Bar { return append([]Bar(nil), s.bars...) }
 
+// View is the bars kept, without a copy: read them before the next Append,
+// which may move them, and never change them. An append to the view cannot
+// reach the series.
+func (s *Series) View() []Bar { return s.bars[:len(s.bars):len(s.bars)] }
+
 // Len is the number of bars kept.
 func (s *Series) Len() int { return len(s.bars) }

@@ -24,11 +24,14 @@ import (
 type Config struct {
 	// Mode names the run in the journal and the screen: simulation, live or
 	// replay. The broker decides whether orders are real.
-	Mode     string
-	Symbol   string
-	Limits   risk.Limits
-	Rules    signal.Rules
-	Schedule session.Schedule
+	Mode   string
+	Symbol string
+	// Unwatched is a run no screen reads, as a backtest: its state is kept
+	// only by Finish, instead of on every step.
+	Unwatched bool
+	Limits    risk.Limits
+	Rules     signal.Rules
+	Schedule  session.Schedule
 	// TriggerFrame is the frame whose close checks for an entry, and StopFrame
 	// the frame whose ATR places the stop.
 	TriggerFrame, StopFrame market.Timeframe
@@ -42,6 +45,8 @@ type Config struct {
 	Cooldown time.Duration
 	// Stretch skips a move that has run before the advisor is asked.
 	Stretch signal.Stretch
+	// Side is the only way trades open, or both when None.
+	Side signal.Direction
 	// AdvisorCooldown is the wait after the advisor refuses a side before it
 	// is asked of that side again: each answer is a paid call, and the same
 	// picture a minute later gets the same answer. Zero asks every time.
@@ -202,7 +207,7 @@ func (e *Engine) Finish(ctx context.Context) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.closePosition(ctx, trade.ExitSession)
-	e.publishLocked()
+	e.snapshot()
 }
 
 // State is the latest copy of what the engine knows.
@@ -360,13 +365,20 @@ func (e *Engine) step(ctx context.Context, ticks []market.Tick) {
 	}
 	e.status = "running"
 	triggered := false
+	// The frames still warm by their history are found once a step, not
+	// once a tick.
+	aggs := make([]*market.Aggregator, len(market.Frames))
+	warm := make([]time.Time, len(market.Frames))
+	for i, f := range market.Frames {
+		aggs[i], warm[i] = e.aggs[f], e.warmEnd[f]
+	}
 	for _, t := range ticks {
 		e.last = t
-		for _, f := range market.Frames {
-			if t.At.Before(e.warmEnd[f]) {
+		for i, f := range market.Frames {
+			if t.At.Before(warm[i]) {
 				continue
 			}
-			for _, b := range e.aggs[f].Add(t) {
+			for _, b := range aggs[i].Add(t) {
 				e.addBar(b)
 				triggered = triggered || f == e.cfg.TriggerFrame
 			}
@@ -529,7 +541,7 @@ func (e *Engine) finish(fill Fill, reason trade.ExitReason) {
 func (e *Engine) input() signal.Input {
 	in := signal.Input{Bars: map[market.Timeframe][]market.Bar{}, Session: e.sessionM1}
 	for f, s := range e.series {
-		in.Bars[f] = s.Bars()
+		in.Bars[f] = s.View()
 	}
 	return in
 }
@@ -558,6 +570,10 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	d.Side, d.Score = a.Direction, a.Score
 	if !a.Agree {
 		d.Outcome, d.Reason, d.Against = OutcomeSkipped, "the signs do not all agree", a.Against()
+		return
+	}
+	if e.cfg.Side != signal.None && a.Direction != e.cfg.Side {
+		d.Outcome, d.Reason = OutcomeSkipped, "only "+e.cfg.Side.String()+" trades"
 		return
 	}
 	if stretched, why := e.cfg.Stretch.Stretched(in, a.Direction); stretched {
@@ -649,7 +665,8 @@ func (e *Engine) ask(ctx context.Context, a signal.Assessment, plan risk.Plan, i
 	}
 	for _, f := range a.Frames {
 		bars := in.Bars[f.Frame]
-		req.Frames = append(req.Frames, FrameSummary{Frame: f.Frame, Votes: f.Votes, Recent: bars[max(0, len(bars)-recentBars):]})
+		recent := append([]market.Bar(nil), bars[max(0, len(bars)-recentBars):]...)
+		req.Frames = append(req.Frames, FrameSummary{Frame: f.Frame, Votes: f.Votes, Recent: recent})
 	}
 	timeout := e.cfg.AdvisorTimeout
 	if timeout <= 0 {
@@ -678,10 +695,17 @@ func (e *Engine) record(ctx context.Context, d Decision) {
 func (e *Engine) publish() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.publishLocked()
+	e.snapshot()
 }
 
 func (e *Engine) publishLocked() {
+	if !e.cfg.Unwatched {
+		e.snapshot()
+	}
+}
+
+// snapshot keeps a copy of what the engine knows for the screen.
+func (e *Engine) snapshot() {
 	s := State{
 		Mode: e.cfg.Mode, Symbol: e.cfg.Symbol, Status: e.status, Now: e.clock.Now(), Last: e.last,
 		Day: e.day, Limits: e.cfg.Limits, Halted: e.day.Halted, HaltReason: e.haltReason,

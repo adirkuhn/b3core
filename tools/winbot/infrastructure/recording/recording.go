@@ -172,6 +172,10 @@ func OpenReplay(root, day string) (*Replay, error) {
 	}
 	defer f.Close()
 	r := &Replay{history: map[market.Timeframe][]market.Bar{}}
+	if info, err := f.Stat(); err == nil {
+		// A line of ticks is some 40 bytes: room for all of them at once.
+		r.ticks = make([]market.Tick, 0, info.Size()/36)
+	}
 	var newest int64
 	again := false
 	err = rows(f, 5, func(line int, n []int64) error {

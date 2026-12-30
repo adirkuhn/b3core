@@ -264,3 +264,29 @@ func TestTheStopMovesToBreakevenAndTrailsAtItsReward(t *testing.T) {
 		}
 	}
 }
+
+// The order strategy of a chart platform in points: 2 contracts, a stop of
+// 80, the first out at 50 and the second at 200.
+func TestTheTargetAndThePartialInPoints(t *testing.T) {
+	l := limits()
+	l.MinStop, l.MaxStop, l.MaxContracts = 80, 80, 2
+	l.TargetPoints, l.PartialPoints, l.PartialContracts = 200, 50, 1
+	p, err := risk.Propose(l, risk.Day{}, signal.Short, 130000, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Stop != 130080 || p.Target != 129800 || p.Partial != 129950 || p.PartialContracts != 1 || p.Contracts != 2 || p.Breakeven != 129995 {
+		t.Errorf("plan = %+v", p)
+	}
+	if want := risk.Money(50*20-50) + risk.Money(200*20-50); p.Reward != want {
+		t.Errorf("reward = %d, want %d", p.Reward, want)
+	}
+	l.PartialPoints = 200
+	if l.Validate() == nil {
+		t.Error("a partial at the target was taken")
+	}
+	l.PartialPoints, l.TargetPoints = 50, 3
+	if l.Validate() == nil {
+		t.Error("a target under a tick was taken")
+	}
+}
