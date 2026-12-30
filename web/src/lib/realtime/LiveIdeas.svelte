@@ -34,7 +34,7 @@
 			<SuggestionCard
 				suggestion={card}
 				{quote}
-				live={{ priced, spreads }}
+				live={{ priced, spreads, spot: ideas.spot, quotedAt: ideas.quoted_at }}
 				chosen={chosen === card.id}
 				onchoose={onchoose && (() => onchoose(card))}
 			/>

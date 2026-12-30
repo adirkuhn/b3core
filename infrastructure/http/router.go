@@ -94,6 +94,10 @@ type (
 	SuggestStrategies interface {
 		Execute(ctx context.Context, input appstrategy.SuggestInput) ([]strategy.Suggestion, error)
 	}
+	// SimulateExit values a position before its expiry.
+	SimulateExit interface {
+		Execute(ctx context.Context, input appstrategy.SimulateExitInput) (appstrategy.ExitSimulation, error)
+	}
 	// EvaluateStrategy measures a strategy built by hand.
 	EvaluateStrategy interface {
 		Execute(ctx context.Context, input appstrategy.EvaluateInput) (appstrategy.Evaluation, error)
@@ -371,6 +375,7 @@ type API struct {
 	PreviewStrategy   PreviewStrategy
 	MarketIdeas       MarketIdeas
 	EvaluateStrategy  EvaluateStrategy
+	SimulateExit      SimulateExit
 	RateTrades        RateTrades
 	FarPuts           FarPuts
 	StrategyHistory   StrategyHistory
@@ -474,6 +479,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.GET("/options/:ticker", d.getOption)
 	prices.POST("/assets/:ticker/suggestions", d.suggestStrategies)
 	prices.POST("/assets/:ticker/strategies/evaluate", d.evaluateStrategy)
+	prices.POST("/strategies/simulate", d.simulateExit)
 	prices.POST("/assets/:ticker/strategies/history", d.strategyHistory)
 	prices.GET("/assets/:ticker/backtest", d.backtest)
 	prices.GET("/assets/:ticker/rate-trades", d.listRateTrades)

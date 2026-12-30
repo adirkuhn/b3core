@@ -26,7 +26,10 @@ const price = (n: number | undefined) => (n === undefined ? t('check.no_value') 
 export type CheckNote = { name: string; label: string; supports: boolean; text: string };
 
 /** What each check of the regime tested and found for the asset. */
-export function checkNotes(chart: Chart, close: number): CheckNote[] {
+export function checkNotes(
+	chart: Pick<Chart, 'regime' | 'checks' | 'indicators' | 'support' | 'resistance'>,
+	close: number
+): CheckNote[] {
 	const i = chart.indicators;
 	const direction = directionOf(chart.regime);
 	const params: Params = {

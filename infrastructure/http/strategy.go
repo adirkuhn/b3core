@@ -12,6 +12,7 @@ import (
 
 	appjournal "github.com/adirkuhn/b3core/application/journal"
 	appstrategy "github.com/adirkuhn/b3core/application/strategy"
+	"github.com/adirkuhn/b3core/domain/chart"
 	"github.com/adirkuhn/b3core/domain/journal"
 	"github.com/adirkuhn/b3core/domain/strategy"
 )
@@ -138,18 +139,49 @@ type triggerView struct {
 }
 
 type outlookView struct {
-	Aim     string       `json:"aim"`
-	Fit     string       `json:"fit"`
-	Reason  string       `json:"reason,omitempty"`
-	Now     bool         `json:"now"`
-	Trigger *triggerView `json:"trigger,omitempty"`
+	Aim      string        `json:"aim"`
+	Fit      string        `json:"fit"`
+	Reason   string        `json:"reason,omitempty"`
+	Now      bool          `json:"now"`
+	Trigger  *triggerView  `json:"trigger,omitempty"`
+	Evidence *evidenceView `json:"evidence,omitempty"`
+}
+
+type conditionView struct {
+	Name  string  `json:"name"`
+	Met   bool    `json:"met"`
+	Value float64 `json:"value"`
+	Limit float64 `json:"limit"`
+}
+
+type evidenceView struct {
+	Close      float64         `json:"close"`
+	Price      float64         `json:"price"`
+	Regime     string          `json:"regime"`
+	Score      float64         `json:"score"`
+	Support    float64         `json:"support"`
+	Resistance float64         `json:"resistance"`
+	Conditions []conditionView `json:"conditions"`
+	Checks     []checkView     `json:"checks"`
+	Indicators indicatorsView  `json:"indicators"`
+	Watch      *watchView      `json:"watch,omitempty"`
+}
+
+func viewEvidence(e *strategy.Evidence) *evidenceView {
+	if e == nil {
+		return nil
+	}
+	return &evidenceView{Close: e.Close, Price: e.Price, Regime: string(e.Regime), Score: e.Score, Support: e.Support, Resistance: e.Resistance,
+		Conditions: mapped(e.Conditions, func(c chart.Condition) conditionView { return conditionView{string(c.Name), c.Met, c.Value, c.Limit} }),
+		Checks:     mapped(e.Checks, func(c chart.Check) checkView { return checkView(c) }),
+		Indicators: indicatorsView(e.Indicators), Watch: viewWatch(e.Watch)}
 }
 
 func viewOutlook(o *strategy.Outlook) *outlookView {
 	if o == nil {
 		return nil
 	}
-	view := &outlookView{Aim: string(o.Aim), Fit: string(o.Fit), Reason: string(o.Reason), Now: o.Now}
+	view := &outlookView{Aim: string(o.Aim), Fit: string(o.Fit), Reason: string(o.Reason), Now: o.Now, Evidence: viewEvidence(o.Evidence)}
 	if t := o.Trigger; t != nil {
 		view.Trigger = &triggerView{Kind: string(t.Kind), Price: t.Price}
 		if t.Cases > 0 {

@@ -58,6 +58,8 @@ type Analysis struct {
 	Decision Decision
 	// Setups are the latest setups, oldest first.
 	Setups []Setup
+	// Thresholds are those it was read with.
+	Thresholds Thresholds
 }
 
 const (
@@ -80,7 +82,7 @@ func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
 		return Analysis{}, false
 	}
 	last := bars[len(bars)-1]
-	a := Analysis{Indicators: Indicate(bars), Candle: CandleAt(bars, len(bars)-1)}
+	a := Analysis{Thresholds: t, Indicators: Indicate(bars), Candle: CandleAt(bars, len(bars)-1)}
 	a.Readings = Read(bars, a.Indicators, t)
 	a.Support, a.Resistance = extremes(bars[len(bars)-levelBars:])
 	a.Ranges = Ranges(bars)

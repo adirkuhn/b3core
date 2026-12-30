@@ -528,6 +528,55 @@
 				}
 			}
 		},
+		"/api/v1/strategies/simulate": {
+			"post": {
+				"tags": [
+					"strategy"
+				],
+				"operationId": "simulateExit",
+				"summary": "What a position would be worth if unwound on a day before its expiry, at each price of the share. Saves nothing",
+				"description": "Each option keeps the volatility that its price implies at the entry, so an exit on the day of the prices, at the\nsame price of the share, gains nothing. An estimate of the pricing model: the book on the day may differ.\n",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ExitRequest"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The exit at round prices around the share and the strikes",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ExitSimulation"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/assets/{ticker}/strategies/history": {
 			"post": {
 				"tags": [
@@ -5802,6 +5851,10 @@
 					},
 					"trigger": {
 						"$ref": "#/components/schemas/Trigger"
+					},
+					"evidence": {
+						"$ref": "#/components/schemas/Evidence",
+						"description": "What the reading rests on. Absent in suggestions made before it"
 					}
 				},
 				"examples": [
@@ -5854,6 +5907,146 @@
 						"description": "Times the same reading came in the last 500 sessions"
 					}
 				}
+			},
+			"Evidence": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "What the chart showed when the outlook was read. The checks and the indicators describe the last session. The conditions are read at the price, which is the price of the day for a live idea. The day may take an entry back, never allow one: that needs a close",
+				"required": [
+					"close",
+					"price",
+					"regime",
+					"score",
+					"support",
+					"resistance",
+					"conditions",
+					"checks",
+					"indicators"
+				],
+				"properties": {
+					"close": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The close of the last session"
+					},
+					"price": {
+						"type": "number",
+						"minimum": 0,
+						"description": "What the conditions were read at"
+					},
+					"regime": {
+						"$ref": "#/components/schemas/Regime"
+					},
+					"score": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "The share of checks that support the regime"
+					},
+					"support": {
+						"type": "number",
+						"minimum": 0
+					},
+					"resistance": {
+						"type": "number",
+						"minimum": 0
+					},
+					"conditions": {
+						"type": "array",
+						"maxItems": 5,
+						"description": "The rules of an entry in the regime. The chart enters when all are met",
+						"items": {
+							"$ref": "#/components/schemas/EntryCondition"
+						}
+					},
+					"checks": {
+						"type": "array",
+						"maxItems": 20,
+						"items": {
+							"$ref": "#/components/schemas/RegimeCheck"
+						}
+					},
+					"indicators": {
+						"$ref": "#/components/schemas/Indicators"
+					},
+					"watch": {
+						"$ref": "#/components/schemas/Watch",
+						"description": "Absent without a direction"
+					}
+				},
+				"examples": [
+					{
+						"close": 40.2,
+						"price": 40.5,
+						"regime": "uptrend",
+						"score": 0.8,
+						"support": 38.1,
+						"resistance": 43,
+						"conditions": [
+							{
+								"name": "price_above_average",
+								"met": true,
+								"value": 40.5,
+								"limit": 39.4
+							}
+						],
+						"checks": [
+							{
+								"name": "beyond_sma20",
+								"supports": true
+							}
+						],
+						"indicators": {
+							"sma20": 39.4,
+							"rsi": 58
+						}
+					}
+				]
+			},
+			"EntryCondition": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "One rule of an entry, and the value that stands against its limit",
+				"required": [
+					"name",
+					"met",
+					"value",
+					"limit"
+				],
+				"properties": {
+					"name": {
+						"type": "string",
+						"enum": [
+							"trend",
+							"price_above_average",
+							"price_below_average",
+							"rsi_not_overbought",
+							"rsi_not_oversold",
+							"near_support",
+							"near_resistance",
+							"room",
+							"edge_held"
+						],
+						"description": "trend counts the checks that agree against all of them. near_ compares the distance to the edge of 20 sessions with a usual day (ATR), room the way to the other edge with twice the risk, and edge_held how far 50 sessions went beyond the edge with a usual day"
+					},
+					"met": {
+						"type": "boolean"
+					},
+					"value": {
+						"type": "number"
+					},
+					"limit": {
+						"type": "number"
+					}
+				},
+				"examples": [
+					{
+						"name": "rsi_not_overbought",
+						"met": true,
+						"value": 58,
+						"limit": 70
+					}
+				]
 			},
 			"SuggestionStatus": {
 				"type": "string",
@@ -6102,6 +6295,249 @@
 						"description": "Change per percentage point of volatility"
 					}
 				}
+			},
+			"ExitRequest": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"structure",
+					"spot",
+					"date",
+					"day",
+					"expiry",
+					"legs"
+				],
+				"properties": {
+					"structure": {
+						"$ref": "#/components/schemas/Structure",
+						"description": "Decides the fees"
+					},
+					"spot": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1000000,
+						"description": "The price of the share when the legs were priced"
+					},
+					"date": {
+						"type": "string",
+						"format": "date",
+						"description": "The day the legs were priced"
+					},
+					"day": {
+						"type": "string",
+						"format": "date",
+						"description": "The day of the exit, from date to expiry"
+					},
+					"expiry": {
+						"type": "string",
+						"format": "date",
+						"description": "At most five years after date, as of every leg"
+					},
+					"legs": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 8,
+						"description": "At least one option",
+						"items": {
+							"$ref": "#/components/schemas/ExitLeg"
+						}
+					}
+				},
+				"examples": [
+					{
+						"structure": "bull_call_spread",
+						"spot": 164.5,
+						"date": "2026-12-30",
+						"day": "2027-01-08",
+						"expiry": "2027-01-15",
+						"legs": [
+							{
+								"side": "buy",
+								"instrument": "call",
+								"strike": 174,
+								"price": 0.38,
+								"quantity": 1
+							},
+							{
+								"side": "sell",
+								"instrument": "call",
+								"strike": 176,
+								"price": 0.22,
+								"quantity": 1
+							}
+						]
+					}
+				]
+			},
+			"ExitLeg": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"side",
+					"instrument",
+					"price",
+					"quantity"
+				],
+				"properties": {
+					"side": {
+						"type": "string",
+						"enum": [
+							"buy",
+							"sell"
+						]
+					},
+					"instrument": {
+						"type": "string",
+						"enum": [
+							"stock",
+							"call",
+							"put"
+						]
+					},
+					"strike": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1000000,
+						"description": "Required for an option"
+					},
+					"price": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1000000,
+						"description": "What one share or option was priced at on the date"
+					},
+					"quantity": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100000000
+					},
+					"expiry": {
+						"type": "string",
+						"format": "date",
+						"description": "Only on an option that expires after the expiry of the position"
+					}
+				},
+				"examples": [
+					{
+						"side": "sell",
+						"instrument": "call",
+						"strike": 168,
+						"price": 1.78,
+						"quantity": 1
+					}
+				]
+			},
+			"ExitSimulation": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "For information only. It is not investment advice",
+				"required": [
+					"days",
+					"points",
+					"unpriced"
+				],
+				"properties": {
+					"days": {
+						"type": "array",
+						"maxItems": 1400,
+						"description": "The date and the sessions after it until the expiry, on which the exit may be simulated",
+						"items": {
+							"type": "string",
+							"format": "date"
+						}
+					},
+					"points": {
+						"type": "array",
+						"maxItems": 180,
+						"description": "By price. Empty when a leg is unpriced",
+						"items": {
+							"$ref": "#/components/schemas/ExitPoint"
+						}
+					},
+					"unpriced": {
+						"type": "array",
+						"maxItems": 8,
+						"description": "The legs, counted from 0, whose price implies no volatility, as one below its intrinsic value",
+						"items": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 7
+						}
+					}
+				},
+				"examples": [
+					{
+						"days": [
+							"2026-12-30",
+							"2027-01-04"
+						],
+						"points": [
+							{
+								"price": 176,
+								"legs": [
+									3.52,
+									2.33
+								],
+								"profit": 1.03,
+								"profit_at_expiry": 1.84,
+								"fees": 0.0086
+							}
+						],
+						"unpriced": []
+					}
+				]
+			},
+			"ExitPoint": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"price",
+					"legs",
+					"profit",
+					"profit_at_expiry",
+					"fees"
+				],
+				"properties": {
+					"price": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Of the share"
+					},
+					"legs": {
+						"type": "array",
+						"maxItems": 8,
+						"description": "What one share or option of each leg is worth",
+						"items": {
+							"type": "number",
+							"minimum": 0
+						}
+					},
+					"profit": {
+						"type": "number",
+						"description": "Per unit, before the fees"
+					},
+					"profit_at_expiry": {
+						"type": "number",
+						"description": "The profit at the same price on the expiry instead"
+					},
+					"fees": {
+						"type": "number",
+						"minimum": 0,
+						"description": "The fees of B3 per unit, of the entry and of trading back or, on the expiry, of the exercise. Brokerage apart"
+					}
+				},
+				"examples": [
+					{
+						"price": 176,
+						"legs": [
+							3.52,
+							2.33
+						],
+						"profit": 1.03,
+						"profit_at_expiry": 1.84,
+						"fees": 0.0086
+					}
+				]
 			},
 			"StrategyHistory": {
 				"type": "object",

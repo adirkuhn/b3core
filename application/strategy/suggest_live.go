@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/adirkuhn/b3core/application"
+	appmarket "github.com/adirkuhn/b3core/application/market"
 	"github.com/adirkuhn/b3core/domain/calendar"
 	"github.com/adirkuhn/b3core/domain/identity"
 	"github.com/adirkuhn/b3core/domain/market"
@@ -53,6 +54,9 @@ type LiveIdeas struct {
 	QuotedAt time.Time
 	Date     time.Time
 	Items    []LiveIdea
+	// analysis is the reading of the last session, which a new price of the
+	// day reads again.
+	analysis appmarket.Analysis
 }
 
 // SuggestLive builds the ideas of a share with the engine and rules of
@@ -97,8 +101,8 @@ func (uc *SuggestLive) book(ctx context.Context, user identity.Identity, ticker 
 
 // Priced returns the ideas last built for the user and share, at most
 // KeepLiveIdeas ago, their legs priced again at the book of Profit now and
-// the spot at its last price. The probabilities stay those of when they were
-// built. It returns realtime.ErrNoLiveIdeas when none are kept and
+// the spot and the outlook at its last price. The probabilities stay those of
+// when they were built. It returns realtime.ErrNoLiveIdeas when none are kept and
 // realtime.ErrNoLiveQuote when the share has no fresh quote.
 func (uc *SuggestLive) Priced(ctx context.Context, user identity.Identity, ticker string) (LiveIdeas, error) {
 	now := uc.clock.Now()
@@ -117,10 +121,12 @@ func (uc *SuggestLive) Priced(ctx context.Context, user identity.Identity, ticke
 }
 
 func reprice(kept LiveIdeas, quotes map[string]realtime.Quote, share realtime.Quote, now time.Time) LiveIdeas {
-	out := LiveIdeas{Spot: *share.Last, QuotedAt: share.QuotedAt, Date: kept.Date, Items: make([]LiveIdea, len(kept.Items))}
+	out := LiveIdeas{Spot: *share.Last, QuotedAt: share.QuotedAt, Date: kept.Date, Items: make([]LiveIdea, len(kept.Items)),
+		analysis: kept.analysis}
 	for i, idea := range kept.Items {
 		legs, priced := realtime.Reprice(idea.built, quotes, out.Spot, now)
 		idea.Idea.Legs, idea.Priced = legs, priced
+		idea.Outlook = outlookOf(kept.analysis, idea.Idea, out.Spot)
 		out.Items[i] = idea
 	}
 	return out
@@ -157,10 +163,11 @@ func (uc *SuggestLive) Execute(ctx context.Context, user identity.Identity, tick
 	if err != nil {
 		return LiveIdeas{}, err
 	}
-	out := LiveIdeas{Spot: spot, QuotedAt: share.QuotedAt, Date: analysis.Date}
-	analysis.Close = spot
+	out := LiveIdeas{Spot: spot, QuotedAt: share.QuotedAt, Date: analysis.Date, analysis: analysis}
+	atSpot := analysis
+	atSpot.Close = spot
 	err = uc.transactor.WithTenant(ctx, user.TenantID, func(ctx context.Context) error {
-		ideas, _, err := considerOn(ctx, uc.market, analysis, rules, quality, func(options []market.OptionQuote, selic float64) []market.OptionQuote {
+		ideas, _, err := considerOn(ctx, uc.market, atSpot, rules, quality, func(options []market.OptionQuote, selic float64) []market.OptionQuote {
 			return realtime.LiveOptions(options, quotes, spot, selic, now)
 		})
 		if err != nil {
@@ -177,7 +184,7 @@ func (uc *SuggestLive) Execute(ctx context.Context, user identity.Identity, tick
 			}
 			// The ID only sorts the preview; it is never stored or shown.
 			s := strategy.Suggestion{ID: uuid.New(), UserID: user.UserID, Key: key, Date: analysis.Date, Idea: idea,
-				History: strategy.ChooseHistory(histories), Outlook: outlookOf(analysis, idea), Status: strategy.Open, CreatedAt: now}
+				History: strategy.ChooseHistory(histories), Outlook: outlookOf(analysis, idea, spot), Status: strategy.Open, CreatedAt: now}
 			out.Items = append(out.Items, LiveIdea{Suggestion: s, Priced: priced, built: built})
 		}
 		return nil

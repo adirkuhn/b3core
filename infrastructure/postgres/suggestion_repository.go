@@ -50,15 +50,16 @@ type triggerRow struct {
 }
 
 type outlookRow struct {
-	Aim     string      `json:"aim"`
-	Fit     string      `json:"fit"`
-	Reason  string      `json:"reason,omitempty"`
-	Now     bool        `json:"now"`
-	Trigger *triggerRow `json:"trigger,omitempty"`
+	Aim      string       `json:"aim"`
+	Fit      string       `json:"fit"`
+	Reason   string       `json:"reason,omitempty"`
+	Now      bool         `json:"now"`
+	Trigger  *triggerRow  `json:"trigger,omitempty"`
+	Evidence *evidenceRow `json:"evidence,omitempty"`
 }
 
 func outlookRowOf(o strategy.Outlook) outlookRow {
-	row := outlookRow{Aim: string(o.Aim), Fit: string(o.Fit), Reason: string(o.Reason), Now: o.Now}
+	row := outlookRow{Aim: string(o.Aim), Fit: string(o.Fit), Reason: string(o.Reason), Now: o.Now, Evidence: evidenceRowOf(o.Evidence)}
 	if t := o.Trigger; t != nil {
 		row.Trigger = &triggerRow{Kind: string(t.Kind), Price: t.Price, Wins: t.Wins, Cases: t.Cases}
 	}
@@ -66,7 +67,7 @@ func outlookRowOf(o strategy.Outlook) outlookRow {
 }
 
 func (r outlookRow) toDomain() strategy.Outlook {
-	o := strategy.Outlook{Aim: strategy.Aim(r.Aim), Fit: strategy.Fit(r.Fit), Reason: chart.Reason(r.Reason), Now: r.Now}
+	o := strategy.Outlook{Aim: strategy.Aim(r.Aim), Fit: strategy.Fit(r.Fit), Reason: chart.Reason(r.Reason), Now: r.Now, Evidence: r.Evidence.toDomain()}
 	if t := r.Trigger; t != nil {
 		o.Trigger = &strategy.Trigger{Kind: strategy.TriggerKind(t.Kind), Price: t.Price, Wins: t.Wins, Cases: t.Cases}
 	}

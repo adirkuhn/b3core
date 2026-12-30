@@ -251,3 +251,58 @@ func TestLiveIdeasAreKeptAndPricedAgainAtTheBookOfNow(t *testing.T) {
 		t.Errorf("another user: %v", err)
 	}
 }
+
+// enteringAnalyser reads an uptrend that the chart enters, above its average.
+type enteringAnalyser struct{}
+
+func (enteringAnalyser) Execute(ctx context.Context, ticker string, day time.Time) (appmarket.Analysis, error) {
+	analysis, err := fullAnalyser{}.Execute(ctx, ticker, day)
+	a := analysis.Chart
+	a.Thresholds = chart.DefaultThresholds
+	a.Indicators = chart.Indicators{ATR: new(0.8), SMA20: new(39.5), RSI: new(58.0)}
+	a.Decision = chart.Decide(*a, analysis.Close, a.Thresholds)
+	analysis.Watch = &chart.Watch{Confirm: 40.6, Target: 43, Stop: new(39.0)}
+	return analysis, err
+}
+
+func TestALiveIdeaStopsEnteringWhenThePriceOfTheDayLosesTheAverage(t *testing.T) {
+	user := identity.Identity{TenantID: uuid.New(), UserID: uuid.New()}
+	clock := &movingClock{at: liveNow()}
+	live := &liveQuotes{quotes: []realtime.Quote{{Ticker: "ABCD4", Last: new(40.1), QuotedAt: clock.at}}}
+	uc := appstrategy.NewSuggestLive(&transactor{}, enteringAnalyser{}, &fullChain{}, readOnly{},
+		appstrategy.RuleSource{Settings: settingsStub{}}, clock, nil, live, keeper{})
+	first, err := uc.Execute(t.Context(), user, "ABCD4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entering := map[strategy.Structure]bool{}
+	for _, idea := range first.Items {
+		o := idea.Outlook
+		if o == nil || o.Evidence == nil || o.Evidence.Price != 40.1 || o.Evidence.Close != 40 {
+			t.Fatalf("%s: outlook %+v", idea.Key.Structure, o)
+		}
+		if o.Now && o.Fit == strategy.FitFor {
+			entering[idea.Key.Structure] = true
+		}
+	}
+	if len(entering) == 0 {
+		t.Fatal("no idea to enter")
+	}
+	// Seconds later the share trades below its average of 39.50.
+	clock.at = clock.at.Add(5 * time.Second)
+	live.quotes = []realtime.Quote{{Ticker: "ABCD4", Last: new(39.2), QuotedAt: clock.at}}
+	again, err := uc.Priced(t.Context(), user, "ABCD4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, idea := range again.Items {
+		if o := idea.Outlook; entering[idea.Key.Structure] && (o.Now || o.Trigger == nil || o.Trigger.Price != 39.5 || o.Evidence.Price != 39.2) {
+			t.Errorf("%s still enters: %+v", idea.Key.Structure, o)
+		}
+	}
+	for _, idea := range first.Items {
+		if entering[idea.Key.Structure] && !idea.Outlook.Now {
+			t.Errorf("%s: the ideas kept changed", idea.Key.Structure)
+		}
+	}
+}

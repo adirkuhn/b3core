@@ -5,8 +5,11 @@
 	import Info from '#lib/components/Info.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { i18n, t } from '#lib/i18n/i18n.svelte.ts';
-	import { formatMoney, formatPercent, formatTime, formatWhole } from '#lib/i18n/format.ts';
+	import { formatMoney, formatPercent, formatShortMarketMoment, formatWhole } from '#lib/i18n/format.ts';
 	import { formatDay, formatPrice, formatShare, scopeName, structureHelp, structureName } from './format.ts';
+	import EntryReason from './EntryReason.svelte';
+	import ExitSimulator from './ExitSimulator.svelte';
+	import { reasonLine } from './evidence.ts';
 	import Distances from './Distances.svelte';
 	import Payoff from './Payoff.svelte';
 	import { isEngineStructure } from './ideas.ts';
@@ -24,7 +27,13 @@
 		/** The delayed quote, only while it is newer than the last close. */
 		quote?: Schemas['DelayedQuote'] | undefined;
 		/** An idea at the prices of Profit: where each leg was priced. It is not saved, so it is not executed or ignored. */
-		live?: { priced: Schemas['LiveLegPrice'][]; spreads?: Map<string, Schemas['SpreadStat']> | undefined };
+		live?: {
+			priced: Schemas['LiveLegPrice'][];
+			spreads?: Map<string, Schemas['SpreadStat']> | undefined;
+			/** The price of the share the legs were priced with, and when. */
+			spot: number;
+			quotedAt: string;
+		};
 	};
 	let { suggestion, chosen = false, onchoose, size = 100, named = false, quote, live }: Props = $props();
 
@@ -76,6 +85,18 @@
 	// Legs of a live idea that kept the close: its cost mixes two books.
 	const closed = $derived(live?.priced.filter((p) => p.priced !== 'profit').length ?? 0);
 	const outlook = $derived(suggestion.outlook && outlookLines(suggestion.outlook));
+	const reason = $derived(suggestion.outlook && reasonLine(suggestion.outlook));
+	let explained = $state(false);
+	let simulated = $state(false);
+	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+	const priced = $derived(
+		live
+			? {
+					spot: live.spot,
+					day: new Date(live.quotedAt).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+				}
+			: { spot: suggestion.levels.entry, day: suggestion.date }
+	);
 	const returns = $derived(suggestion.returns);
 	let risk = $state<number>();
 	// A position that loses nothing at the expiry is sized by the capital it ties up.
@@ -145,7 +166,19 @@
 		<div class={['outlook', suggestion.outlook.fit]} role="group" aria-label={t('outlook.label')}>
 			<strong>{outlook.aim}</strong>
 			<span>{outlook.fit}</span>
-			<span>{outlook.timing}</span>
+			<span>
+				{outlook.timing}{#if reason}{' '}{reason}{/if}
+			</span>
+			{#if suggestion.outlook.evidence}
+				<div>
+					<button type="button" aria-expanded={explained} onclick={() => (explained = !explained)}>
+						{t(explained ? 'reason.hide' : 'reason.show')}
+					</button>
+				</div>
+				{#if explained}
+					<EntryReason outlook={suggestion.outlook} breakevens={suggestion.breakevens} />
+				{/if}
+			{/if}
 		</div>
 	{/if}
 	<dl class="figures">
@@ -216,24 +249,50 @@
 			{/if}
 		{/if}
 	</div>
-	<ul>
-		{#each suggestion.legs as leg, j (leg.ticker)}
-			<li>
-				{t(leg.side === 'buy' ? 'idea.buy' : 'idea.sell')}
-				{formatWhole(units * (leg.quantity ?? 1))}
-				{leg.ticker}
-				{#if leg.strike !== undefined}{t('idea.leg_strike', {
-						instrument: leg.instrument,
-						strike: formatPrice(leg.strike)
-					})}{/if}
-				{t('idea.at', { price: formatPrice(leg.price) })}
-				{#if leg.expiry}{t('idea.later', { day: formatDay(leg.expiry) })}{/if}
-				{#if live}{@render source(live.priced[j], live.spreads?.get(leg.ticker))}{/if}
-			</li>
-		{/each}
-	</ul>
+	<table class="position">
+		<caption class="reader">{t('idea.legs')}</caption>
+		<thead>
+			<tr>
+				<th scope="col">{t('idea.leg')}</th>
+				<th scope="col" class="number">{t('idea.leg_strike')}</th>
+				<th scope="col" class="number">{t('idea.leg_expiry')}</th>
+				<th scope="col" class="number">{t('idea.leg_price')}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each suggestion.legs as leg, j (leg.ticker)}
+				<tr>
+					<th scope="row">
+						{t(leg.side === 'buy' ? 'idea.buy' : 'idea.sell')}
+						{formatWhole(units * (leg.quantity ?? 1))}
+						<small>{leg.ticker} · {t(`idea.instrument_${leg.instrument}`)}</small>
+					</th>
+					<td class="number">{leg.strike === undefined ? '—' : formatPrice(leg.strike)}</td>
+					<td class="expiry">
+						{leg.instrument === 'stock' ? '—' : formatDay(leg.expiry ?? suggestion.expiry)}
+					</td>
+					<td class="price">
+						{formatPrice(leg.price)}
+						{#if live}
+							{@render source(live.priced[j], live.spreads?.get(leg.ticker))}
+						{:else}
+							<small>{t('idea.priced_close', { day: formatDay(suggestion.date) })}</small>
+						{/if}
+					</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
 	<Payoff legs={sized} spot={suggestion.levels.entry} {marks} height={200} {curve} />
 	{#if curve}<p class="hint">{t('idea.curve')}</p>{/if}
+	{#if suggestion.expiry >= today}
+		<div>
+			<button type="button" aria-expanded={simulated} onclick={() => (simulated = !simulated)}>
+				{t(simulated ? 'exit.close' : 'exit.open')}
+			</button>
+		</div>
+		{#if simulated}<ExitSimulator {suggestion} {units} {priced} />{/if}
+	{/if}
 	<dl>
 		<dt>{t('idea.breakeven')}</dt>
 		<dd>
@@ -473,7 +532,7 @@
 {#snippet source(priced: Schemas['LiveLegPrice'] | undefined, spread: Schemas['SpreadStat'] | undefined)}
 	<span class={['source', { profit: priced?.priced === 'profit' }]}>
 		{priced?.priced === 'profit' && priced.quoted_at
-			? t('live.priced_profit', { time: formatTime(priced.quoted_at) })
+			? t('live.priced_profit', { time: formatShortMarketMoment(priced.quoted_at) })
 			: priced?.kept
 				? t(`live.kept.${priced.kept}`)
 				: t('live.priced_close')}
@@ -492,7 +551,7 @@
 		background: var(--warn-tint);
 	}
 	.source {
-		margin-left: 0.4rem;
+		display: block;
 		color: var(--muted);
 		font-size: 0.85em;
 	}
@@ -501,7 +560,7 @@
 		font-weight: 600;
 	}
 	.thin {
-		margin-left: 0.4rem;
+		display: block;
 		color: var(--fall-text);
 		font-size: 0.85em;
 	}
@@ -595,10 +654,21 @@
 	.loss dd {
 		color: var(--fall-text);
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	.position :is(th, td) {
+		padding: 0.5rem 0.4rem;
+	}
+	.position th[scope='row'] {
+		color: inherit;
+		white-space: normal;
+	}
+	.position :is(.price, .expiry) {
+		text-align: right;
+	}
+	.position small {
+		display: block;
+		color: var(--muted);
+		font-weight: 400;
+		font-size: 0.85em;
 	}
 	.size {
 		display: flex;

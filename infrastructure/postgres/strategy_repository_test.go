@@ -188,6 +188,9 @@ func TestFromScenariosToJournal(t *testing.T) {
 	for _, s := range found {
 		if o := s.Outlook; o == nil || o.Aim == "" || o.Fit == "" || o.Reason == "" || o.Now == (o.Trigger != nil) && o.Fit == strategy.FitFor {
 			t.Errorf("outlook of %s = %+v", s.Key.Structure, s.Outlook)
+		} else if e := o.Evidence; e == nil || e.Regime != chart.Uptrend || e.Close <= 0 || e.Price != e.Close || len(e.Conditions) != 3 ||
+			len(e.Checks) == 0 || e.Indicators.SMA20 == nil || e.Indicators.EMA9 == nil || e.Watch == nil || e.Watch.Confirm <= 0 || e.Watch.Stop == nil {
+			t.Errorf("evidence of %s = %+v", s.Key.Structure, e)
 		}
 	}
 	if o := first.Outlook; o != nil && (o.Aim != strategy.AimUp && o.Aim != strategy.AimFastUp || o.Fit != strategy.FitFor) {
