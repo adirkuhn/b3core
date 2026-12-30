@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/mt5"
@@ -261,6 +262,8 @@ func replayAll(settings []config.Settings, root, day string) ([]dayResult, error
 		return nil, fmt.Errorf("%s: %w", day, err)
 	}
 	results := make([]dayResult, len(settings))
+	// The tries play the same bars: each sign is read once for all of them.
+	signs := signal.NewSigns()
 	errs := make([]error, len(settings))
 	slots := make(chan struct{}, runtime.NumCPU())
 	var wg sync.WaitGroup
@@ -270,7 +273,7 @@ func replayAll(settings []config.Settings, root, day string) ([]dayResult, error
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			results[i], errs[i] = replayFeed(s, day, feed.Again(), nil)
+			results[i], errs[i] = replayFeed(s, day, feed.Again(), nil, signs)
 		}()
 	}
 	wg.Wait()

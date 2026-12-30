@@ -31,6 +31,7 @@ import (
 
 	"github.com/adirkuhn/b3core/tools/winbot/application"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
+	signs "github.com/adirkuhn/b3core/tools/winbot/domain/signal"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/advisor"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
@@ -367,18 +368,18 @@ func replayDay(s config.Settings, day string, adv application.Advisor) (dayResul
 	if err != nil {
 		return dayResult{}, err
 	}
-	return replayFeed(s, day, feed, adv)
+	return replayFeed(s, day, feed, adv, nil)
 }
 
 // replayFeed runs the engine on a day played by a replay.
-func replayFeed(s config.Settings, day string, feed *recording.Replay, adv application.Advisor) (dayResult, error) {
+func replayFeed(s config.Settings, day string, feed *recording.Replay, adv application.Advisor, shared *signs.Signs) (dayResult, error) {
 	s.Mode = config.Replay
 	t, _ := time.ParseInLocation(time.DateOnly, day, config.Brasilia)
 	cfg, err := s.Engine(t.Add(12 * time.Hour))
 	if err != nil {
 		return dayResult{}, err
 	}
-	cfg.Unwatched = true
+	cfg.Unwatched, cfg.Signs = true, shared
 	mem := journal.NewMemory()
 	engine := application.NewEngine(cfg, feed, feed, simbroker.New(market.Points(s.Simulate.SlippagePoints)), adv, mem, nil)
 	if err := engine.Run(context.Background()); err != nil {

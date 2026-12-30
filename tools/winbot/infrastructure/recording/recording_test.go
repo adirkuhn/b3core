@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -222,5 +224,57 @@ func TestAReplayPlaysAgainFromTheStartWithoutReadingTheDayAgain(t *testing.T) {
 	}
 	if bars, _ := again.History(ctx, "WING27", market.M5, 10); len(bars) != 1 || bars[0].Close != 9 {
 		t.Errorf("history again = %+v", bars)
+	}
+}
+
+// The ticks of a day are kept read in ticks.bin beside the recording: the
+// next replay reads them from there while the recording is the same, and
+// reads the recording again once it changed or the file kept is broken.
+func TestTheTicksReadAreKeptBesideTheRecording(t *testing.T) {
+	dir := t.TempDir()
+	day := filepath.Join(dir, "2026-12-29")
+	_ = os.MkdirAll(day, 0o700)
+	csvPath := filepath.Join(day, "ticks.csv")
+	rows := fmt.Sprintf("%d,168000,167995,168005,3\n%d,168010,168005,168010,1\n%d,167990,167985,167995,12\n",
+		t0.UnixMilli(), t0.Add(1500*time.Millisecond).UnixMilli(), t0.Add(2*time.Second).UnixMilli())
+	_ = os.WriteFile(csvPath, []byte(rows), 0o600)
+	ticksOf := func() []market.Tick {
+		t.Helper()
+		r, err := recording.OpenReplay(dir, "2026-12-29")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all []market.Tick
+		for {
+			batch, err := r.Ticks(context.Background(), "WING27")
+			if err != nil {
+				return all
+			}
+			all = append(all, batch...)
+		}
+	}
+	fresh := ticksOf()
+	if len(fresh) != 3 {
+		t.Fatalf("ticks = %+v", fresh)
+	}
+	if _, err := os.Stat(filepath.Join(day, "ticks.bin")); err != nil {
+		t.Fatalf("no ticks kept: %v", err)
+	}
+	// The same recording is read from the ticks kept, not again.
+	info, _ := os.Stat(csvPath)
+	_ = os.WriteFile(csvPath, []byte(strings.Repeat("x", int(info.Size()))), 0o600)
+	_ = os.Chtimes(csvPath, info.ModTime(), info.ModTime())
+	if got := ticksOf(); !reflect.DeepEqual(got, fresh) {
+		t.Errorf("kept = %+v, want %+v", got, fresh)
+	}
+	// A recording that changed is read again.
+	_ = os.WriteFile(csvPath, []byte(rows+fmt.Sprintf("%d,168020,168015,168020,2\n", t0.Add(3*time.Second).UnixMilli())), 0o600)
+	if got := ticksOf(); len(got) != 4 || got[3].Last != 168020 {
+		t.Errorf("changed = %+v", got)
+	}
+	// A broken file kept is read past.
+	_ = os.WriteFile(filepath.Join(day, "ticks.bin"), []byte("WBTICKS1 broken"), 0o600)
+	if got := ticksOf(); len(got) != 4 {
+		t.Errorf("past a broken file = %+v", got)
 	}
 }

@@ -166,31 +166,21 @@ func OpenReplay(root, day string) (*Replay, error) {
 		return nil, fmt.Errorf("day %q: use YYYY-MM-DD", day)
 	}
 	dir := filepath.Join(root, day)
-	f, err := os.Open(filepath.Join(dir, "ticks.csv"))
+	r := &Replay{history: map[market.Timeframe][]market.Bar{}}
+	csvPath, binPath := filepath.Join(dir, "ticks.csv"), filepath.Join(dir, "ticks.bin")
+	info, err := os.Stat(csvPath)
 	if err != nil {
 		return nil, fmt.Errorf("no recording of %s: %w", day, err)
 	}
-	defer f.Close()
-	r := &Replay{history: map[market.Timeframe][]market.Bar{}}
-	if info, err := f.Stat(); err == nil {
-		// A line of ticks is some 40 bytes: room for all of them at once.
-		r.ticks = make([]market.Tick, 0, info.Size()/36)
-	}
-	var newest int64
-	again := false
-	err = rows(f, 5, func(line int, n []int64) error {
-		// A recording of before kept the backlog of each restart again: from
-		// a tick back in time, those up to the newest played are skipped.
-		again = n[0] < newest || again && n[0] == newest
-		if again {
-			return nil
+	if kept, ok := readTicksBin(binPath, info); ok {
+		r.ticks = kept
+	} else {
+		if r.ticks, err = readTicksCSV(csvPath, info.Size()); err != nil {
+			return nil, fmt.Errorf("ticks of %s: %w", day, err)
 		}
-		newest = n[0]
-		r.ticks = append(r.ticks, market.Tick{At: time.UnixMilli(n[0]).UTC(), Last: market.Points(n[1]), Bid: market.Points(n[2]), Ask: market.Points(n[3]), Volume: n[4]})
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("ticks of %s: %w", day, err)
+		// Kept read for the next replay; a folder that cannot keep it only
+		// reads the recording again.
+		_ = writeTicksBin(binPath, info, r.ticks)
 	}
 	if len(r.ticks) > 0 {
 		r.now = r.ticks[0].At
@@ -203,6 +193,31 @@ func OpenReplay(root, day string) (*Replay, error) {
 		r.history[frame] = bars
 	}
 	return r, nil
+}
+
+// readTicksCSV reads the ticks of a recording.
+func readTicksCSV(path string, size int64) ([]market.Tick, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	// A line of ticks is some 40 bytes: room for all of them at once.
+	ticks := make([]market.Tick, 0, size/36)
+	var newest int64
+	again := false
+	err = rows(f, 5, func(line int, n []int64) error {
+		// A recording of before kept the backlog of each restart again: from
+		// a tick back in time, those up to the newest played are skipped.
+		again = n[0] < newest || again && n[0] == newest
+		if again {
+			return nil
+		}
+		newest = n[0]
+		ticks = append(ticks, market.Tick{At: time.UnixMilli(n[0]).UTC(), Last: market.Points(n[1]), Bid: market.Points(n[2]), Ask: market.Points(n[3]), Volume: n[4]})
+		return nil
+	})
+	return ticks, err
 }
 
 // Again is the same day played again from its start, without reading it

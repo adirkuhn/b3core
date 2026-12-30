@@ -29,9 +29,12 @@ type Config struct {
 	// Unwatched is a run no screen reads, as a backtest: its state is kept
 	// only by Finish, instead of on every step.
 	Unwatched bool
-	Limits    risk.Limits
-	Rules     signal.Rules
-	Schedule  session.Schedule
+	// Signs, when given, shares what the signs told with the other engines
+	// of the same bars, as the tries of a backtest of a day.
+	Signs    *signal.Signs
+	Limits   risk.Limits
+	Rules    signal.Rules
+	Schedule session.Schedule
 	// TriggerFrame is the frame whose close checks for an entry, and StopFrame
 	// the frame whose ATR places the stop.
 	TriggerFrame, StopFrame market.Timeframe
@@ -171,6 +174,9 @@ func NewEngine(cfg Config, feed Feed, clock Clock, broker Broker, advisor Adviso
 	}
 	size := max(cfg.HistoryBars, 100)
 	e.reader = signal.NewReader()
+	if cfg.Signs != nil {
+		e.reader = signal.NewSharedReader(cfg.Signs)
+	}
 	for _, f := range market.Frames {
 		e.aggs[f] = market.NewAggregator(f)
 		e.series[f] = market.NewSeries(f, size)

@@ -166,58 +166,79 @@ func assess(in Input, rules Rules, readFrame func(market.Timeframe, []Check, flo
 }
 
 func read(frame market.Timeframe, bars, session []market.Bar, lv Levels, vwap float64, checks []Check) FrameReading {
+	return readBy(frame, bars, session, lv, vwap, checks, nil)
+}
+
+// readBy reads the signs of a frame, asking known for what a sign told
+// already when it is given.
+func readBy(frame market.Timeframe, bars, session []market.Bar, lv Levels, vwap float64, checks []Check, known func(Check, func() Vote) Vote) FrameReading {
 	r := FrameReading{Frame: frame, Ready: len(bars) >= minBars}
 	if !r.Ready {
 		return r
 	}
-	closes := indicator.Closes(bars)
-	last := bars[len(bars)-1]
+	var closes []float64
 	for _, c := range checks {
-		v := Vote{Frame: frame, Check: c}
-		switch c {
-		case Trend:
-			fast, slow := indicator.Last(indicator.EMA(closes, 9)), indicator.Last(indicator.EMA(closes, 21))
-			close := float64(last.Close)
-			v.Direction = both(fast > slow && close > slow, fast < slow && close < slow)
-			v.Detail = fmt.Sprintf("EMA9 %.0f, EMA21 %.0f, close %.0f", fast, slow, close)
-		case Momentum:
-			rsi, macd := indicator.RSI(closes, 14), indicator.MACD(closes)
-			v.Direction = both(rsi > 50 && macd.Line > 0, rsi < 50 && macd.Line < 0)
-			v.Detail = fmt.Sprintf("RSI %.1f, MACD %.1f", rsi, macd.Line)
-		case VWAP:
-			close := float64(last.Close)
-			v.Direction = both(!math.IsNaN(vwap) && close > vwap, !math.IsNaN(vwap) && close < vwap)
-			v.Detail = fmt.Sprintf("close %.0f, VWAP %.0f", close, vwap)
-		case Structure:
-			v.Direction, v.Detail = structure(bars)
-		case Volume:
-			v.Direction, v.Detail = volume(bars)
-		case Pullback:
-			v.Direction, v.Detail = pullback(bars)
-		case Cross:
-			v.Direction, v.Detail = cross(bars)
-		case Larry91:
-			v.Direction, v.Detail = larry91(bars)
-		case OpeningRange:
-			v.Direction, v.Detail = openingRange(bars, session)
-		case Bollinger:
-			v.Direction, v.Detail = bollinger(bars)
-		case Donchian:
-			v.Direction, v.Detail = donchian(bars)
-		case RSI2:
-			v.Direction, v.Detail = rsi2(bars)
-		case VWAPTouch:
-			v.Direction, v.Detail = vwapTouch(bars, vwap)
-		case RSIBreak:
-			v.Direction, v.Detail = rsiBreak(bars)
-		case LevelBreak:
-			v.Direction, v.Detail = levelBreak(bars, lv)
-		case LevelReject:
-			v.Direction, v.Detail = levelReject(bars, lv)
+		tell := func() Vote {
+			if closes == nil {
+				closes = indicator.Closes(bars)
+			}
+			return vote(c, frame, bars, closes, session, lv, vwap)
 		}
-		r.Votes = append(r.Votes, v)
+		if known != nil {
+			r.Votes = append(r.Votes, known(c, tell))
+		} else {
+			r.Votes = append(r.Votes, tell())
+		}
 	}
 	return r
+}
+
+// vote is what one sign of a frame tells.
+func vote(c Check, frame market.Timeframe, bars []market.Bar, closes []float64, session []market.Bar, lv Levels, vwap float64) Vote {
+	last := bars[len(bars)-1]
+	v := Vote{Frame: frame, Check: c}
+	switch c {
+	case Trend:
+		fast, slow := indicator.Last(indicator.EMA(closes, 9)), indicator.Last(indicator.EMA(closes, 21))
+		close := float64(last.Close)
+		v.Direction = both(fast > slow && close > slow, fast < slow && close < slow)
+		v.Detail = fmt.Sprintf("EMA9 %.0f, EMA21 %.0f, close %.0f", fast, slow, close)
+	case Momentum:
+		rsi, macd := indicator.RSI(closes, 14), indicator.MACD(closes)
+		v.Direction = both(rsi > 50 && macd.Line > 0, rsi < 50 && macd.Line < 0)
+		v.Detail = fmt.Sprintf("RSI %.1f, MACD %.1f", rsi, macd.Line)
+	case VWAP:
+		close := float64(last.Close)
+		v.Direction = both(!math.IsNaN(vwap) && close > vwap, !math.IsNaN(vwap) && close < vwap)
+		v.Detail = fmt.Sprintf("close %.0f, VWAP %.0f", close, vwap)
+	case Structure:
+		v.Direction, v.Detail = structure(bars)
+	case Volume:
+		v.Direction, v.Detail = volume(bars)
+	case Pullback:
+		v.Direction, v.Detail = pullback(bars)
+	case Cross:
+		v.Direction, v.Detail = cross(bars)
+	case Larry91:
+		v.Direction, v.Detail = larry91(bars)
+	case OpeningRange:
+		v.Direction, v.Detail = openingRange(bars, session)
+	case Bollinger:
+		v.Direction, v.Detail = bollinger(bars)
+	case Donchian:
+		v.Direction, v.Detail = donchian(bars)
+	case RSI2:
+		v.Direction, v.Detail = rsi2(bars)
+	case VWAPTouch:
+		v.Direction, v.Detail = vwapTouch(bars, vwap)
+	case RSIBreak:
+		v.Direction, v.Detail = rsiBreak(bars)
+	case LevelBreak:
+		v.Direction, v.Detail = levelBreak(bars, lv)
+	case LevelReject:
+		v.Direction, v.Detail = levelReject(bars, lv)
+	}
+	return v
 }
 
 func both(long, short bool) Direction {

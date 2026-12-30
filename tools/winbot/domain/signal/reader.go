@@ -2,6 +2,7 @@ package signal
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
 )
@@ -12,7 +13,30 @@ import (
 // frame. A trigger of seconds reads a frame of minutes again only when it
 // may tell something new.
 type Reader struct {
-	kept map[market.Timeframe]keptReading
+	kept  map[market.Timeframe]keptReading
+	signs *Signs
+}
+
+// Signs keeps what each sign of each frame told, for every reader of the
+// same bars, as the tries of a backtest of a day are: a sign is read once
+// for all of them. It is safe for readers at once.
+type Signs struct{ told sync.Map }
+
+type signKey struct {
+	frame market.Timeframe
+	check Check
+	at    readingKey
+}
+
+// NewSigns keeps no sign yet.
+func NewSigns() *Signs { return &Signs{} }
+
+// NewSharedReader is a reader that shares what the signs told with the other
+// readers of the same signs.
+func NewSharedReader(signs *Signs) *Reader {
+	r := NewReader()
+	r.signs = signs
+	return r
 }
 
 type readingKey struct {
@@ -44,7 +68,21 @@ func (r *Reader) Assess(in Input, rules Rules) Assessment {
 		if k, ok := r.kept[frame]; ok && k.key == key {
 			return k.reading
 		}
-		reading := read(frame, bars, in.Session, in.Levels, vwap, checks)
+		var known func(Check, func() Vote) Vote
+		if r.signs != nil {
+			at := key
+			at.checks = ""
+			known = func(c Check, tell func() Vote) Vote {
+				k := signKey{frame: frame, check: c, at: at}
+				if v, ok := r.signs.told.Load(k); ok {
+					return v.(Vote)
+				}
+				v := tell()
+				r.signs.told.Store(k, v)
+				return v
+			}
+		}
+		reading := readBy(frame, bars, in.Session, in.Levels, vwap, checks, known)
 		r.kept[frame] = keptReading{key: key, reading: reading}
 		return reading
 	})

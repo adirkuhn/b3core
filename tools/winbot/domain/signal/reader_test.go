@@ -26,6 +26,9 @@ func TestAReaderTellsWhatAFreshReadingTells(t *testing.T) {
 		m5 = append(m5, b)
 	}
 	reader := signal.NewReader()
+	// Two readers of the same day share what each sign told.
+	shared := signal.NewSigns()
+	first, second := signal.NewSharedReader(shared), signal.NewSharedReader(shared)
 	for n := 40; n <= len(m1); n++ {
 		fives := m5[:n/5]
 		session := m1[max(0, n-30):n]
@@ -37,6 +40,13 @@ func TestAReaderTellsWhatAFreshReadingTells(t *testing.T) {
 			in := signal.Input{Bars: map[market.Timeframe][]market.Bar{market.M1: m1[:n], market.M5: fives}, Session: session, Levels: lv}
 			if got, want := reader.Assess(in, rules), signal.Assess(in, rules); !reflect.DeepEqual(got, want) {
 				t.Fatalf("bar %d: reader %+v, fresh %+v", n, got, want)
+			}
+			if got, want := first.Assess(in, rules), signal.Assess(in, rules); !reflect.DeepEqual(got, want) {
+				t.Fatalf("bar %d: first shared reader %+v, fresh %+v", n, got, want)
+			}
+			other := signal.Rules{Frames: map[market.Timeframe][]signal.Check{market.M5: {signal.Trend, signal.Structure}}}
+			if got, want := second.Assess(in, other), signal.Assess(in, other); !reflect.DeepEqual(got, want) {
+				t.Fatalf("bar %d: second shared reader %+v, fresh %+v", n, got, want)
 			}
 		}
 	}
