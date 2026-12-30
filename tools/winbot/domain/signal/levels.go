@@ -16,6 +16,12 @@ const (
 	// and closed back under, or from over it and closed back over: it points
 	// back from the level.
 	LevelReject Check = "level_reject"
+	// UpBar: the last bar made a higher high and a higher low than the bar
+	// before, or a lower high and a lower low (a down bar).
+	UpBar Check = "upbar"
+	// UpBarClose: the last bar closed over the close before and over its
+	// open, or under both (a down bar).
+	UpBarClose Check = "upbar_close"
 )
 
 // Levels are the prices of the day trades break or turn at: the high and low
@@ -107,6 +113,28 @@ func levelReject(bars []market.Bar, lv Levels) (Direction, string) {
 		}
 	}
 	return levelVoteOf(up, down, "held over", "turned under", last)
+}
+
+func upBar(bars []market.Bar) (Direction, string) {
+	before, last := bars[len(bars)-2], bars[len(bars)-1]
+	switch {
+	case last.High > before.High && last.Low > before.Low:
+		return Long, fmt.Sprintf("up bar: high %d and low %d over %d and %d", last.High, last.Low, before.High, before.Low)
+	case last.High < before.High && last.Low < before.Low:
+		return Short, fmt.Sprintf("down bar: high %d and low %d under %d and %d", last.High, last.Low, before.High, before.Low)
+	}
+	return None, "no up or down bar"
+}
+
+func upBarClose(bars []market.Bar) (Direction, string) {
+	before, last := bars[len(bars)-2], bars[len(bars)-1]
+	switch {
+	case last.Close > before.Close && last.Close > last.Open:
+		return Long, fmt.Sprintf("up bar: closed %d over %d and its open", last.Close, before.Close)
+	case last.Close < before.Close && last.Close < last.Open:
+		return Short, fmt.Sprintf("down bar: closed %d under %d and its open", last.Close, before.Close)
+	}
+	return None, "no up or down close"
 }
 
 func levelVoteOf(up, down []market.Points, upSays, downSays string, last market.Bar) (Direction, string) {

@@ -52,6 +52,10 @@ type Limits struct {
 	// level in the way the target is by RewardRisk. StopAtLevel places the
 	// stop a tick behind the first candle, between MinStop and MaxStop.
 	TargetAtLevel, StopAtLevel bool
+	// RoomToLevel refuses a trade with a level of the day in its way short
+	// of its target, a resistance over a long or a support under a short,
+	// keeping the target by RewardRisk.
+	RoomToLevel bool
 }
 
 // Levels are the prices of the day a plan may aim at, and the stops behind
@@ -219,6 +223,9 @@ func ProposeAt(l Limits, d Day, side signal.Direction, entry market.Points, atr 
 			return Plan{}, ErrTargetTooClose
 		}
 		target = next
+	}
+	if next := lv.next(side, entry); l.RoomToLevel && next > 0 && next < target {
+		return Plan{}, ErrTargetTooClose
 	}
 
 	allowed := min(l.RiskPerTrade, l.MaxDailyLoss+d.Realized)

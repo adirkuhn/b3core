@@ -426,15 +426,17 @@ func (s Settings) limits() (risk.Limits, error) {
 	case "", "r":
 	case "level":
 		l.TargetAtLevel = true
+	case "room":
+		l.RoomToLevel = true
 	default:
-		return l, fmt.Errorf("risk.target_mode %q: use r or level", s.Risk.TargetMode)
+		return l, fmt.Errorf("risk.target_mode %q: use r, level or room", s.Risk.TargetMode)
 	}
 	switch s.Risk.StopMode {
 	case "", "atr":
-	case "first_candle":
+	case "first_candle", "bar":
 		l.StopAtLevel = true
 	default:
-		return l, fmt.Errorf("risk.stop_mode %q: use atr or first_candle", s.Risk.StopMode)
+		return l, fmt.Errorf("risk.stop_mode %q: use atr, first_candle or bar", s.Risk.StopMode)
 	}
 	return l, l.Validate()
 }
@@ -478,7 +480,7 @@ func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, err
 	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true,
 		signal.Cross: true, signal.Larry91: true, signal.OpeningRange: true, signal.Bollinger: true, signal.Donchian: true,
 		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true,
-		signal.LevelBreak: true, signal.LevelReject: true}
+		signal.LevelBreak: true, signal.LevelReject: true, signal.UpBar: true, signal.UpBarClose: true}
 	for name, checks := range s.Signals.Frames {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
@@ -548,7 +550,8 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 	first, _ := s.firstCandle()
 	cfg := application.Config{
 		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
-		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, MinConfidence: s.Advisor.MinConfidence,
+		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, StopAtBar: s.Risk.StopMode == "bar",
+		MinConfidence:   s.Advisor.MinConfidence,
 		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
 		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
 		Cooldown:        minutes(s.CooldownMinutes), HistoryBars: 300,

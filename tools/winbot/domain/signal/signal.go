@@ -237,6 +237,10 @@ func vote(c Check, frame market.Timeframe, bars []market.Bar, closes []float64, 
 		v.Direction, v.Detail = levelBreak(bars, lv)
 	case LevelReject:
 		v.Direction, v.Detail = levelReject(bars, lv)
+	case UpBar:
+		v.Direction, v.Detail = upBar(bars)
+	case UpBarClose:
+		v.Direction, v.Detail = upBarClose(bars)
 	}
 	return v
 }

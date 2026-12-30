@@ -110,3 +110,28 @@ func TestALevelTouchedAndLeftByTheCloseOfTheLastBarPointsBackFromIt(t *testing.T
 		}
 	}
 }
+
+func TestAnUpBarBuysAndADownBarSells(t *testing.T) {
+	at := nine.Add(time.Hour)
+	before := minute(at, 1000, 1020, 990, 1010)
+	next := at.Add(time.Minute)
+	cases := []struct {
+		name  string
+		check signal.Check
+		last  market.Bar
+		want  signal.Direction
+	}{
+		{"a higher high and a higher low", signal.UpBar, minute(next, 1010, 1030, 1000, 1005), signal.Long},
+		{"a lower high and a lower low", signal.UpBar, minute(next, 1000, 1015, 980, 1012), signal.Short},
+		{"inside", signal.UpBar, minute(next, 1005, 1015, 995, 1012), signal.None},
+		{"outside", signal.UpBar, minute(next, 1005, 1025, 985, 1020), signal.None},
+		{"a close over the close before and the open", signal.UpBarClose, minute(next, 1005, 1015, 995, 1012), signal.Long},
+		{"a close under the close before and the open", signal.UpBarClose, minute(next, 1009, 1015, 995, 1000), signal.Short},
+		{"a close over the close before under the open", signal.UpBarClose, minute(next, 1015, 1018, 995, 1012), signal.None},
+	}
+	for _, c := range cases {
+		if got := levelVote(c.check, signal.Levels{}, before, c.last); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}

@@ -397,3 +397,17 @@ func TestTheTargetOfADayIsASetting(t *testing.T) {
 		t.Errorf("default target = %v", l.DailyTarget)
 	}
 }
+
+func TestTheStopBehindTheBarAndTheRoomToALevel(t *testing.T) {
+	s, err := config.Apply(config.Default(), "target_mode=room stop_mode=bar frames.5m=upbar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || !cfg.StopAtBar || !cfg.Limits.StopAtLevel || !cfg.Limits.RoomToLevel || cfg.Limits.TargetAtLevel {
+		t.Errorf("bar and room = %v %v %v %v, %v", cfg.StopAtBar, cfg.Limits.StopAtLevel, cfg.Limits.RoomToLevel, cfg.Limits.TargetAtLevel, err)
+	}
+	if _, err := config.Apply(config.Default(), "frames.5m=upbar_close"); err != nil {
+		t.Errorf("upbar_close: %v", err)
+	}
+}

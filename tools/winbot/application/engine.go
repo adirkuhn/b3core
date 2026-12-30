@@ -41,6 +41,10 @@ type Config struct {
 	// FirstCandle is the frame of the first candle of the session whose
 	// high and low are levels of the day; 5 minutes when 0.
 	FirstCandle market.Timeframe
+	// StopAtBar places the stop of a plan that stops at a level behind the
+	// last bar of StopFrame, under its low for a long and over its high for
+	// a short, in place of the first candle.
+	StopAtBar bool
 	// MinConfidence is the least confidence of the advisor, from 0 to 100.
 	MinConfidence  int
 	AdvisorTimeout time.Duration
@@ -629,6 +633,9 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	}
 	atr := indicator.ATR(in.Bars[e.cfg.StopFrame], atrBars)
 	lv := risk.Levels{Prices: in.Levels.All(), StopLong: in.Levels.FirstLow, StopShort: in.Levels.FirstHigh}
+	if bars := in.Bars[e.cfg.StopFrame]; e.cfg.StopAtBar && len(bars) > 0 {
+		lv.StopLong, lv.StopShort = bars[len(bars)-1].Low, bars[len(bars)-1].High
+	}
 	plan, err := risk.ProposeAt(e.cfg.Limits, e.day, a.Direction, entry, atr, lv)
 	if err != nil {
 		d.Outcome, d.Reason = OutcomeRefused, err.Error()

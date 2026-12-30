@@ -73,6 +73,15 @@ short of `reward_risk`; with no level in the way the target is by
 the first candle, under its low for a long, between the least and the most
 stop.
 
+`upbar` buys a bar with a higher high and a higher low than the bar before,
+and sells a down bar, with a lower high and a lower low; `upbar_close` buys
+a close over the close before and over its open, and sells the mirror.
+`risk.stop_mode: bar` places the stop a tick behind the last bar of
+`signals.stop_frame`, under its low for a long and over its high for a short.
+`risk.target_mode: room` keeps the target by `reward_risk` and skips a trade
+with a level of the day in its way short of the target: a resistance over a
+buy, a support under a sell.
+
 `risk.target_points` and `risk.partial_points`, above 0, place the target
 and the partial at those points from the entry, as the order strategies of
 a chart platform do in ticks (a tick of the mini index is 5 points):

@@ -347,3 +347,18 @@ func TestNoTradeOpensOnceTheDayMadeItsTarget(t *testing.T) {
 		t.Error("a target under zero was taken")
 	}
 }
+
+func TestRoomToTheNextLevelKeepsTheTargetByItsReward(t *testing.T) {
+	l := limits()
+	l.RewardRisk, l.RoomToLevel = 2, true
+	// A stop of 60 needs a target of 130 for 2R with the costs.
+	if p, err := risk.ProposeAt(l, risk.Day{}, signal.Long, 1000, 40, risk.Levels{Prices: []market.Points{700, 1200}}); err != nil || p.Target != 1130 {
+		t.Errorf("room to the level = %+v, %v", p, err)
+	}
+	if _, err := risk.ProposeAt(l, risk.Day{}, signal.Long, 1000, 40, risk.Levels{Prices: []market.Points{1100}}); !errors.Is(err, risk.ErrTargetTooClose) {
+		t.Errorf("a resistance before the target = %v", err)
+	}
+	if _, err := risk.ProposeAt(l, risk.Day{}, signal.Short, 1000, 40, risk.Levels{Prices: []market.Points{920}}); !errors.Is(err, risk.ErrTargetTooClose) {
+		t.Errorf("a support before the target = %v", err)
+	}
+}
