@@ -14,7 +14,7 @@ func tick(after time.Duration, last market.Points, volume int64) market.Tick {
 }
 
 func TestParseTimeframe(t *testing.T) {
-	for _, name := range []string{"5s", "30s", "1m", "5m", "15m", "30m", "60m"} {
+	for _, name := range []string{"5s", "30s", "1m", "2m", "5m", "15m", "30m", "60m"} {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
 			t.Fatalf("ParseTimeframe(%q) error = %v", name, err)
@@ -23,8 +23,13 @@ func TestParseTimeframe(t *testing.T) {
 			t.Errorf("String() = %q, want %q", frame.String(), name)
 		}
 	}
-	if _, err := market.ParseTimeframe("2m"); err == nil {
-		t.Error("ParseTimeframe(2m) error = nil, want unknown frame")
+	if _, err := market.ParseTimeframe("3m"); err == nil {
+		t.Error("ParseTimeframe(3m) error = nil, want unknown frame")
+	}
+	for i := 1; i < len(market.Frames); i++ {
+		if market.Frames[i] >= market.Frames[i-1] {
+			t.Errorf("frames %v are not the longest first", market.Frames)
+		}
 	}
 }
 

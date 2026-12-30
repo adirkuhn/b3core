@@ -227,7 +227,7 @@ func apiKey(provider, label string) field {
 	return field{section: "Advisor", label: label, key: provider}
 }
 
-var frameNames = []string{"5s", "30s", "1m", "5m", "15m", "30m", "60m"}
+var frameNames = []string{"5s", "30s", "1m", "2m", "5m", "15m", "30m", "60m"}
 
 var fields = func() []field {
 	f := []field{
@@ -268,7 +268,7 @@ var fields = func() []field {
 		list("Session", "blackouts (10:00-10:05, ...)", "session.blackouts", func(s *config.Settings) *[]string { return &s.Session.Blackouts }),
 		list("Session", "holidays (2026-12-31, ...)", "session.holidays", func(s *config.Settings) *[]string { return &s.Session.Holidays }),
 
-		choice("Signals", "trigger frame", "signals.trigger_frame", []string{"5s", "30s", "1m", "5m"}, func(s *config.Settings) *string { return &s.Signals.TriggerFrame }),
+		choice("Signals", "trigger frame", "signals.trigger_frame", []string{"5s", "30s", "1m", "2m", "5m"}, func(s *config.Settings) *string { return &s.Signals.TriggerFrame }),
 		choice("Signals", "stop frame", "signals.stop_frame", frameNames, func(s *config.Settings) *string { return &s.Signals.StopFrame }),
 		choice("Signals", "side", "signals.side", []string{"both", "long", "short"}, func(s *config.Settings) *string { return &s.Signals.Side }),
 		choice("Signals", "first candle", "signals.first_candle", []string{"1m", "5m", "15m", "30m", "60m"}, func(s *config.Settings) *string { return &s.Signals.FirstCandle }),

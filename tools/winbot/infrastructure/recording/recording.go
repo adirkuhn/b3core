@@ -192,7 +192,113 @@ func OpenReplay(root, day string) (*Replay, error) {
 		}
 		r.history[frame] = bars
 	}
+	if len(r.history[market.M2]) == 0 {
+		r.history[market.M2] = twoMinutesBefore(root, day, r.history[market.M1])
+	}
 	return r, nil
+}
+
+// twoMinutesBefore builds the 2-minute bars a recording of before has not,
+// from the ticks of the session recorded before the day, as the SMA 200 of
+// 2 minutes needs more than the minute bars of the history. They are moved
+// to the prices of the contract of the day, which the minute bars of the
+// history tell where they overlap. With no session before, they are the
+// minute bars of the history two by two.
+func twoMinutesBefore(root, day string, minutes []market.Bar) []market.Bar {
+	ticks := ticksBefore(root, day)
+	if len(ticks) == 0 {
+		return regroup(minutes, market.M2)
+	}
+	own := map[time.Time]market.Points{}
+	for _, b := range minutes {
+		own[b.Start] = b.Close
+	}
+	var shift market.Points
+	for _, b := range aggregate(ticks, market.M1) {
+		if c, ok := own[b.Start]; ok {
+			shift = c - b.Close
+		}
+	}
+	bars := aggregate(ticks, market.M2)
+	for i := range bars {
+		bars[i].Open += shift
+		bars[i].High += shift
+		bars[i].Low += shift
+		bars[i].Close += shift
+	}
+	end := bars[len(bars)-1].End()
+	for _, b := range regroup(minutes, market.M2) {
+		if !b.Start.Before(end) {
+			bars = append(bars, b)
+		}
+	}
+	return bars
+}
+
+// ticksBefore are the ticks of the last day recorded before the day, none
+// when there is none or it cannot be read.
+func ticksBefore(root, day string) []market.Tick {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	before := ""
+	for _, e := range entries {
+		name := e.Name()
+		if _, err := time.Parse(time.DateOnly, name); err != nil || name >= day || name <= before {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, name, "ticks.csv")); err == nil {
+			before = name
+		}
+	}
+	if before == "" {
+		return nil
+	}
+	dir := filepath.Join(root, before)
+	info, err := os.Stat(filepath.Join(dir, "ticks.csv"))
+	if err != nil {
+		return nil
+	}
+	if kept, ok := readTicksBin(filepath.Join(dir, "ticks.bin"), info); ok {
+		return kept
+	}
+	ticks, err := readTicksCSV(filepath.Join(dir, "ticks.csv"), info.Size())
+	if err != nil {
+		return nil
+	}
+	return ticks
+}
+
+// aggregate is the bars of a frame of ticks, the last one too.
+func aggregate(ticks []market.Tick, frame market.Timeframe) []market.Bar {
+	agg := market.NewAggregator(frame)
+	var bars []market.Bar
+	for _, t := range ticks {
+		bars = append(bars, agg.Add(t)...)
+	}
+	if last := agg.Current(); !last.Start.IsZero() {
+		bars = append(bars, last)
+	}
+	return bars
+}
+
+// regroup is bars of a longer frame made of bars of a shorter one.
+func regroup(bars []market.Bar, frame market.Timeframe) []market.Bar {
+	var out []market.Bar
+	for _, b := range bars {
+		start := b.Start.Truncate(frame.Duration())
+		if n := len(out); n > 0 && out[n-1].Start.Equal(start) {
+			last := &out[n-1]
+			last.High, last.Low = max(last.High, b.High), min(last.Low, b.Low)
+			last.Close = b.Close
+			last.Volume += b.Volume
+			continue
+		}
+		b.Start, b.Frame = start, frame
+		out = append(out, b)
+	}
+	return out
 }
 
 // readTicksCSV reads the ticks of a recording.

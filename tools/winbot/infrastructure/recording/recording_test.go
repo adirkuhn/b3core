@@ -278,3 +278,55 @@ func TestTheTicksReadAreKeptBesideTheRecording(t *testing.T) {
 		t.Errorf("past a broken file = %+v", got)
 	}
 }
+
+// A recording of before has no 2-minute bars: they are built from the
+// session before, recorded beside it, in the prices of the contract of the
+// day, which the minute bars of its history tell.
+func TestTheTwoMinuteHistoryIsBuiltFromTheSessionBefore(t *testing.T) {
+	dir := t.TempDir()
+	before, day := filepath.Join(dir, "2026-12-28"), filepath.Join(dir, "2026-12-29")
+	_ = os.MkdirAll(before, 0o700)
+	_ = os.MkdirAll(day, 0o700)
+	open := t0.Add(-26 * time.Hour) // 09:00 of the day before, in Brasília
+	ticks, history := "", ""
+	for i := range 9 * 60 {
+		at := open.Add(time.Duration(i) * time.Minute)
+		ticks += fmt.Sprintf("%d,%d,1,1,1\n", at.UnixMilli(), 1000+i)
+		if i >= 9*60-300 {
+			// The contract of the day trades 2000 points over the old one.
+			history += fmt.Sprintf("%d,%d,%d,%d,%d,1\n", at.Unix(), 3000+i, 3000+i, 3000+i, 3000+i)
+		}
+	}
+	_ = os.WriteFile(filepath.Join(before, "ticks.csv"), []byte(ticks), 0o600)
+	_ = os.WriteFile(filepath.Join(day, "ticks.csv"), []byte(fmt.Sprintf("%d,1,1,1,1\n", t0.UnixMilli())), 0o600)
+	_ = os.WriteFile(filepath.Join(day, "history-1m.csv"), []byte(history), 0o600)
+
+	replay, err := recording.OpenReplay(dir, "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bars, _ := replay.History(context.Background(), "WING27", market.M2, 300)
+	if len(bars) != 9*60/2 {
+		t.Fatalf("%d bars, want the %d of the session before", len(bars), 9*60/2)
+	}
+	for i, b := range bars {
+		if b.Frame != market.M2 || !b.Start.Equal(open.Add(time.Duration(2*i)*time.Minute)) || b.Close != market.Points(3000+2*i+1) {
+			t.Fatalf("bar %d = %+v, want its close in the prices of the day", i, b)
+		}
+	}
+}
+
+func TestTheTwoMinuteHistoryRecordedIsKept(t *testing.T) {
+	dir := t.TempDir()
+	day := filepath.Join(dir, "2026-12-29")
+	_ = os.MkdirAll(day, 0o700)
+	_ = os.WriteFile(filepath.Join(day, "ticks.csv"), []byte(fmt.Sprintf("%d,1,1,1,1\n", t0.UnixMilli())), 0o600)
+	_ = os.WriteFile(filepath.Join(day, "history-2m.csv"), []byte(fmt.Sprintf("%d,1,9,1,7,1\n", t0.Add(-2*time.Minute).Unix())), 0o600)
+	replay, err := recording.OpenReplay(dir, "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bars, _ := replay.History(context.Background(), "WING27", market.M2, 10); len(bars) != 1 || bars[0].Close != 7 {
+		t.Errorf("history = %+v, want the recorded bar", bars)
+	}
+}

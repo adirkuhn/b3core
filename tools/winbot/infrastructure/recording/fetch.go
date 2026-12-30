@@ -40,7 +40,7 @@ const (
 )
 
 // historyFrames are the frames whose bars a replay begins with.
-var historyFrames = []market.Timeframe{market.M1, market.M5, market.M15, market.M30, market.H1}
+var historyFrames = []market.Timeframe{market.M1, market.M2, market.M5, market.M15, market.M30, market.H1}
 
 // Fetch records the days that are not recorded yet, each in its folder as a
 // recording of the day would be: the bars of each frame up to the open, and

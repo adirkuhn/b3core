@@ -7,7 +7,7 @@ import mt5bridge
 
 
 class FakeMT5:
-    TIMEFRAME_M1, TIMEFRAME_M5, TIMEFRAME_M15, TIMEFRAME_M30, TIMEFRAME_H1 = 1, 5, 15, 30, 60
+    TIMEFRAME_M1, TIMEFRAME_M2, TIMEFRAME_M5, TIMEFRAME_M15, TIMEFRAME_M30, TIMEFRAME_H1 = 1, 2, 5, 15, 30, 60
     COPY_TICKS_ALL, COPY_TICKS_TRADE = 1, 2
     DEAL_ENTRY_OUT = 1
     DEAL_REASON_SL, DEAL_REASON_TP = 4, 5
@@ -88,6 +88,10 @@ class BridgeTest(unittest.TestCase):
         got = call(mt5bridge.Bridge(FakeMT5(), live=False), op="bars", symbol="WING27", frame="5m", count=10)
         self.assertEqual(got["result"], [{"t": 5000, "o": 1.0, "h": 2.0, "l": 0.5, "c": 1.5, "v": 7}])
 
+    def test_bars_of_two_minutes(self):
+        got = call(mt5bridge.Bridge(FakeMT5(), live=False), op="bars", symbol="WING27", frame="2m", count=10)
+        self.assertEqual(got["result"][0]["t"], 2000)
+
     def test_ticks_since(self):
         got = call(mt5bridge.Bridge(FakeMT5(), live=False), op="ticks", symbol="WING27", since_ms=5000)
         self.assertEqual(got["result"], [{"ms": 5000, "last": 130000.0, "bid": 129995.0, "ask": 130000.0, "v": 2}])
@@ -125,7 +129,7 @@ class BridgeTest(unittest.TestCase):
     def test_bad_input(self):
         bridge = mt5bridge.Bridge(FakeMT5(), live=True)
         for req in ({"op": "bars", "symbol": "WIN;rm", "frame": "1m"}, {"op": "bars", "symbol": "PETR4", "frame": "1m"},
-                    {"op": "bars", "symbol": "WING27", "frame": "2m"}, {"op": "nope"},
+                    {"op": "bars", "symbol": "WING27", "frame": "3m"}, {"op": "nope"},
                     {"op": "open", "symbol": "WING27", "side": "buy", "volume": 1000, "stop_points": 50, "target_points": 150}):
             got = call(bridge, **req)
             self.assertFalse(got["ok"], req)

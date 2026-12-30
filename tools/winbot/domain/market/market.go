@@ -71,6 +71,7 @@ const (
 	S5  = Timeframe(5 * time.Second)
 	S30 = Timeframe(30 * time.Second)
 	M1  = Timeframe(time.Minute)
+	M2  = Timeframe(2 * time.Minute)
 	M5  = Timeframe(5 * time.Minute)
 	M15 = Timeframe(15 * time.Minute)
 	M30 = Timeframe(30 * time.Minute)
@@ -78,9 +79,9 @@ const (
 )
 
 // Frames lists every frame, the longest first.
-var Frames = []Timeframe{H1, M30, M15, M5, M1, S30, S5}
+var Frames = []Timeframe{H1, M30, M15, M5, M2, M1, S30, S5}
 
-var names = map[Timeframe]string{S5: "5s", S30: "30s", M1: "1m", M5: "5m", M15: "15m", M30: "30m", H1: "60m"}
+var names = map[Timeframe]string{S5: "5s", S30: "30s", M1: "1m", M2: "2m", M5: "5m", M15: "15m", M30: "30m", H1: "60m"}
 
 func (f Timeframe) String() string {
 	if name, ok := names[f]; ok {
@@ -99,7 +100,7 @@ func ParseTimeframe(name string) (Timeframe, error) {
 			return frame, nil
 		}
 	}
-	return 0, fmt.Errorf("unknown timeframe %q: use 5s, 30s, 1m, 5m, 15m, 30m or 60m", name)
+	return 0, fmt.Errorf("unknown timeframe %q: use 5s, 30s, 1m, 2m, 5m, 15m, 30m or 60m", name)
 }
 
 // Bar is the trading of one frame. Start is its first instant.

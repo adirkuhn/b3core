@@ -70,7 +70,7 @@ func TestValidateRefuses(t *testing.T) {
 		"money":           func(s *config.Settings) { s.Risk.RiskPerTrade = "cem" },
 		"daily < trade":   func(s *config.Settings) { s.Risk.MaxDailyLoss = "50" },
 		"reward":          func(s *config.Settings) { s.Risk.RewardRisk = 0.5 },
-		"frame":           func(s *config.Settings) { s.Signals.Frames["2m"] = []string{"trend"} },
+		"frame":           func(s *config.Settings) { s.Signals.Frames["3m"] = []string{"trend"} },
 		"sign":            func(s *config.Settings) { s.Signals.Frames["5m"] = []string{"astrology"} },
 		"trigger":         func(s *config.Settings) { s.Signals.TriggerFrame = "15m" },
 		"session":         func(s *config.Settings) { s.Session.Close = "08:00" },
@@ -165,7 +165,7 @@ func TestWithChangesOneSettingForATry(t *testing.T) {
 	if len(config.Default().Signals.Frames["1m"]) != 4 {
 		t.Error("the try changed the defaults")
 	}
-	for key, value := range map[string]string{"risk_per_trade": "1000", "reward_risk": "x", "frames.2m": "trend"} {
+	for key, value := range map[string]string{"risk_per_trade": "1000", "reward_risk": "x", "frames.3m": "trend"} {
 		if err := s.With(key, value); err == nil {
 			t.Errorf("With(%s, %s) = nil", key, value)
 		}
@@ -459,6 +459,13 @@ func TestTheSignVelezAndTheExitAfterBars(t *testing.T) {
 	cfg, err = s.Engine(at)
 	if err != nil || cfg.MaxHold != 40*time.Minute || cfg.Velez != (signal.VelezRule{Tight: 0.5, Wide: 4, Bars: 3}) {
 		t.Errorf("velez = %v %+v, %v", cfg.MaxHold, cfg.Velez, err)
+	}
+	s, err = config.Apply(config.Default(), "trigger_frame=2m stop_frame=2m frames.2m=velez max_bars=8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = s.Engine(at); err != nil || cfg.TriggerFrame != market.M2 || cfg.MaxHold != 16*time.Minute || len(cfg.Rules.Frames[market.M2]) != 1 {
+		t.Errorf("2m = %v %v %v, %v", cfg.TriggerFrame, cfg.MaxHold, cfg.Rules.Frames, err)
 	}
 	for _, bad := range []string{"velez_position=2", "velez_tight=-1", "velez_wide=0", "velez_bars=0", "max_bars=-1"} {
 		if _, err := config.Apply(config.Default(), bad); err == nil {

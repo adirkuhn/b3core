@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 MAGIC = 260_1229  # marks the orders of the bot
-FRAMES = {"1m": "TIMEFRAME_M1", "5m": "TIMEFRAME_M5", "15m": "TIMEFRAME_M15", "30m": "TIMEFRAME_M30", "60m": "TIMEFRAME_H1"}
+FRAMES = {"1m": "TIMEFRAME_M1", "2m": "TIMEFRAME_M2", "5m": "TIMEFRAME_M5", "15m": "TIMEFRAME_M15", "30m": "TIMEFRAME_M30", "60m": "TIMEFRAME_H1"}
 MAX_BARS = 2000
 MAX_TICKS = 50_000
 MAX_VOLUME = 100

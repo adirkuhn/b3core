@@ -120,7 +120,9 @@ the SMA 200 and the price 1.5 ATRs past the SMA 20; position 3 buys the
 tail or the green that turns it after a fall, and sells the turn after a
 rise. Between the two averages, the trap zone, it never trades.
 `signals.velez_position` is 1, 3 or both (1 by default). Its frame needs 215
-bars, as the 5-minute bars of three sessions.
+bars. On `2m`, the frame of the class, a recording without 2-minute bars
+builds them from the session recorded before it, moved to the prices of the
+contract of the day; a fetch records them.
 
 `risk.max_bars`, above 0, closes a position at the market once it was held
 that many bars of the trigger frame.

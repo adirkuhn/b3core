@@ -50,8 +50,8 @@ func TestAssessAllAgreeLong(t *testing.T) {
 	if got.Direction != signal.Long || !got.Agree || got.Score != 100 {
 		t.Fatalf("Assess() = %+v, want an agreed long of 100", got)
 	}
-	if len(got.Frames) != len(market.Frames) {
-		t.Errorf("frames = %d, want %d", len(got.Frames), len(market.Frames))
+	if len(got.Frames) != len(signal.DefaultRules().Frames) {
+		t.Errorf("frames = %d, want %d", len(got.Frames), len(signal.DefaultRules().Frames))
 	}
 }
 
