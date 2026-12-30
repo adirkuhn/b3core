@@ -22,13 +22,58 @@ const (
 	// UpBarClose: the last bar closed over the close before and over its
 	// open, or under both (a down bar).
 	UpBarClose Check = "upbar_close"
+	// Just: the last bar broke the bottom of the bars before it with the
+	// price far under the close of yesterday, a buy of a bottom most breaks
+	// of which are false; or broke their top far over it, a sell. It never
+	// buys a top nor sells a bottom.
+	Just Check = "just"
 )
+
+// JustRule tunes the sign just: the least change from the close of
+// yesterday, in percent; the bars before the last whose bottom or top it
+// breaks; and, with Confirm, a close back over the bottom broken, or under
+// the top, so that the break was false.
+type JustRule struct {
+	Percent float64
+	Bars    int
+	Confirm bool
+}
+
+// justBars are the bars a bottom or top is of when the rule names none.
+const justBars = 12
+
+func just(bars []market.Bar, lv Levels, rule JustRule) (Direction, string) {
+	if lv.PrevClose <= 0 || len(bars) < 2 {
+		return None, "no close of yesterday"
+	}
+	n := rule.Bars
+	if n <= 0 {
+		n = justBars
+	}
+	last := bars[len(bars)-1]
+	before := bars[max(0, len(bars)-1-n) : len(bars)-1]
+	floor, roof := before[0].Low, before[0].High
+	for _, b := range before {
+		floor, roof = min(floor, b.Low), max(roof, b.High)
+	}
+	change := float64(last.Close-lv.PrevClose) / float64(lv.PrevClose) * 100
+	switch {
+	case last.Low < floor && change <= -rule.Percent && (!rule.Confirm || last.Close > floor):
+		return Long, fmt.Sprintf("broke the bottom %d, %.2f%% from yesterday", floor, change)
+	case last.High > roof && change >= rule.Percent && (!rule.Confirm || last.Close < roof):
+		return Short, fmt.Sprintf("broke the top %d, %.2f%% from yesterday", roof, change)
+	}
+	return None, fmt.Sprintf("%.2f%% from yesterday, bottom %d, top %d", change, floor, roof)
+}
 
 // Levels are the prices of the day trades break or turn at: the high and low
 // of the session before and of the first candle of today. Zero is unknown.
 type Levels struct {
 	PrevHigh, PrevLow   market.Points
 	FirstHigh, FirstLow market.Points
+	// PrevClose is the last close of the session before, which is no level
+	// to aim at.
+	PrevClose market.Points
 }
 
 // All is the levels known.
@@ -61,6 +106,17 @@ func FirstCandle(session []market.Bar, frame market.Timeframe) (high, low market
 		}
 	}
 	return 0, 0, false
+}
+
+// PreviousClose is the last close of the last session before today, the day
+// of each bar told by dayOf.
+func PreviousClose(bars []market.Bar, dayOf func(time.Time) string, today string) (market.Points, bool) {
+	for i := len(bars) - 1; i >= 0; i-- {
+		if dayOf(bars[i].Start) < today {
+			return bars[i].Close, true
+		}
+	}
+	return 0, false
 }
 
 // PreviousDay is the high and low of the bars of the last session before

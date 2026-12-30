@@ -123,7 +123,7 @@ func split(v string) []string {
 }
 
 // signNames are the signs a frame may be read by, in the order of its boxes.
-var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback", "cross", "larry91", "orb", "bollinger", "donchian", "rsi2", "vwap_touch", "rsi_break", "level_break", "level_reject", "upbar", "upbar_close"}
+var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback", "cross", "larry91", "orb", "bollinger", "donchian", "rsi2", "vwap_touch", "rsi_break", "level_break", "level_reject", "upbar", "upbar_close", "just"}
 
 // boxes is how many boxes a frame row has: on or off, then one a sign.
 var boxes = 1 + len(signNames)
@@ -273,6 +273,10 @@ var fields = func() []field {
 		plainNumber("Signals", "stretch: ATRs of 5m from VWAP (0 = off)", "signals.max_vwap_atr", func(s *config.Settings) *float64 { return &s.Signals.MaxVWAPATR }),
 		plainNumber("Signals", "top/bottom: ATRs of 5m away (0 = off)", "signals.edge_atr", func(s *config.Settings) *float64 { return &s.Signals.EdgeATR }),
 		whole("Signals", "top/bottom: 5m bars (0 = session)", "signals.edge_bars", false, func(s *config.Settings) *int { return &s.Signals.EdgeBars }),
+		choice("Signals", "entry", "signals.entry", []string{"close", "break"}, func(s *config.Settings) *string { return &s.Signals.Entry }),
+		plainNumber("Signals", "just: % from yesterday's close", "signals.just_percent", func(s *config.Settings) *float64 { return &s.Signals.JustPercent }),
+		whole("Signals", "just: bars of the bottom/top", "signals.just_bars", false, func(s *config.Settings) *int { return &s.Signals.JustBars }),
+		choice("Signals", "just: enter", "signals.just_mode", []string{"break", "confirm"}, func(s *config.Settings) *string { return &s.Signals.JustMode }),
 		whole("Signals", "stretch: RSI 1m limit (0 = off)", "signals.rsi_limit", false, func(s *config.Settings) *int { return &s.Signals.RSILimit }),
 	}
 	for _, frame := range market.Frames {

@@ -135,3 +135,51 @@ func TestAnUpBarBuysAndADownBarSells(t *testing.T) {
 		}
 	}
 }
+
+// justVote reads the sign just of the last of bars over a floor of 1000 and
+// a roof of 1100 in the bars before it, with the close of yesterday.
+func justVote(rule signal.JustRule, prevClose market.Points, last market.Bar) signal.Direction {
+	at := nine.Add(time.Hour)
+	bars := calm(40, 1050, at)
+	bars = append(bars, minute(at.Add(40*time.Minute), 1050, 1100, 1000, 1050), last)
+	in := signal.Input{Bars: map[market.Timeframe][]market.Bar{market.M1: bars}, Levels: signal.Levels{PrevClose: prevClose}, Just: rule}
+	got := signal.Assess(in, signal.Rules{Frames: map[market.Timeframe][]signal.Check{market.M1: {signal.Just}}})
+	return got.Frames[0].Votes[0].Direction
+}
+
+func TestJustBuysTheBreakOfABottomFarUnderYesterdaysCloseAndSellsTheMirror(t *testing.T) {
+	at := nine.Add(time.Hour + 41*time.Minute)
+	rule := signal.JustRule{Percent: 1, Bars: 5}
+	cases := []struct {
+		name      string
+		rule      signal.JustRule
+		prevClose market.Points
+		last      market.Bar
+		want      signal.Direction
+	}{
+		{"a bottom broken 2% under", rule, 1020, minute(at, 1005, 1008, 990, 995), signal.Long},
+		{"a bottom broken near yesterday", rule, 1000, minute(at, 1005, 1008, 990, 995), signal.None},
+		{"no bottom broken", rule, 1020, minute(at, 1005, 1008, 1001, 1003), signal.None},
+		{"a top broken 2% over", rule, 1085, minute(at, 1095, 1110, 1090, 1105), signal.Short},
+		{"no close of yesterday", rule, 0, minute(at, 1005, 1008, 990, 995), signal.None},
+		{"confirmed: back over the bottom", signal.JustRule{Percent: 1, Bars: 5, Confirm: true}, 1020, minute(at, 1005, 1008, 990, 1002), signal.Long},
+		{"confirmed: still under the bottom", signal.JustRule{Percent: 1, Bars: 5, Confirm: true}, 1020, minute(at, 1005, 1008, 990, 995), signal.None},
+	}
+	for _, c := range cases {
+		if got := justVote(c.rule, c.prevClose, c.last); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestThePreviousCloseIsTheLastCloseOfTheDayBefore(t *testing.T) {
+	dayOf := func(t time.Time) string { return t.Format(time.DateOnly) }
+	bars := []market.Bar{
+		minute(nine.Add(-24*time.Hour), 1000, 1010, 990, 1005),
+		minute(nine.Add(-24*time.Hour+time.Minute), 1005, 1012, 1000, 1008),
+		minute(nine, 1008, 1020, 1000, 1015),
+	}
+	if got, ok := signal.PreviousClose(bars, dayOf, dayOf(nine)); !ok || got != 1008 {
+		t.Errorf("previous close = %d, %v", got, ok)
+	}
+}

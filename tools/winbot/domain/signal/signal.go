@@ -73,6 +73,8 @@ type Input struct {
 	Session []market.Bar
 	// Levels are the prices of the day the signs of the levels read.
 	Levels Levels
+	// Just tunes the sign just.
+	Just JustRule
 }
 
 // minBars is the history a frame needs for every sign.
@@ -125,7 +127,7 @@ func (a Assessment) Against() []string {
 // Assess reads every frame of the rules, the longest first.
 func Assess(in Input, rules Rules) Assessment {
 	return assess(in, rules, func(frame market.Timeframe, checks []Check, vwap float64) FrameReading {
-		return read(frame, in.Bars[frame], in.Session, in.Levels, vwap, checks)
+		return read(frame, in.Bars[frame], in.Session, in.Levels, in.Just, vwap, checks)
 	})
 }
 
@@ -165,13 +167,13 @@ func assess(in Input, rules Rules, readFrame func(market.Timeframe, []Check, flo
 	return a
 }
 
-func read(frame market.Timeframe, bars, session []market.Bar, lv Levels, vwap float64, checks []Check) FrameReading {
-	return readBy(frame, bars, session, lv, vwap, checks, nil)
+func read(frame market.Timeframe, bars, session []market.Bar, lv Levels, rule JustRule, vwap float64, checks []Check) FrameReading {
+	return readBy(frame, bars, session, lv, rule, vwap, checks, nil)
 }
 
 // readBy reads the signs of a frame, asking known for what a sign told
 // already when it is given.
-func readBy(frame market.Timeframe, bars, session []market.Bar, lv Levels, vwap float64, checks []Check, known func(Check, func() Vote) Vote) FrameReading {
+func readBy(frame market.Timeframe, bars, session []market.Bar, lv Levels, rule JustRule, vwap float64, checks []Check, known func(Check, func() Vote) Vote) FrameReading {
 	r := FrameReading{Frame: frame, Ready: len(bars) >= minBars}
 	if !r.Ready {
 		return r
@@ -182,7 +184,7 @@ func readBy(frame market.Timeframe, bars, session []market.Bar, lv Levels, vwap 
 			if closes == nil {
 				closes = indicator.Closes(bars)
 			}
-			return vote(c, frame, bars, closes, session, lv, vwap)
+			return vote(c, frame, bars, closes, session, lv, rule, vwap)
 		}
 		if known != nil {
 			r.Votes = append(r.Votes, known(c, tell))
@@ -194,7 +196,7 @@ func readBy(frame market.Timeframe, bars, session []market.Bar, lv Levels, vwap 
 }
 
 // vote is what one sign of a frame tells.
-func vote(c Check, frame market.Timeframe, bars []market.Bar, closes []float64, session []market.Bar, lv Levels, vwap float64) Vote {
+func vote(c Check, frame market.Timeframe, bars []market.Bar, closes []float64, session []market.Bar, lv Levels, rule JustRule, vwap float64) Vote {
 	last := bars[len(bars)-1]
 	v := Vote{Frame: frame, Check: c}
 	switch c {
@@ -241,6 +243,8 @@ func vote(c Check, frame market.Timeframe, bars []market.Bar, closes []float64, 
 		v.Direction, v.Detail = upBar(bars)
 	case UpBarClose:
 		v.Direction, v.Detail = upBarClose(bars)
+	case Just:
+		v.Direction, v.Detail = just(bars, lv, rule)
 	}
 	return v
 }

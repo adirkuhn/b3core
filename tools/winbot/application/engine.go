@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -45,6 +46,13 @@ type Config struct {
 	// last bar of StopFrame, under its low for a long and over its high for
 	// a short, in place of the first candle.
 	StopAtBar bool
+	// EntryOnBreak waits, once the signs agree, for the price to pass the
+	// last bar of TriggerFrame, over its high for a long and under its low
+	// for a short, for a bar of TriggerFrame; and enters there, or not at
+	// all.
+	EntryOnBreak bool
+	// Just tunes the sign just.
+	Just signal.JustRule
 	// MinConfidence is the least confidence of the advisor, from 0 to 100.
 	MinConfidence  int
 	AdvisorTimeout time.Duration
@@ -140,7 +148,10 @@ type Engine struct {
 	reader *signal.Reader
 	// The high and low of the session before the day of prevKey, found
 	// once a day.
-	prevKey           string
+	prevKey   string
+	prevClose market.Points
+	// waiting is the entry waiting for the break of the bar of its signs.
+	waiting           *breakEntry
 	prevHigh, prevLow market.Points
 	last              market.Tick
 	pos               *trade.Position
@@ -405,6 +416,8 @@ func (e *Engine) step(ctx context.Context, ticks []market.Tick) {
 		}
 		if e.pos != nil {
 			e.checkExit(ctx, t)
+		} else if e.waiting != nil {
+			e.tryBreak(ctx, t)
 		}
 	}
 	for _, f := range market.Frames {
@@ -564,6 +577,7 @@ func (e *Engine) input() signal.Input {
 		in.Bars[f] = s.View()
 	}
 	in.Levels = e.levels()
+	in.Just = e.cfg.Just
 	return in
 }
 
@@ -575,11 +589,12 @@ func (e *Engine) levels() signal.Levels {
 	if e.prevKey != e.dayKey {
 		high, low, ok := signal.PreviousDay(e.series[market.M5].View(), e.cfg.Schedule.Day, e.dayKey)
 		e.prevHigh, e.prevLow = high, low
+		e.prevClose, _ = signal.PreviousClose(e.series[market.M5].View(), e.cfg.Schedule.Day, e.dayKey)
 		if ok {
 			e.prevKey = e.dayKey
 		}
 	}
-	lv.PrevHigh, lv.PrevLow = e.prevHigh, e.prevLow
+	lv.PrevHigh, lv.PrevLow, lv.PrevClose = e.prevHigh, e.prevLow, e.prevClose
 	frame := e.cfg.FirstCandle
 	if frame <= 0 {
 		frame = market.M5
@@ -668,6 +683,73 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		}
 	}
 
+	if e.cfg.EntryOnBreak {
+		e.wait(&d, a, atr, lv)
+		return
+	}
+	e.open(ctx, &d, a, plan, atr)
+}
+
+// breakEntry is an entry waiting for the price to pass the bar of its signs.
+type breakEntry struct {
+	at       market.Points
+	until    time.Time
+	plan     risk.Plan
+	a        signal.Assessment
+	atr      float64
+	decision Decision
+}
+
+// wait keeps the entry agreed for the break of the last bar of the trigger
+// frame, sized from the price of the break.
+func (e *Engine) wait(d *Decision, a signal.Assessment, atr float64, lv risk.Levels) {
+	bars := e.series[e.cfg.TriggerFrame].View()
+	if len(bars) == 0 {
+		d.Outcome, d.Reason = OutcomeSkipped, "no bar to break"
+		return
+	}
+	bar := bars[len(bars)-1]
+	at := bar.High + market.TickSize
+	if a.Direction == signal.Short {
+		at = bar.Low - market.TickSize
+	}
+	plan, err := risk.ProposeAt(e.cfg.Limits, e.day, a.Direction, at, atr, lv)
+	if err != nil {
+		d.Outcome, d.Reason = OutcomeRefused, err.Error()
+		return
+	}
+	why := strings.TrimPrefix(d.Reason+"; ", "; ") + fmt.Sprintf("the break of %d", at)
+	d.Plan = &plan
+	d.Outcome, d.Reason = OutcomeSkipped, fmt.Sprintf("waiting for the break of %d", at)
+	e.waiting = &breakEntry{at: at, until: d.At.Add(e.cfg.TriggerFrame.Duration()), plan: plan, a: a, atr: atr,
+		decision: Decision{Symbol: d.Symbol, Mode: d.Mode, Side: d.Side, Score: d.Score, Advice: d.Advice, Reason: why}}
+}
+
+// tryBreak enters the entry waiting once a tick passes its bar, and drops it
+// once a bar went by or the day stops entries.
+func (e *Engine) tryBreak(ctx context.Context, t market.Tick) {
+	w := e.waiting
+	if ok, _ := e.cfg.Schedule.CanEnter(t.At); !ok || !t.At.Before(w.until) || e.day.Halted {
+		e.waiting = nil
+		return
+	}
+	passed := t.BuyPrice() >= w.at
+	if w.plan.Side == signal.Short {
+		passed = t.SellPrice() <= w.at
+	}
+	if !passed {
+		return
+	}
+	e.waiting = nil
+	d := w.decision
+	d.At = t.At
+	defer func() { e.record(ctx, d) }()
+	e.open(ctx, &d, w.a, w.plan, w.atr)
+}
+
+// open sends the order of a plan and keeps the position opened.
+func (e *Engine) open(ctx context.Context, d *Decision, a signal.Assessment, plan risk.Plan, atr float64) {
+	now := d.At
 	fill, err := e.broker.Open(ctx, e.cfg.Symbol, plan, e.last)
 	if err != nil {
 		d.Outcome, d.Reason = OutcomeError, fmt.Sprintf("order failed: %v", err)

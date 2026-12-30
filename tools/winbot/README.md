@@ -82,6 +82,20 @@ a close over the close before and over its open, and sells the mirror.
 with a level of the day in its way short of the target: a resistance over a
 buy, a support under a sell.
 
+`signals.entry: break` waits, once the signs agree at the close of a trigger
+bar, for the price to pass that bar, over its high for a buy and under its
+low for a sell, for one more bar; it enters there or not at all. The default
+`close` enters at the close.
+
+`just` buys a bottom and sells a top, never the reverse: it buys when the last
+bar broke the bottom of the `signals.just_bars` bars before it (12 by
+default) with the price at least `signals.just_percent` (1 by default) under
+the close of yesterday, as most breaks of a bottom are false; and sells the
+break of a top that far over it. `signals.just_mode: confirm` waits for the
+bar to close back over the bottom it broke, or under the top. Its long stop
+and its partials are the risk settings: `min_stop_points`, `partial_points`,
+`breakeven_r` and the like.
+
 `risk.target_points` and `risk.partial_points`, above 0, place the target
 and the partial at those points from the entry, as the order strategies of
 a chart platform do in ticks (a tick of the mini index is 5 points):

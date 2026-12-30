@@ -411,3 +411,23 @@ func TestTheStopBehindTheBarAndTheRoomToALevel(t *testing.T) {
 		t.Errorf("upbar_close: %v", err)
 	}
 }
+
+func TestTheEntryOnTheBreakAndTheSignJust(t *testing.T) {
+	cfg, err := config.Default().Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || cfg.EntryOnBreak || cfg.Just != (signal.JustRule{Percent: 1, Bars: 12}) {
+		t.Fatalf("default = %v %+v, %v", cfg.EntryOnBreak, cfg.Just, err)
+	}
+	s, err := config.Apply(config.Default(), "entry=break frames.5m=just just_percent=0,8 just_bars=6 just_mode=confirm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || !cfg.EntryOnBreak || cfg.Just != (signal.JustRule{Percent: 0.8, Bars: 6, Confirm: true}) {
+		t.Errorf("break and just = %v %+v, %v", cfg.EntryOnBreak, cfg.Just, err)
+	}
+	for _, bad := range []string{"entry=open", "just_mode=maybe", "just_percent=-1", "just_bars=-1"} {
+		if _, err := config.Apply(config.Default(), bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}

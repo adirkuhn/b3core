@@ -491,3 +491,57 @@ func TestAnEngineNoOneWatchesKeepsItsStateForTheEnd(t *testing.T) {
 		t.Errorf("state at the end = %d decisions, %d trades", len(st.Decisions), st.All.Trades)
 	}
 }
+
+// waiting is the first decision that waits for the break of its bar.
+func waiting(r *rig) *application.Decision {
+	for i := range r.journal.decisions {
+		if d := r.journal.decisions[i]; strings.HasPrefix(d.Reason, "waiting for the break") {
+			return &d
+		}
+	}
+	return nil
+}
+
+func TestAnEntryOnTheBreakWaitsForThePriceToPassTheBarOfTheSign(t *testing.T) {
+	cfg := config(t)
+	cfg.EntryOnBreak = true
+	r := newRig(t, cfg, 1)
+	ticks := r.feed.batches[0]
+	r.feed.batches = append(r.feed.batches, move(ticks[len(ticks)-1], 5, 120))
+	r.run(t)
+	w := waiting(r)
+	if w == nil || w.Plan == nil {
+		t.Fatalf("no wait, last decision %+v", r.journal.last())
+	}
+	if len(r.broker.opened) != 1 || r.broker.opened[0].Entry != w.Plan.Entry || r.broker.opened[0].Stop != w.Plan.Stop {
+		t.Fatalf("opened %+v, waited %+v", r.broker.opened, w.Plan)
+	}
+}
+
+func TestAnEntryOnTheBreakIsDroppedWhenThePriceTurns(t *testing.T) {
+	cfg := config(t)
+	cfg.EntryOnBreak = true
+	r := newRig(t, cfg, 1)
+	ticks := r.feed.batches[0]
+	// The price turns under the bar of the sign and keeps falling.
+	turn := ticks[len(ticks)-1]
+	turn.Last -= 1000
+	r.feed.batches = append(r.feed.batches, move(turn, -5, 30))
+	r.run(t)
+	if waiting(r) == nil {
+		t.Fatalf("no wait, last decision %+v", r.journal.last())
+	}
+	if len(r.broker.opened) != 0 {
+		t.Errorf("opened %+v with no break", r.broker.opened)
+	}
+}
+
+// move is a tick a second after from, each step points from the one before.
+func move(from market.Tick, step market.Points, seconds int) []market.Tick {
+	out := make([]market.Tick, seconds)
+	for i := range out {
+		p := from.Last + step*market.Points(i+1)
+		out[i] = market.Tick{At: from.At.Add(time.Duration(i+1) * time.Second), Last: p, Bid: p - 5, Ask: p, Volume: 1}
+	}
+	return out
+}

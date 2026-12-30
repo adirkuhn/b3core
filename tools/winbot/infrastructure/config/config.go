@@ -182,6 +182,16 @@ type SignalSettings struct {
 	// when EdgeBars is 0. An EdgeATR of 0 is off.
 	EdgeATR  float64 `yaml:"edge_atr"`
 	EdgeBars int     `yaml:"edge_bars"`
+	// Entry is close, at the close of the trigger bar the signs agree on, or
+	// break, once the price passes that bar during the next one.
+	Entry string `yaml:"entry"`
+	// JustPercent is the least change from the close of yesterday the sign
+	// just buys under, or sells over; JustBars the bars whose bottom or top
+	// it breaks; JustMode break, at the break, or confirm, once the bar
+	// closes back past what it broke.
+	JustPercent float64 `yaml:"just_percent"`
+	JustBars    int     `yaml:"just_bars"`
+	JustMode    string  `yaml:"just_mode"`
 }
 
 // AdvisorSettings choose the AI model.
@@ -233,7 +243,8 @@ func Default() Settings {
 		Signals: SignalSettings{TriggerFrame: "1m", StopFrame: "5m", Frames: map[string][]string{
 			"60m": context, "30m": context, "15m": context,
 			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
-		}, MaxVWAPATR: 1, RSILimit: 70, Side: "both", FirstCandle: "5m"},
+		}, MaxVWAPATR: 1, RSILimit: 70, Side: "both", FirstCandle: "5m",
+			Entry: "close", JustPercent: 1, JustBars: 12, JustMode: "break"},
 		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30, CooldownMinutes: 5},
 		MT5:      MT5Settings{Python: `.venv\Scripts\python.exe`, Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
 		Simulate: SimulateSettings{SlippagePoints: 5},
@@ -331,6 +342,19 @@ func (s Settings) Validate() error {
 	case "both", "long", "short":
 	default:
 		return fmt.Errorf("signals.side %q: use both, long or short", s.Signals.Side)
+	}
+	switch s.Signals.Entry {
+	case "close", "break":
+	default:
+		return fmt.Errorf("signals.entry %q: use close or break", s.Signals.Entry)
+	}
+	switch s.Signals.JustMode {
+	case "break", "confirm":
+	default:
+		return fmt.Errorf("signals.just_mode %q: use break or confirm", s.Signals.JustMode)
+	}
+	if s.Signals.JustPercent < 0 || s.Signals.JustPercent > 20 || s.Signals.JustBars < 1 || s.Signals.JustBars > 200 {
+		return errors.New("signals.just_percent must be from 0 to 20 and signals.just_bars from 1 to 200")
 	}
 	if s.Signals.EdgeATR < 0 || s.Signals.EdgeATR > 10 || s.Signals.EdgeBars < 0 || s.Signals.EdgeBars > 200 {
 		return errors.New("signals.edge_atr must be from 0 to 10 and signals.edge_bars from 0 to 200")
@@ -480,7 +504,7 @@ func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, err
 	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true,
 		signal.Cross: true, signal.Larry91: true, signal.OpeningRange: true, signal.Bollinger: true, signal.Donchian: true,
 		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true,
-		signal.LevelBreak: true, signal.LevelReject: true, signal.UpBar: true, signal.UpBarClose: true}
+		signal.LevelBreak: true, signal.LevelReject: true, signal.UpBar: true, signal.UpBarClose: true, signal.Just: true}
 	for name, checks := range s.Signals.Frames {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
@@ -558,8 +582,10 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		AdvisorCooldown: minutes(s.Advisor.CooldownMinutes),
 		Stretch: signal.Stretch{MaxVWAPATR: s.Signals.MaxVWAPATR, RSILimit: float64(s.Signals.RSILimit),
 			EdgeATR: s.Signals.EdgeATR, EdgeBars: s.Signals.EdgeBars},
-		Side:      map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
-		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
+		EntryOnBreak: s.Signals.Entry == "break",
+		Just:         signal.JustRule{Percent: s.Signals.JustPercent, Bars: s.Signals.JustBars, Confirm: s.Signals.JustMode == "confirm"},
+		Side:         map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
+		PollEvery:    time.Duration(s.MT5.PollMillis) * time.Millisecond,
 	}
 	if s.Mode == Replay {
 		cfg.PollEvery = 0
@@ -627,6 +653,14 @@ func (s *Settings) With(key, value string) error {
 		next.Risk.PartialPoints = int64(n)
 	case "side":
 		next.Signals.Side = value
+	case "entry":
+		next.Signals.Entry = value
+	case "just_percent":
+		next.Signals.JustPercent, err = number()
+	case "just_bars":
+		next.Signals.JustBars, err = whole()
+	case "just_mode":
+		next.Signals.JustMode = value
 	case "breakeven_r":
 		next.Risk.BreakevenR, err = number()
 	case "trail_r":
