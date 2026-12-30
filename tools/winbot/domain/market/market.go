@@ -36,6 +36,28 @@ type Tick struct {
 	Volume int64
 }
 
+// BuyPrice is what an order to buy at the market gets: the ask, or the last
+// trade when it printed over an old ask, as the recorded book of a fast
+// move is.
+func (t Tick) BuyPrice() Points {
+	if t.Ask <= 0 {
+		return t.Last
+	}
+	return max(t.Ask, t.Last)
+}
+
+// SellPrice is what an order to sell at the market gets: the bid, or the
+// last trade when it printed under an old bid.
+func (t Tick) SellPrice() Points {
+	switch {
+	case t.Bid <= 0:
+		return t.Last
+	case t.Last <= 0:
+		return t.Bid
+	}
+	return min(t.Bid, t.Last)
+}
+
 // Timeframe is the length of a bar.
 type Timeframe time.Duration
 

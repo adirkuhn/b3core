@@ -140,3 +140,27 @@ func TestTheViewOfASeriesIsItsBarsWithoutACopyThatCannotGrowIntoThem(t *testing.
 		t.Error("an append to the view reached the series")
 	}
 }
+
+// A trade recorded with its book can print outside it when the book is old,
+// as in a fast move: an order at the market gets the worse of the two.
+func TestAnOrderAtTheMarketGetsTheWorseOfTheBookAndTheLastTrade(t *testing.T) {
+	cases := []struct {
+		name      string
+		tick      market.Tick
+		buy, sell market.Points
+	}{
+		{"book of now", market.Tick{Last: 100, Bid: 95, Ask: 100}, 100, 95},
+		{"old book under a rise", market.Tick{Last: 220, Bid: 95, Ask: 100}, 220, 95},
+		{"old book over a fall", market.Tick{Last: 20, Bid: 95, Ask: 100}, 100, 20},
+		{"no book", market.Tick{Last: 100}, 100, 100},
+		{"no trade", market.Tick{Bid: 95, Ask: 100}, 100, 95},
+	}
+	for _, c := range cases {
+		if got := c.tick.BuyPrice(); got != c.buy {
+			t.Errorf("%s: buy %d, want %d", c.name, got, c.buy)
+		}
+		if got := c.tick.SellPrice(); got != c.sell {
+			t.Errorf("%s: sell %d, want %d", c.name, got, c.sell)
+		}
+	}
+}

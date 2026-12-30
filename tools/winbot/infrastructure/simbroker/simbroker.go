@@ -25,11 +25,11 @@ type Broker struct {
 func New(slippage market.Points) *Broker { return &Broker{slippage: slippage} }
 
 func price(side signal.Direction, t market.Tick) market.Points {
-	switch {
-	case side == signal.Long && t.Ask > 0:
-		return t.Ask
-	case side == signal.Short && t.Bid > 0:
-		return t.Bid
+	switch side {
+	case signal.Long:
+		return t.BuyPrice()
+	case signal.Short:
+		return t.SellPrice()
 	}
 	return t.Last
 }

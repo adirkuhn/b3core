@@ -176,3 +176,13 @@ func TestBackToBreakevenEndsAtNoLoss(t *testing.T) {
 		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
 	}
 }
+
+// A short is stopped by the trade that crossed its stop, not later when the
+// old book of the recording moves at last.
+func TestAStopIsReachedByATradeOverAnOldBook(t *testing.T) {
+	p := trade.Position{Plan: risk.Plan{Side: signal.Short, Entry: 1000, Stop: 1080, Target: 800, Contracts: 1}}
+	exit, reason, ok := p.SimulatedExit(market.Tick{Last: 1150, Bid: 1030, Ask: 1035}, 5)
+	if !ok || reason != trade.ExitStop || exit != 1155 {
+		t.Errorf("exit = %d %s %v", exit, reason, ok)
+	}
+}

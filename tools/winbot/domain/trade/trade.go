@@ -121,11 +121,11 @@ func (p Position) Track(t market.Tick) Position {
 // exitPrice is the price the position closes at: the bid for a long, the ask
 // for a short, or the last trade when the book is empty.
 func (p Position) exitPrice(t market.Tick) market.Points {
-	if p.Plan.Side == signal.Long && t.Bid > 0 {
-		return t.Bid
-	}
-	if p.Plan.Side == signal.Short && t.Ask > 0 {
-		return t.Ask
+	switch p.Plan.Side {
+	case signal.Long:
+		return t.SellPrice()
+	case signal.Short:
+		return t.BuyPrice()
 	}
 	return t.Last
 }
