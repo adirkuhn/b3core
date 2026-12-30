@@ -130,7 +130,7 @@ func Assess(in Input, rules Rules) Assessment {
 		if !ok {
 			continue
 		}
-		reading := read(frame, in.Bars[frame], vwap, checks)
+		reading := read(frame, in.Bars[frame], in.Session, vwap, checks)
 		a.Ready = a.Ready && reading.Ready
 		for _, v := range reading.Votes {
 			total++
@@ -157,7 +157,7 @@ func Assess(in Input, rules Rules) Assessment {
 	return a
 }
 
-func read(frame market.Timeframe, bars []market.Bar, vwap float64, checks []Check) FrameReading {
+func read(frame market.Timeframe, bars, session []market.Bar, vwap float64, checks []Check) FrameReading {
 	r := FrameReading{Frame: frame, Ready: len(bars) >= minBars}
 	if !r.Ready {
 		return r
@@ -186,6 +186,22 @@ func read(frame market.Timeframe, bars []market.Bar, vwap float64, checks []Chec
 			v.Direction, v.Detail = volume(bars)
 		case Pullback:
 			v.Direction, v.Detail = pullback(bars)
+		case Cross:
+			v.Direction, v.Detail = cross(bars)
+		case Larry91:
+			v.Direction, v.Detail = larry91(bars)
+		case OpeningRange:
+			v.Direction, v.Detail = openingRange(bars, session)
+		case Bollinger:
+			v.Direction, v.Detail = bollinger(bars)
+		case Donchian:
+			v.Direction, v.Detail = donchian(bars)
+		case RSI2:
+			v.Direction, v.Detail = rsi2(bars)
+		case VWAPTouch:
+			v.Direction, v.Detail = vwapTouch(bars, vwap)
+		case RSIBreak:
+			v.Direction, v.Detail = rsiBreak(bars)
 		}
 		r.Votes = append(r.Votes, v)
 	}

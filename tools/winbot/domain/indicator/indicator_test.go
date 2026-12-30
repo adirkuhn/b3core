@@ -122,3 +122,16 @@ func TestSwings(t *testing.T) {
 		t.Errorf("lows = %+v, want one at 85", lows)
 	}
 }
+
+func TestTheRSISeriesEndsAtTheRSI(t *testing.T) {
+	values := []float64{10, 11, 12, 11, 13, 14, 13, 12, 15, 16, 15, 17, 18, 17, 19, 20, 18}
+	series := indicator.RSISeries(values, 14)
+	if len(series) != len(values) || !math.IsNaN(series[13]) {
+		t.Fatalf("series = %v", series)
+	}
+	for i := 14; i < len(values); i++ {
+		if want := indicator.RSI(values[:i+1], 14); math.Abs(series[i]-want) > 1e-9 {
+			t.Errorf("series[%d] = %v, want %v", i, series[i], want)
+		}
+	}
+}

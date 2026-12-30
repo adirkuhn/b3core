@@ -26,6 +26,16 @@ lose. Nothing here is investment advice.**
    that many ATRs of 5m under the top, and a sell over the bottom, of the last
    `signals.edge_bars` 5-minute bars, or of the session at 0. The `pullback` sign enters on the turn after the
    frame came back to its EMA 21, instead of on the run.
+   The setups fire only on the bars of their event: `cross` (EMA 9 over
+   or under the EMA 21 in the last 3 bars), `larry91` (setup 9.1: the EMA 9
+   turned and the next bar broke the bar of the turn), `orb` (the close
+   beyond the first 30 minutes of the session), `bollinger` (closed outside
+   a band of 20 and 2, then a strong bar closed back inside), `donchian`
+   (the close beyond the 20 bars before), `rsi2` (Connors: RSI 2 under 10
+   over the EMA 50, or over 90 under it), `vwap_touch` (a touch of the VWAP
+   in the last 3 bars and a bar turning away from it) and `rsi_break` (the
+   RSI 14 broke the line of its last two falling highs, or rising lows,
+   before the price broke the high, or low, of the stretch).
 3. **Risk.** The stop is the ATR of the 5-minute bars times
    `atr_multiplier`, between the minimum and maximum points. The target is far
    enough that the net gain is `reward_risk` (3) times the net loss, costs

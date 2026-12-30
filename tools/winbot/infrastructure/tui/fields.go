@@ -123,7 +123,7 @@ func split(v string) []string {
 }
 
 // signNames are the signs a frame may be read by, in the order of its boxes.
-var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback"}
+var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback", "cross", "larry91", "orb", "bollinger", "donchian", "rsi2", "vwap_touch", "rsi_break"}
 
 // boxes is how many boxes a frame row has: on or off, then one a sign.
 var boxes = 1 + len(signNames)

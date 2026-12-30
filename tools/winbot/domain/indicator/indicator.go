@@ -72,6 +72,38 @@ func RSI(values []float64, n int) float64 {
 	return 100 - 100/(1+gain/loss)
 }
 
+// RSISeries is the RSI at each value, NaN until n moves are known.
+func RSISeries(values []float64, n int) []float64 {
+	out := make([]float64, len(values))
+	for i := range out {
+		out[i] = math.NaN()
+	}
+	if n <= 0 || len(values) <= n {
+		return out
+	}
+	var gain, loss float64
+	for i := 1; i <= n; i++ {
+		gain, loss = gain+math.Max(values[i]-values[i-1], 0), loss+math.Max(values[i-1]-values[i], 0)
+	}
+	gain, loss = gain/float64(n), loss/float64(n)
+	rsi := func() float64 {
+		if loss == 0 {
+			if gain == 0 {
+				return 50
+			}
+			return 100
+		}
+		return 100 - 100/(1+gain/loss)
+	}
+	out[n] = rsi()
+	for i := n + 1; i < len(values); i++ {
+		gain = (gain*float64(n-1) + math.Max(values[i]-values[i-1], 0)) / float64(n)
+		loss = (loss*float64(n-1) + math.Max(values[i-1]-values[i], 0)) / float64(n)
+		out[i] = rsi()
+	}
+	return out
+}
+
 // MACDReading is the EMA 12 less the EMA 26, its EMA 9 and their difference.
 type MACDReading struct{ Line, Signal, Histogram float64 }
 

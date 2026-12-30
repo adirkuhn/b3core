@@ -410,7 +410,9 @@ func (s Settings) Rules() (signal.Rules, market.Timeframe, market.Timeframe, err
 
 func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, error) {
 	rules := signal.Rules{Frames: map[market.Timeframe][]signal.Check{}}
-	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true}
+	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true,
+		signal.Cross: true, signal.Larry91: true, signal.OpeningRange: true, signal.Bollinger: true, signal.Donchian: true,
+		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true}
 	for name, checks := range s.Signals.Frames {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
