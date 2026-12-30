@@ -27,6 +27,11 @@ const (
 	// of which are false; or broke their top far over it, a sell. It never
 	// buys a top nor sells a bottom.
 	Just Check = "just"
+	// LevelBar: one of the two bars before the last touched a level of the
+	// day it came to from over it, a support, and the last is an up bar
+	// closed over it, whether the touch broke it or not: a buy. Or the
+	// mirror at a resistance with a down bar: a sell.
+	LevelBar Check = "level_bar"
 )
 
 // JustRule tunes the sign just: the least change from the close of
@@ -191,6 +196,34 @@ func upBarClose(bars []market.Bar) (Direction, string) {
 		return Short, fmt.Sprintf("down bar: closed %d under %d and its open", last.Close, before.Close)
 	}
 	return None, "no up or down close"
+}
+
+func levelBar(bars []market.Bar, lv Levels) (Direction, string) {
+	if len(bars) < 4 {
+		return None, "too few bars"
+	}
+	n := len(bars)
+	before, last := bars[n-2], bars[n-1]
+	up := last.High > before.High && last.Low > before.Low
+	down := last.High < before.High && last.Low < before.Low
+	touched := func(l market.Points, support bool) bool {
+		for j := n - 3; j <= n-2; j++ {
+			from := bars[j-1].Close
+			if support && bars[j].Low <= l && from > l || !support && bars[j].High >= l && from < l {
+				return true
+			}
+		}
+		return false
+	}
+	for _, l := range lv.All() {
+		switch {
+		case up && last.Close > l && touched(l, true):
+			return Long, fmt.Sprintf("up bar over the support %d it touched", l)
+		case down && last.Close < l && touched(l, false):
+			return Short, fmt.Sprintf("down bar under the resistance %d it touched", l)
+		}
+	}
+	return None, "no bar off a level touched"
 }
 
 func levelVoteOf(up, down []market.Points, upSays, downSays string, last market.Bar) (Direction, string) {

@@ -42,10 +42,11 @@ type Config struct {
 	// FirstCandle is the frame of the first candle of the session whose
 	// high and low are levels of the day; 5 minutes when 0.
 	FirstCandle market.Timeframe
-	// StopAtBar places the stop of a plan that stops at a level behind the
-	// last bar of StopFrame, under its low for a long and over its high for
-	// a short, in place of the first candle.
-	StopAtBar bool
+	// StopBar, above 0, places the stop of a plan that stops at a level
+	// behind a bar of StopFrame, under its low for a long and over its high
+	// for a short, in place of the first candle: 1 is the last bar, 2 the
+	// bar before it.
+	StopBar int
 	// EntryOnBreak waits, once the signs agree, for the price to pass the
 	// last bar of TriggerFrame, over its high for a long and under its low
 	// for a short, for a bar of TriggerFrame; and enters there, or not at
@@ -479,7 +480,8 @@ func (e *Engine) takePartial(ctx context.Context, t market.Tick) {
 		return
 	}
 	e.partialTried = t.At
-	fill, err := e.broker.Reduce(ctx, *e.pos, e.pos.Plan.PartialContracts, e.pos.Plan.Breakeven, t)
+	_, contracts, stop := e.pos.NextPartial()
+	fill, err := e.broker.Reduce(ctx, *e.pos, contracts, stop, t)
 	if err != nil {
 		e.status = fmt.Sprintf("partial failed: %v", err)
 		e.log.Error("partial", "err", err)
@@ -491,7 +493,7 @@ func (e *Engine) takePartial(ctx context.Context, t market.Tick) {
 	}
 	taken := e.pos.TakePartial(at, fill.Price, e.cfg.Limits.CostPerContractSide)
 	if fill.Note == "" {
-		taken.StopSent = taken.Plan.Breakeven
+		taken.StopSent = stop
 	}
 	e.pos = &taken
 	if fill.Note != "" {
@@ -652,8 +654,9 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	}
 	atr := indicator.ATR(in.Bars[e.cfg.StopFrame], atrBars)
 	lv := risk.Levels{Prices: in.Levels.All(), StopLong: in.Levels.FirstLow, StopShort: in.Levels.FirstHigh}
-	if bars := in.Bars[e.cfg.StopFrame]; e.cfg.StopAtBar && len(bars) > 0 {
-		lv.StopLong, lv.StopShort = bars[len(bars)-1].Low, bars[len(bars)-1].High
+	if bars := in.Bars[e.cfg.StopFrame]; e.cfg.StopBar > 0 && len(bars) >= e.cfg.StopBar {
+		bar := bars[len(bars)-e.cfg.StopBar]
+		lv.StopLong, lv.StopShort = bar.Low, bar.High
 	}
 	plan, err := risk.ProposeAt(e.cfg.Limits, e.day, a.Direction, entry, atr, lv)
 	if err != nil {

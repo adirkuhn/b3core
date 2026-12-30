@@ -183,3 +183,36 @@ func TestThePreviousCloseIsTheLastCloseOfTheDayBefore(t *testing.T) {
 		t.Errorf("previous close = %d, %v", got, ok)
 	}
 }
+
+// levelBarVote reads the sign level_bar of the minute bars ending in the
+// four bars given, with a support of 1000 and a resistance of 1100.
+func levelBarVote(bars ...market.Bar) signal.Direction {
+	all := append(calm(40, 1050, bars[0].Start), bars...)
+	in := signal.Input{Bars: map[market.Timeframe][]market.Bar{market.M1: all}, Levels: signal.Levels{PrevLow: 1000, FirstHigh: 1100}}
+	got := signal.Assess(in, signal.Rules{Frames: map[market.Timeframe][]signal.Check{market.M1: {signal.LevelBar}}})
+	return got.Frames[0].Votes[0].Direction
+}
+
+func TestAnUpBarAfterATouchOfASupportBuysAndADownBarAfterAResistanceSells(t *testing.T) {
+	at := nine.Add(2 * time.Hour)
+	m := func(i int, o, h, l, c market.Points) market.Bar {
+		return minute(at.Add(time.Duration(i)*time.Minute), o, h, l, c)
+	}
+	cases := []struct {
+		name string
+		bars []market.Bar
+		want signal.Direction
+	}{
+		{"a touch of the support, then an up bar", []market.Bar{m(0, 1030, 1035, 1015, 1020), m(1, 1020, 1022, 998, 1005), m(2, 1005, 1025, 1003, 1020)}, signal.Long},
+		{"a false break, back and an up bar", []market.Bar{m(0, 1030, 1035, 1015, 1020), m(1, 1010, 1012, 980, 990), m(2, 990, 1018, 985, 1004)}, signal.Long},
+		{"an up bar still under the support", []market.Bar{m(0, 1030, 1035, 1015, 1020), m(1, 1000, 1002, 970, 975), m(2, 975, 1003, 972, 995)}, signal.None},
+		{"no touch", []market.Bar{m(0, 1030, 1035, 1015, 1020), m(1, 1020, 1022, 1008, 1010), m(2, 1010, 1025, 1009, 1020)}, signal.None},
+		{"a touch and no up bar", []market.Bar{m(0, 1030, 1035, 1015, 1020), m(1, 1020, 1022, 998, 1005), m(2, 1005, 1015, 1000, 1010)}, signal.None},
+		{"a touch of the resistance, then a down bar", []market.Bar{m(0, 1070, 1085, 1065, 1080), m(1, 1080, 1104, 1078, 1095), m(2, 1095, 1098, 1075, 1080)}, signal.Short},
+	}
+	for _, c := range cases {
+		if got := levelBarVote(c.bars...); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}

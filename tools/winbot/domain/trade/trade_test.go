@@ -186,3 +186,38 @@ func TestAStopIsReachedByATradeOverAnOldBook(t *testing.T) {
 		t.Errorf("exit = %d %s %v", exit, reason, ok)
 	}
 }
+
+// ladder is a long of three contracts: one at 130200, one at 130300 and the
+// last at 130450.
+func ladder() trade.Position {
+	return trade.Position{Plan: risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129900, Target: 130450, Contracts: 3,
+		Partial: 130200, PartialContracts: 1, Partial2: 130300, Partial2Contracts: 1, Breakeven: 130005}, OpenedAt: t0}
+}
+
+func TestTheSecondPartialClosesAContractAndMovesTheStopToTheFirst(t *testing.T) {
+	cost := risk.Cents(25)
+	p := ladder()
+	p = p.TakePartial(t0.Add(time.Minute), 130200, cost)
+	if p.Contracts() != 2 || p.Stop() != 130005 {
+		t.Fatalf("after the first: %d contracts, stop %d", p.Contracts(), p.Stop())
+	}
+	if p.PartialDue(q(130295, 130300)) || !p.PartialDue(q(130300, 130305)) {
+		t.Fatal("the second partial is not due at its price")
+	}
+	at, contracts, stop := p.NextPartial()
+	if at != 130300 || contracts != 1 || stop != 130200 {
+		t.Errorf("next partial = %d %d %d", at, contracts, stop)
+	}
+	p = p.TakePartial(t0.Add(2*time.Minute), 130300, cost)
+	if p.PartialDue(q(130400, 130405)) {
+		t.Error("a third partial")
+	}
+	first, second := risk.Result(signal.Long, 130000, 130200, 1, cost), risk.Result(signal.Long, 130000, 130300, 1, cost)
+	if p.Contracts() != 1 || p.Stop() != 130200 || p.Banked != first+second {
+		t.Errorf("after the second: %d contracts, stop %d, banked %d", p.Contracts(), p.Stop(), p.Banked)
+	}
+	tr := p.Close(t0.Add(3*time.Minute), 130200, trade.ExitStop, cost)
+	if tr.Net != first+second+first || tr.ExitReason != trade.ExitBreakeven {
+		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
+	}
+}

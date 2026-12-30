@@ -148,6 +148,9 @@ type RiskSettings struct {
 	// or first_candle, a tick behind the first candle of the session.
 	TargetMode string `yaml:"target_mode"`
 	StopMode   string `yaml:"stop_mode"`
+	// StopOffsetPoints is how many points further than a tick behind its
+	// level or bar the stop is.
+	StopOffsetPoints int `yaml:"stop_offset_points"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -446,21 +449,24 @@ func (s Settings) limits() (risk.Limits, error) {
 	l.PartialR, l.PartialContracts = s.Risk.PartialR, s.Risk.PartialContracts
 	l.BreakevenR, l.TrailR = s.Risk.BreakevenR, s.Risk.TrailR
 	l.TargetPoints, l.PartialPoints = market.Points(s.Risk.TargetPoints), market.Points(s.Risk.PartialPoints)
+	l.StopOffset = market.Points(s.Risk.StopOffsetPoints)
 	switch s.Risk.TargetMode {
 	case "", "r":
 	case "level":
 		l.TargetAtLevel = true
 	case "room":
 		l.RoomToLevel = true
+	case "ladder":
+		l.Ladder = true
 	default:
-		return l, fmt.Errorf("risk.target_mode %q: use r, level or room", s.Risk.TargetMode)
+		return l, fmt.Errorf("risk.target_mode %q: use r, level, room or ladder", s.Risk.TargetMode)
 	}
 	switch s.Risk.StopMode {
 	case "", "atr":
-	case "first_candle", "bar":
+	case "first_candle", "bar", "prev_bar":
 		l.StopAtLevel = true
 	default:
-		return l, fmt.Errorf("risk.stop_mode %q: use atr, first_candle or bar", s.Risk.StopMode)
+		return l, fmt.Errorf("risk.stop_mode %q: use atr, first_candle, bar or prev_bar", s.Risk.StopMode)
 	}
 	return l, l.Validate()
 }
@@ -504,7 +510,7 @@ func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, err
 	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true,
 		signal.Cross: true, signal.Larry91: true, signal.OpeningRange: true, signal.Bollinger: true, signal.Donchian: true,
 		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true,
-		signal.LevelBreak: true, signal.LevelReject: true, signal.UpBar: true, signal.UpBarClose: true, signal.Just: true}
+		signal.LevelBreak: true, signal.LevelReject: true, signal.UpBar: true, signal.UpBarClose: true, signal.Just: true, signal.LevelBar: true}
 	for name, checks := range s.Signals.Frames {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
@@ -574,7 +580,7 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 	first, _ := s.firstCandle()
 	cfg := application.Config{
 		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
-		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, StopAtBar: s.Risk.StopMode == "bar",
+		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, StopBar: map[string]int{"bar": 1, "prev_bar": 2}[s.Risk.StopMode],
 		MinConfidence:   s.Advisor.MinConfidence,
 		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
 		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
@@ -687,6 +693,8 @@ func (s *Settings) With(key, value string) error {
 		next.Risk.TargetMode = value
 	case "stop_mode":
 		next.Risk.StopMode = value
+	case "stop_offset_points":
+		next.Risk.StopOffsetPoints, err = whole()
 	case "cooldown_minutes":
 		next.CooldownMinutes, err = whole()
 	default:

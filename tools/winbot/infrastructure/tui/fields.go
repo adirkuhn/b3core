@@ -123,7 +123,7 @@ func split(v string) []string {
 }
 
 // signNames are the signs a frame may be read by, in the order of its boxes.
-var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback", "cross", "larry91", "orb", "bollinger", "donchian", "rsi2", "vwap_touch", "rsi_break", "level_break", "level_reject", "upbar", "upbar_close", "just"}
+var signNames = []string{"trend", "momentum", "vwap", "structure", "volume", "pullback", "cross", "larry91", "orb", "bollinger", "donchian", "rsi2", "vwap_touch", "rsi_break", "level_break", "level_reject", "upbar", "upbar_close", "just", "level_bar"}
 
 // boxes is how many boxes a frame row has: on or off, then one a sign.
 var boxes = 1 + len(signNames)
@@ -250,8 +250,9 @@ var fields = func() []field {
 		whole64("Risk", "stop: minimum points", "risk.min_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MinStopPoints }),
 		whole64("Risk", "stop: maximum points", "risk.max_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
 		number("Risk", "partial at R (0 = off)", "risk.partial_r", func(s *config.Settings) *float64 { return &s.Risk.PartialR }),
-		choice("Risk", "target", "risk.target_mode", []string{"r", "level", "room"}, func(s *config.Settings) *string { return &s.Risk.TargetMode }),
-		choice("Risk", "stop", "risk.stop_mode", []string{"atr", "first_candle", "bar"}, func(s *config.Settings) *string { return &s.Risk.StopMode }),
+		choice("Risk", "target", "risk.target_mode", []string{"r", "level", "room", "ladder"}, func(s *config.Settings) *string { return &s.Risk.TargetMode }),
+		choice("Risk", "stop", "risk.stop_mode", []string{"atr", "first_candle", "bar", "prev_bar"}, func(s *config.Settings) *string { return &s.Risk.StopMode }),
+		whole("Risk", "stop: points past the level or bar", "risk.stop_offset_points", true, func(s *config.Settings) *int { return &s.Risk.StopOffsetPoints }),
 		whole64("Risk", "target in points (0 = by reward)", "risk.target_points", true, func(s *config.Settings) *int64 { return &s.Risk.TargetPoints }),
 		whole64("Risk", "partial in points (0 = by R)", "risk.partial_points", true, func(s *config.Settings) *int64 { return &s.Risk.PartialPoints }),
 		number("Risk", "stop to breakeven at R (0 = off)", "risk.breakeven_r", func(s *config.Settings) *float64 { return &s.Risk.BreakevenR }),

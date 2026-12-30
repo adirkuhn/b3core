@@ -96,6 +96,18 @@ bar to close back over the bottom it broke, or under the top. Its long stop
 and its partials are the risk settings: `min_stop_points`, `partial_points`,
 `breakeven_r` and the like.
 
+`level_bar` buys an up bar closed over a support it or the bar before
+touched, coming from over it, whether the touch broke it or not; and sells a
+down bar closed under a resistance touched from under. The supports and
+resistances are the levels of the day: the high and low of yesterday and of
+the first candle. `risk.stop_mode: prev_bar` places the stop behind the bar
+before the last, the one before the up bar, and `risk.stop_offset_points`
+that many points further. `risk.target_mode: ladder` aims one contract at
+`reward_risk`, one at the next level past it and the rest at the level after
+that (one stop further when a level is missing); at the first the stop of the
+rest moves to the entry with its costs, and at the second to the first. It
+takes no `partial_r`; `max_contracts: 3` gives a contract a target.
+
 `risk.target_points` and `risk.partial_points`, above 0, place the target
 and the partial at those points from the entry, as the order strategies of
 a chart platform do in ticks (a tick of the mini index is 5 points):

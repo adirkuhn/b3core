@@ -45,6 +45,8 @@ type Position struct {
 	PartialExit market.Points
 	PartialAt   time.Time
 	Banked      risk.Money
+	// Steps is the partials taken: 1 after the first, 2 after the second.
+	Steps int
 	// StopSent is the stop the broker holds.
 	StopSent market.Points
 }
@@ -72,25 +74,46 @@ func (p Position) stop() (market.Points, ExitReason) {
 	if p.Taken > 0 || p.Plan.BreakevenR > 0 && float64(p.MaxFavorable) >= p.Plan.BreakevenR*risked {
 		tighter(p.Plan.Breakeven, ExitBreakeven)
 	}
+	if p.Steps >= 2 {
+		tighter(p.Plan.Partial, ExitBreakeven)
+	}
 	if p.Plan.TrailR > 0 && float64(p.MaxFavorable) >= p.Plan.TrailR*risked {
 		tighter(p.Plan.Entry+sign*(p.MaxFavorable-p.Plan.StopPoints()), ExitTrail)
 	}
 	return stop, why
 }
 
+// NextPartial is the price and contracts of the partial not taken yet, and
+// the stop of the rest after it; no contracts when there is none left.
+func (p Position) NextPartial() (at market.Points, contracts int, stop market.Points) {
+	switch {
+	case p.Steps == 0 && p.Plan.PartialContracts > 0:
+		return p.Plan.Partial, p.Plan.PartialContracts, p.Plan.Breakeven
+	case p.Steps == 1 && p.Plan.Partial2Contracts > 0:
+		return p.Plan.Partial2, p.Plan.Partial2Contracts, p.Plan.Partial
+	}
+	return 0, 0, 0
+}
+
 // PartialDue tells whether a tick reaches the partial not taken yet.
 func (p Position) PartialDue(t market.Tick) bool {
-	if p.Plan.PartialContracts <= 0 || p.Taken > 0 {
+	at, contracts, _ := p.NextPartial()
+	if contracts <= 0 {
 		return false
 	}
 	price := p.exitPrice(t)
-	return price > 0 && (price-p.Plan.Partial)*market.Points(p.Plan.Side) >= 0
+	return price > 0 && (price-at)*market.Points(p.Plan.Side) >= 0
 }
 
-// TakePartial closes the contracts of the partial at a price.
+// TakePartial closes the contracts of the next partial at a price.
 func (p Position) TakePartial(at time.Time, exit market.Points, costPerSide risk.Money) Position {
-	p.Taken, p.PartialExit, p.PartialAt = p.Plan.PartialContracts, exit, at
-	p.Banked = risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Taken, costPerSide)
+	_, contracts, _ := p.NextPartial()
+	if p.Steps == 0 {
+		p.PartialExit, p.PartialAt = exit, at
+	}
+	p.Steps++
+	p.Taken += contracts
+	p.Banked += risk.Result(p.Plan.Side, p.Plan.Entry, exit, contracts, costPerSide)
 	return p
 }
 

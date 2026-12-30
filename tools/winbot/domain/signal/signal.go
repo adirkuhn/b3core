@@ -245,6 +245,8 @@ func vote(c Check, frame market.Timeframe, bars []market.Bar, closes []float64, 
 		v.Direction, v.Detail = upBarClose(bars)
 	case Just:
 		v.Direction, v.Detail = just(bars, lv, rule)
+	case LevelBar:
+		v.Direction, v.Detail = levelBar(bars, lv)
 	}
 	return v
 }

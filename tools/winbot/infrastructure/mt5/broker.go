@@ -104,7 +104,7 @@ func (b *Broker) Reduce(ctx context.Context, pos trade.Position, contracts int, 
 	}
 	fill := application.Fill{ID: pos.ID, Price: price, At: last.At}
 	if !res.StopMoved {
-		fill.Note = "the stop did not move to the breakeven, the old one holds: " + res.Error
+		fill.Note = "the stop did not move, the old one holds: " + res.Error
 	}
 	return fill, nil
 }

@@ -362,3 +362,45 @@ func TestRoomToTheNextLevelKeepsTheTargetByItsReward(t *testing.T) {
 		t.Errorf("a support before the target = %v", err)
 	}
 }
+
+func TestALadderAimsOneContractAtTheRewardAndOneAtEachOfTheNextTwoLevels(t *testing.T) {
+	l := limits()
+	l.RewardRisk, l.MaxContracts, l.Ladder = 2, 3, true
+	l.RiskPerTrade, l.MaxDailyLoss = risk.Reais(300), risk.Reais(900)
+	// A stop of 60 needs a target of 130 for 2R with the costs.
+	lv := risk.Levels{Prices: []market.Points{900, 1100, 1300, 1500}}
+	p, err := risk.ProposeAt(l, risk.Day{}, signal.Long, 1000, 40, lv)
+	if err != nil || p.Contracts != 3 || p.Partial != 1130 || p.PartialContracts != 1 || p.Partial2 != 1300 || p.Partial2Contracts != 1 || p.Target != 1500 {
+		t.Errorf("long ladder = %+v, %v", p, err)
+	}
+	if p, _ := risk.ProposeAt(l, risk.Day{}, signal.Short, 1000, 40, lv); p.Partial != 870 || p.Partial2 != 870-60 || p.Target != 870-120 {
+		t.Errorf("short with no level beyond its reward: by its risk = %+v", p)
+	}
+	l.MaxContracts = 2
+	if p, _ := risk.ProposeAt(l, risk.Day{}, signal.Long, 1000, 40, lv); p.Partial != 1130 || p.Partial2Contracts != 0 || p.Target != 1300 {
+		t.Errorf("two contracts = %+v", p)
+	}
+	l.MaxContracts = 1
+	if p, _ := risk.ProposeAt(l, risk.Day{}, signal.Long, 1000, 40, lv); p.PartialContracts != 0 || p.Target != 1130 {
+		t.Errorf("one contract = %+v", p)
+	}
+	l.MaxContracts, l.PartialR, l.PartialContracts = 3, 1, 1
+	if err := l.Validate(); err == nil {
+		t.Error("a ladder with a partial was taken")
+	}
+}
+
+func TestTheStopBehindALevelKeepsItsOffset(t *testing.T) {
+	l := limits()
+	l.StopAtLevel, l.StopOffset = true, 20
+	if p, err := risk.ProposeAt(l, risk.Day{}, signal.Long, 1000, 40, risk.Levels{StopLong: 900}); err != nil || p.Stop != 875 {
+		t.Errorf("long = %+v, %v", p, err)
+	}
+	if p, _ := risk.ProposeAt(l, risk.Day{}, signal.Short, 1000, 40, risk.Levels{StopShort: 1100}); p.Stop != 1125 {
+		t.Errorf("short = %+v", p)
+	}
+	l.StopOffset = -1
+	if l.Validate() == nil {
+		t.Error("a negative offset was taken")
+	}
+}

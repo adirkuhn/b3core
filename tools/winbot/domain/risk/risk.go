@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/signal"
@@ -52,10 +53,18 @@ type Limits struct {
 	// level in the way the target is by RewardRisk. StopAtLevel places the
 	// stop a tick behind the first candle, between MinStop and MaxStop.
 	TargetAtLevel, StopAtLevel bool
+	// StopOffset is how many points further than a tick behind its level
+	// the stop of StopAtLevel is.
+	StopOffset market.Points
 	// RoomToLevel refuses a trade with a level of the day in its way short
 	// of its target, a resistance over a long or a support under a short,
 	// keeping the target by RewardRisk.
 	RoomToLevel bool
+	// Ladder aims one contract at RewardRisk, one at the next level of the
+	// day past it and the rest at the level after that, a level missing
+	// taken one stop further. The stop of the rest moves to the entry with
+	// its costs at the first, and to the first at the second.
+	Ladder bool
 }
 
 // Levels are the prices of the day a plan may aim at, and the stops behind
@@ -105,6 +114,10 @@ func (l Limits) Validate() error {
 		return errors.New("the partial must come before the target")
 	case l.PartialPoints > 0 && (l.PartialContracts < 1 || l.PartialContracts >= l.MaxContracts):
 		return errors.New("the partial closes at least one contract and keeps one")
+	case l.StopOffset < 0:
+		return errors.New("the stop offset must not be negative")
+	case l.Ladder && (l.PartialR > 0 || l.PartialPoints > 0 || l.TargetPoints > 0 || l.TargetAtLevel):
+		return errors.New("a ladder of targets takes no partial, target in points or target at a level")
 	case l.PartialR > 0 && (l.PartialContracts < 1 || l.PartialContracts >= l.MaxContracts):
 		return errors.New("the partial closes at least one contract and keeps one")
 	}
@@ -159,7 +172,11 @@ type Plan struct {
 	// to Breakeven, the entry with its costs. None when PartialContracts is 0.
 	Partial          market.Points
 	PartialContracts int
-	Breakeven        market.Points
+	// Partial2Contracts close at Partial2 after the first, and then the stop
+	// of the rest moves to Partial. None when Partial2Contracts is 0.
+	Partial2          market.Points
+	Partial2Contracts int
+	Breakeven         market.Points
 	// BreakevenR and TrailR are when the stop moves, in units of the stop.
 	BreakevenR, TrailR float64
 }
@@ -169,6 +186,9 @@ func (p Plan) Shift(by market.Points) Plan {
 	p.Entry, p.Stop, p.Target = p.Entry+by, p.Stop+by, p.Target+by
 	if p.PartialContracts > 0 {
 		p.Partial = p.Partial + by
+	}
+	if p.Partial2Contracts > 0 {
+		p.Partial2 += by
 	}
 	if p.Breakeven != 0 {
 		p.Breakeven += by
@@ -207,7 +227,7 @@ func ProposeAt(l Limits, d Day, side signal.Direction, entry market.Points, atr 
 	}
 	stop := market.RoundUp(market.Points(math.Ceil(atr * l.ATRMultiplier)))
 	if behind := lv.stopBehind(side, entry); l.StopAtLevel && behind > 0 {
-		stop = behind
+		stop = behind + l.StopOffset
 	}
 	stop = min(max(stop, l.MinStop), l.MaxStop)
 	costs := 2 * l.CostPerContractSide
@@ -256,7 +276,53 @@ func ProposeAt(l Limits, d Day, side signal.Direction, entry market.Points, atr 
 		p.Partial, p.PartialContracts, p.Breakeven = entry+sign*partial, l.PartialContracts, even
 		p.Reward = (Money(partial)*PointValue-costs)*Money(l.PartialContracts) + gainEach*Money(contracts-l.PartialContracts)
 	}
+	if l.Ladder {
+		p = p.ladder(lv.beyond(side, entry, target), target, stop, even, costs)
+	}
 	return p, nil
+}
+
+// ladder spreads the contracts of a plan over its target and the two levels
+// past it, one stop apart when a level is missing.
+func (p Plan) ladder(levels []market.Points, first, stop, even market.Points, costs Money) Plan {
+	targets := []market.Points{first}
+	for i := 0; len(targets) < 3; i++ {
+		next := targets[len(targets)-1] + stop
+		if i < len(levels) {
+			next = levels[i]
+		}
+		targets = append(targets, next)
+	}
+	sign := market.Points(p.Side)
+	gain := func(points market.Points, n int) Money { return (Money(points)*PointValue - costs) * Money(n) }
+	switch {
+	case p.Contracts >= 3:
+		p.Partial, p.PartialContracts = p.Entry+sign*targets[0], 1
+		p.Partial2, p.Partial2Contracts = p.Entry+sign*targets[1], 1
+		p.Target = p.Entry + sign*targets[2]
+		p.Reward = gain(targets[0], 1) + gain(targets[1], 1) + gain(targets[2], p.Contracts-2)
+	case p.Contracts == 2:
+		p.Partial, p.PartialContracts = p.Entry+sign*targets[0], 1
+		p.Target = p.Entry + sign*targets[1]
+		p.Reward = gain(targets[0], 1) + gain(targets[1], 1)
+	default:
+		return p
+	}
+	p.Breakeven = even
+	return p
+}
+
+// beyond is the points from the entry to the levels in the way of the trade
+// past a distance, the nearest first.
+func (lv Levels) beyond(side signal.Direction, entry, past market.Points) []market.Points {
+	var out []market.Points
+	for _, p := range lv.Prices {
+		if d := (p - entry) * market.Points(side); d > past {
+			out = append(out, d)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // stopBehind is the points from the entry to a tick behind the first

@@ -404,8 +404,8 @@ func TestTheStopBehindTheBarAndTheRoomToALevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
-	if err != nil || !cfg.StopAtBar || !cfg.Limits.StopAtLevel || !cfg.Limits.RoomToLevel || cfg.Limits.TargetAtLevel {
-		t.Errorf("bar and room = %v %v %v %v, %v", cfg.StopAtBar, cfg.Limits.StopAtLevel, cfg.Limits.RoomToLevel, cfg.Limits.TargetAtLevel, err)
+	if err != nil || cfg.StopBar != 1 || !cfg.Limits.StopAtLevel || !cfg.Limits.RoomToLevel || cfg.Limits.TargetAtLevel {
+		t.Errorf("bar and room = %v %v %v %v, %v", cfg.StopBar, cfg.Limits.StopAtLevel, cfg.Limits.RoomToLevel, cfg.Limits.TargetAtLevel, err)
 	}
 	if _, err := config.Apply(config.Default(), "frames.5m=upbar_close"); err != nil {
 		t.Errorf("upbar_close: %v", err)
@@ -429,5 +429,19 @@ func TestTheEntryOnTheBreakAndTheSignJust(t *testing.T) {
 		if _, err := config.Apply(config.Default(), bad); err == nil {
 			t.Errorf("%s was taken", bad)
 		}
+	}
+}
+
+func TestTheStopBehindTheBarBeforeTheLastAndALadderOfTargets(t *testing.T) {
+	s, err := config.Apply(config.Default(), "partial_r=0 max_contracts=3 target_mode=ladder stop_mode=prev_bar stop_offset_points=20 frames.5m=level_bar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || cfg.StopBar != 2 || !cfg.Limits.StopAtLevel || !cfg.Limits.Ladder || cfg.Limits.StopOffset != 20 {
+		t.Errorf("prev bar and ladder = %v %v %v %v, %v", cfg.StopBar, cfg.Limits.StopAtLevel, cfg.Limits.Ladder, cfg.Limits.StopOffset, err)
+	}
+	if _, err := config.Apply(config.Default(), "stop_offset_points=-5"); err == nil {
+		t.Error("a negative offset was taken")
 	}
 }
