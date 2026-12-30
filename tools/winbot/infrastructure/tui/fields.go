@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,8 +24,10 @@ type field struct {
 	// key names the provider of an API key field, kept in the Credential
 	// Manager and never in the file.
 	key string
-	get func(config.Settings) string
-	set func(*config.Settings, string) error
+	// frame names the frame of a row of sign boxes.
+	frame string
+	get   func(config.Settings) string
+	set   func(*config.Settings, string) error
 }
 
 func text(section, label, path string, ptr func(*config.Settings) *string) field {
@@ -107,11 +110,16 @@ func split(v string) []string {
 	return out
 }
 
-// signs edits the signs of one frame. The map is copied, so that a refused
-// edit leaves the settings as they were.
+// signNames are the signs a frame may be read by, in the order of its boxes.
+var signNames = []string{"trend", "momentum", "vwap", "structure", "volume"}
+
+// boxes is how many boxes a frame row has: on or off, then one a sign.
+var boxes = 1 + len(signNames)
+
+// signs is the row of one frame: whether it is on, then a box a sign.
 func signs(frame market.Timeframe) field {
 	name := frame.String()
-	return field{section: "Signals", label: "signs of " + name + " (off = skip)", path: "signals.frames." + name,
+	return field{section: "Signals", label: "signs of " + name, path: "signals.frames." + name, frame: name,
 		get: func(s config.Settings) string {
 			if checks, on := s.Signals.Frames[name]; on {
 				return strings.Join(checks, ", ")
@@ -131,6 +139,76 @@ func signs(frame market.Timeframe) field {
 			s.Signals.Frames = frames
 			return nil
 		}}
+}
+
+// errLastSign refuses to take the last sign off a frame that is on.
+var errLastSign = errors.New("a frame on needs a sign: turn the frame off instead")
+
+// flip is the value of a frame row after its box is flipped: box 0 turns the
+// frame on or off, the others mark a sign or take it off. A frame turned on
+// again takes the signs it had, kept, or those of the defaults; a sign
+// marked in a frame off turns it on with that sign alone.
+func flip(s config.Settings, frame string, box int, kept []string) (string, error) {
+	checks, on := s.Signals.Frames[frame]
+	if box == 0 {
+		if on {
+			return "off", nil
+		}
+		if len(kept) == 0 {
+			kept = config.Default().Signals.Frames[frame]
+		}
+		if len(kept) == 0 {
+			kept = []string{"trend"}
+		}
+		return strings.Join(kept, ", "), nil
+	}
+	sign := signNames[box-1]
+	marked := map[string]bool{}
+	if on {
+		for _, c := range checks {
+			marked[c] = true
+		}
+	}
+	marked[sign] = !marked[sign]
+	var out []string
+	for _, name := range signNames {
+		if marked[name] {
+			out = append(out, name)
+		}
+	}
+	if len(out) == 0 {
+		return "", errLastSign
+	}
+	return strings.Join(out, ", "), nil
+}
+
+// row draws a frame row, with the box at the cursor, if any, marked.
+func row(s config.Settings, frame string, cursor int) string {
+	checks, on := s.Signals.Frames[frame]
+	marked := map[string]bool{}
+	for _, c := range checks {
+		marked[c] = true
+	}
+	state := "[off]"
+	if on {
+		state = "[on] "
+	}
+	cells := []string{state}
+	for _, name := range signNames {
+		box := "[ ] "
+		if on && marked[name] {
+			box = "[x] "
+		}
+		cells = append(cells, box+name)
+	}
+	for i := range cells {
+		mark := " "
+		if i == cursor {
+			mark = "›"
+		}
+		cells[i] = mark + cells[i]
+	}
+	return strings.Join(cells, " ")
 }
 
 func apiKey(provider, label string) field {

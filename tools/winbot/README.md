@@ -91,7 +91,11 @@ before expiry; set it by hand when a holiday moves an expiry.
   R, the excursions, the advice and its reasons, the decision to enter and one
   column for every sign read at the entry.
 - **3 Settings**: every setting, by section, and the API
-  keys. Enter edits a value or moves to the next choice. Risk settings apply
+  keys. Enter edits a value or moves to the next choice. Each frame is a row
+  of boxes: `[on]` or `[off]`, then trend, momentum, vwap, structure and
+  volume; ←→ move between them and space or enter marks one. A frame turned
+  on again takes back the signs it had, and the last sign of a frame on
+  cannot be taken off: turn the frame off instead. Risk settings apply
   at once when flat and are locked while a position is open; the rest on the
   next start.
 - `s` start or restart, `k` kill switch (closes the position and halts the

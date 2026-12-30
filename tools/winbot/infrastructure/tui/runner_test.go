@@ -97,26 +97,6 @@ func TestRestartRefusedWithAPosition(t *testing.T) {
 	}
 }
 
-func TestTurnAFrameOff(t *testing.T) {
-	var saved *config.Settings
-	save := func(s config.Settings) error { saved = &s; return nil }
-	m := moveTo(t, tui.New(&ctl{state: state()}, config.Default(), save, &keys{}), "signs of 30m")
-	clear := []string{"enter"}
-	for range 40 {
-		clear = append(clear, "backspace")
-	}
-	m = press(m, append(append(clear, "o", "f", "f"), "enter")...)
-	if saved == nil {
-		t.Fatalf("not saved:\n%s", m.View())
-	}
-	if _, on := saved.Signals.Frames["30m"]; on {
-		t.Errorf("30m still on: %v", saved.Signals.Frames)
-	}
-	if !strings.Contains(m.View(), "signs of 30m") || !strings.Contains(m.View(), "off") {
-		t.Errorf("view:\n%s", m.View())
-	}
-}
-
 func TestDecisionNamesWhatBlocked(t *testing.T) {
 	st := state()
 	st.Decisions[0].Against = []string{"30m structure: none (highs 1→2, lows 3→2)"}

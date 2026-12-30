@@ -85,6 +85,10 @@ type Model struct {
 	field   int
 	editing bool
 	input   string
+	// box is the box of a frame row at the cursor, and kept the signs of
+	// each frame turned off, so that it turns on again with them.
+	box  int
+	kept map[string][]string
 }
 
 // New builds the screen.
@@ -265,7 +269,22 @@ func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.tab == tabSettings && m.field < len(fields)-1 {
 			m.field++
 		}
-	case "enter":
+	case "left":
+		if m.tab == tabSettings && fields[m.field].frame != "" && m.box > 0 {
+			m.box--
+		}
+	case "right":
+		if m.tab == tabSettings && fields[m.field].frame != "" && m.box < boxes-1 {
+			m.box++
+		}
+	case "enter", " ":
+		if m.tab == tabSettings && fields[m.field].frame != "" {
+			m.flipBox()
+			return m, nil
+		}
+		if key == " " {
+			return m, nil
+		}
 		if m.tab == tabSettings {
 			f := fields[m.field]
 			if f.risk && m.state.Position != nil {
@@ -346,6 +365,24 @@ func (m Model) editKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// flipBox flips the box at the cursor of a frame row and saves it.
+func (m *Model) flipBox() {
+	f := fields[m.field]
+	before, on := m.settings.Signals.Frames[f.frame]
+	value, err := flip(m.settings, f.frame, m.box, m.kept[f.frame])
+	if err != nil {
+		m.message = "not saved: " + err.Error()
+		return
+	}
+	m.message = m.commit(f, value)
+	if _, still := m.settings.Signals.Frames[f.frame]; on && !still {
+		if m.kept == nil {
+			m.kept = map[string][]string{}
+		}
+		m.kept[f.frame] = before
+	}
 }
 
 // storeKey keeps an API key; it is never shown or written to the file.
@@ -601,7 +638,7 @@ func tradeLine(t trade.Trade) string {
 }
 
 func (m Model) settingsView(b *strings.Builder) {
-	b.WriteString(faint.Render("↑↓ choose · enter edit or next choice · esc cancel. Risk applies at once when flat; the rest on the next start.") + "\n\n")
+	b.WriteString(faint.Render("↑↓ choose · enter edit or next choice · ←→ and space mark the signs of a frame · esc cancel. Risk applies at once when flat; the rest on the next start.") + "\n\n")
 	// Leave room for the header, the help and the footer.
 	rows := max(m.height-10, 5)
 	first := min(max(m.field-rows/2, 0), max(len(fields)-rows, 0))
@@ -616,6 +653,13 @@ func (m Model) settingsView(b *strings.Builder) {
 			b.WriteString(title.Render(section) + "\n")
 		}
 		value := m.value(f)
+		if f.frame != "" {
+			cursor := -1
+			if i == m.field {
+				cursor = m.box
+			}
+			value = row(m.settings, f.frame, cursor)
+		}
 		if m.editing && i == m.field {
 			value = m.input
 			if f.key != "" {

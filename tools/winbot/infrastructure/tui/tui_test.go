@@ -56,6 +56,12 @@ func press(m tea.Model, keys ...string) tea.Model {
 			msg = tea.KeyMsg{Type: tea.KeyEnter}
 		case "down":
 			msg = tea.KeyMsg{Type: tea.KeyDown}
+		case "left":
+			msg = tea.KeyMsg{Type: tea.KeyLeft}
+		case "right":
+			msg = tea.KeyMsg{Type: tea.KeyRight}
+		case "space":
+			msg = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
 		case "backspace":
 			msg = tea.KeyMsg{Type: tea.KeyBackspace}
 		case "esc":
@@ -214,21 +220,68 @@ func TestEditSessionList(t *testing.T) {
 	}
 }
 
-func TestEditSignsOfAFrame(t *testing.T) {
+func TestMarkTheSignsOfAFrame(t *testing.T) {
 	var saved *config.Settings
 	save := func(s config.Settings) error { saved = &s; return nil }
 	start := config.Default()
-	m := moveTo(t, tui.New(&ctl{state: state()}, start, save, &keys{}), "signs of 5s")
-	keysPressed := []string{"enter"}
-	for range 40 {
-		keysPressed = append(keysPressed, "backspace")
+	m := moveTo(t, tui.New(&ctl{state: state()}, start, save, &keys{}), "signs of 1m")
+	if v := m.View(); !strings.Contains(v, "[on]") || !strings.Contains(v, "[x] vwap") || !strings.Contains(v, "[x] volume") {
+		t.Fatalf("view:\n%s", v)
 	}
-	press(m, append(append(keysPressed, strings.Split("trend", "")...), "enter")...)
-	if saved == nil || len(saved.Signals.Frames["5s"]) != 1 {
+	// on, trend, momentum, vwap: three to the right.
+	m = press(m, "right", "right", "right", "space")
+	if saved == nil || strings.Join(saved.Signals.Frames["1m"], ",") != "trend,momentum,volume" {
 		t.Fatalf("saved = %+v", saved)
 	}
-	if len(start.Signals.Frames["5s"]) != 3 {
+	if !strings.Contains(m.View(), "[ ] vwap") {
+		t.Errorf("view:\n%s", m.View())
+	}
+	m = press(m, "enter")
+	if strings.Join(saved.Signals.Frames["1m"], ",") != "trend,momentum,vwap,volume" {
+		t.Errorf("marked again = %v", saved.Signals.Frames["1m"])
+	}
+	if len(start.Signals.Frames["1m"]) != 4 {
 		t.Error("the edit changed the settings it started from")
+	}
+}
+
+func TestTheLastSignOfAFrameIsNotTakenOff(t *testing.T) {
+	start := config.Default()
+	start.Signals.Frames["5m"] = []string{"trend"}
+	var saved *config.Settings
+	save := func(s config.Settings) error { saved = &s; return nil }
+	m := moveTo(t, tui.New(&ctl{state: state()}, start, save, &keys{}), "signs of 5m")
+	m = press(m, "right", "space")
+	if saved != nil || !strings.Contains(m.View(), "turn the frame off instead") {
+		t.Errorf("saved = %+v\n%s", saved, m.View())
+	}
+}
+
+func TestAFrameTurnedOnAgainKeepsItsSigns(t *testing.T) {
+	start := config.Default()
+	start.Signals.Frames["15m"] = []string{"trend", "vwap"}
+	var saved *config.Settings
+	save := func(s config.Settings) error { saved = &s; return nil }
+	m := moveTo(t, tui.New(&ctl{state: state()}, start, save, &keys{}), "signs of 15m")
+	m = press(m, "space")
+	if _, on := saved.Signals.Frames["15m"]; on || !strings.Contains(m.View(), "[off]") {
+		t.Fatalf("still on: %v\n%s", saved.Signals.Frames, m.View())
+	}
+	press(m, "space")
+	if strings.Join(saved.Signals.Frames["15m"], ",") != "trend,vwap" {
+		t.Errorf("on again = %v", saved.Signals.Frames["15m"])
+	}
+}
+
+func TestASignMarkedInAFrameOffTurnsItOn(t *testing.T) {
+	start := config.Default()
+	delete(start.Signals.Frames, "30s")
+	var saved *config.Settings
+	save := func(s config.Settings) error { saved = &s; return nil }
+	m := moveTo(t, tui.New(&ctl{state: state()}, start, save, &keys{}), "signs of 30s")
+	press(m, "right", "right", "right", "right", "right", "space")
+	if saved == nil || strings.Join(saved.Signals.Frames["30s"], ",") != "volume" {
+		t.Errorf("saved = %+v", saved)
 	}
 }
 
