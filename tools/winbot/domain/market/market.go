@@ -46,6 +46,11 @@ func (t Tick) BuyPrice() Points {
 	return max(t.Ask, t.Last)
 }
 
+// Booked tells whether the tick has a book on both sides, so that its
+// prices can be traded: in an auction one side is empty and the last is a
+// price no one traded at.
+func (t Tick) Booked() bool { return t.Bid > 0 && t.Ask > 0 }
+
 // SellPrice is what an order to sell at the market gets: the bid, or the
 // last trade when it printed under an old bid.
 func (t Tick) SellPrice() Points {

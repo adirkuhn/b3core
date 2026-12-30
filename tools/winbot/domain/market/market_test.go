@@ -164,3 +164,18 @@ func TestAnOrderAtTheMarketGetsTheWorseOfTheBookAndTheLastTrade(t *testing.T) {
 		}
 	}
 }
+
+func TestATickIsBookedWithBothSides(t *testing.T) {
+	for _, c := range []struct {
+		tick market.Tick
+		want bool
+	}{
+		{market.Tick{Last: 100, Bid: 95, Ask: 100}, true},
+		{market.Tick{Last: 100, Bid: 0, Ask: 100}, false},
+		{market.Tick{Last: 100, Bid: 95}, false},
+	} {
+		if got := c.tick.Booked(); got != c.want {
+			t.Errorf("%+v booked = %v", c.tick, got)
+		}
+	}
+}

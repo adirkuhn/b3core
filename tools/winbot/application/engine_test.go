@@ -545,3 +545,29 @@ func move(from market.Tick, step market.Points, seconds int) []market.Tick {
 	}
 	return out
 }
+
+// In an auction the book is one-sided, the last a price no one can trade at.
+func TestNoEntryOpensWithoutABookOnBothSides(t *testing.T) {
+	for _, onBreak := range []bool{false, true} {
+		cfg := config(t)
+		cfg.EntryOnBreak = onBreak
+		r := newRig(t, cfg, 1)
+		ticks := r.feed.batches[0]
+		auction := make([]market.Tick, len(ticks))
+		for i, tk := range ticks {
+			tk.Bid = 0
+			auction[i] = tk
+		}
+		r.feed.batches = [][]market.Tick{auction, move(func() market.Tick { tk := auction[len(auction)-1]; tk.Bid = 0; return tk }(), 5, 60)}
+		for i := range r.feed.batches[1] {
+			r.feed.batches[1][i].Bid = 0
+		}
+		r.run(t)
+		if len(r.broker.opened) != 0 {
+			t.Errorf("on break %v: opened %+v in an auction", onBreak, r.broker.opened)
+		}
+		if d := r.journal.last(); !strings.Contains(d.Reason, "no book") && !onBreak {
+			t.Errorf("decision = %+v", d)
+		}
+	}
+}

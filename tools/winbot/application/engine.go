@@ -623,6 +623,10 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		d.Outcome, d.Reason = OutcomeSkipped, "cooldown after the last trade"
 		return
 	}
+	if !e.last.Booked() {
+		d.Outcome, d.Reason = OutcomeSkipped, "no book on both sides: an auction"
+		return
+	}
 	in := e.input()
 	a := e.reader.Assess(in, e.cfg.Rules)
 	e.assessment = a
@@ -733,9 +737,9 @@ func (e *Engine) tryBreak(ctx context.Context, t market.Tick) {
 		e.waiting = nil
 		return
 	}
-	passed := t.BuyPrice() >= w.at
+	passed := t.Booked() && t.BuyPrice() >= w.at
 	if w.plan.Side == signal.Short {
-		passed = t.SellPrice() <= w.at
+		passed = t.Booked() && t.SellPrice() <= w.at
 	}
 	if !passed {
 		return
