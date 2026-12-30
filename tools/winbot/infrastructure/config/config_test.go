@@ -352,3 +352,24 @@ func TestTheMoneyAndTheLimitsOfADayCanBeTried(t *testing.T) {
 		t.Error("a risk that is not money was taken")
 	}
 }
+
+func TestTheLevelsOfTheDayAimTheTargetAndPlaceTheStop(t *testing.T) {
+	d := config.Default()
+	cfg, err := d.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || cfg.FirstCandle != market.M5 || cfg.Limits.TargetAtLevel || cfg.Limits.StopAtLevel {
+		t.Fatalf("default = %v %v %v, %v", cfg.FirstCandle, cfg.Limits.TargetAtLevel, cfg.Limits.StopAtLevel, err)
+	}
+	s, err := config.Apply(d, "target_mode=level stop_mode=first_candle first_candle=15m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || cfg.FirstCandle != market.M15 || !cfg.Limits.TargetAtLevel || !cfg.Limits.StopAtLevel {
+		t.Errorf("levels = %v %v %v, %v", cfg.FirstCandle, cfg.Limits.TargetAtLevel, cfg.Limits.StopAtLevel, err)
+	}
+	for _, bad := range []string{"target_mode=far", "stop_mode=level", "first_candle=7m"} {
+		if _, err := config.Apply(d, bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}

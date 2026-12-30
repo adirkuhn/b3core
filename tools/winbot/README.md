@@ -59,6 +59,17 @@ of too few contracts to keep one goes without it. In live mode the partial is
 a market order the bot sends; if the bot stops before it, the first stop and
 target still hold in MetaTrader 5.
 
+The levels of the day are the high and low of the session before and of the
+first candle of today (`signals.first_candle`, 5m by default, once it
+closed). `level_break` points the way the last bar closed past a level, and
+`level_reject` back from a level the last bar reached and closed away from:
+it sells at a top and buys at a bottom. `risk.target_mode: level` aims at the
+next level in the way of the trade and skips the trade when that level is
+short of `reward_risk`; with no level in the way the target is by
+`reward_risk`. `risk.stop_mode: first_candle` places the stop a tick behind
+the first candle, under its low for a long, between the least and the most
+stop.
+
 `risk.target_points` and `risk.partial_points`, above 0, place the target
 and the partial at those points from the entry, as the order strategies of
 a chart platform do in ticks (a tick of the mini index is 5 points):
@@ -174,6 +185,7 @@ the signs and the risk. Each `-try` changes settings by their names in
 winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `max_stop_points`, `max_contracts`, `partial_r`, `partial_contracts`,
 `risk_per_trade`, `max_daily_loss`, `max_trades`, `max_consecutive_losses`,
+`target_mode`, `stop_mode`, `first_candle`,
 `breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
 `edge_atr`, `edge_bars`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,

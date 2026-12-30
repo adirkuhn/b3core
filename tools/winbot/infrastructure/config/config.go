@@ -136,6 +136,11 @@ type RiskSettings struct {
 	// 0 is off.
 	TargetPoints  int64 `yaml:"target_points"`
 	PartialPoints int64 `yaml:"partial_points"`
+	// TargetMode is r, the target by reward_risk, or level, the next level
+	// of the day in the way of the trade when there is one. StopMode is atr,
+	// or first_candle, a tick behind the first candle of the session.
+	TargetMode string `yaml:"target_mode"`
+	StopMode   string `yaml:"stop_mode"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -154,8 +159,11 @@ type SignalSettings struct {
 	TriggerFrame string `yaml:"trigger_frame"`
 	StopFrame    string `yaml:"stop_frame"`
 	// Side is the only way trades open: both, long or short.
-	Side   string              `yaml:"side"`
-	Frames map[string][]string `yaml:"frames"`
+	Side string `yaml:"side"`
+	// FirstCandle is the frame of the first candle of the session, whose
+	// high and low are levels of the day.
+	FirstCandle string              `yaml:"first_candle"`
+	Frames      map[string][]string `yaml:"frames"`
 	// MaxVWAPATR is how many ATRs of the 5-minute bars the price may be from
 	// the VWAP the way of a trade; 0 is off.
 	MaxVWAPATR float64 `yaml:"max_vwap_atr"`
@@ -218,7 +226,7 @@ func Default() Settings {
 		Signals: SignalSettings{TriggerFrame: "1m", StopFrame: "5m", Frames: map[string][]string{
 			"60m": context, "30m": context, "15m": context,
 			"5m": entry, "1m": append(append([]string(nil), entry...), "volume"), "30s": entry, "5s": entry,
-		}, MaxVWAPATR: 1, RSILimit: 70, Side: "both"},
+		}, MaxVWAPATR: 1, RSILimit: 70, Side: "both", FirstCandle: "5m"},
 		Advisor:  AdvisorSettings{Provider: "claude", Effort: "medium", MinConfidence: 80, TimeoutSeconds: 30, CooldownMinutes: 5},
 		MT5:      MT5Settings{Python: `.venv\Scripts\python.exe`, Bridge: "bridge/mt5bridge.py", ServerOffsetMinutes: -180, PollMillis: 250, BacklogMinutes: 30, DeviationPoints: 10},
 		Simulate: SimulateSettings{SlippagePoints: 5},
@@ -404,6 +412,20 @@ func (s Settings) limits() (risk.Limits, error) {
 	l.PartialR, l.PartialContracts = s.Risk.PartialR, s.Risk.PartialContracts
 	l.BreakevenR, l.TrailR = s.Risk.BreakevenR, s.Risk.TrailR
 	l.TargetPoints, l.PartialPoints = market.Points(s.Risk.TargetPoints), market.Points(s.Risk.PartialPoints)
+	switch s.Risk.TargetMode {
+	case "", "r":
+	case "level":
+		l.TargetAtLevel = true
+	default:
+		return l, fmt.Errorf("risk.target_mode %q: use r or level", s.Risk.TargetMode)
+	}
+	switch s.Risk.StopMode {
+	case "", "atr":
+	case "first_candle":
+		l.StopAtLevel = true
+	default:
+		return l, fmt.Errorf("risk.stop_mode %q: use atr or first_candle", s.Risk.StopMode)
+	}
 	return l, l.Validate()
 }
 
@@ -445,7 +467,8 @@ func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, err
 	rules := signal.Rules{Frames: map[market.Timeframe][]signal.Check{}}
 	known := map[signal.Check]bool{signal.Trend: true, signal.Momentum: true, signal.VWAP: true, signal.Structure: true, signal.Volume: true, signal.Pullback: true,
 		signal.Cross: true, signal.Larry91: true, signal.OpeningRange: true, signal.Bollinger: true, signal.Donchian: true,
-		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true}
+		signal.RSI2: true, signal.VWAPTouch: true, signal.RSIBreak: true,
+		signal.LevelBreak: true, signal.LevelReject: true}
 	for name, checks := range s.Signals.Frames {
 		frame, err := market.ParseTimeframe(name)
 		if err != nil {
@@ -475,7 +498,21 @@ func (s Settings) rules() (signal.Rules, market.Timeframe, market.Timeframe, err
 	if err != nil {
 		return rules, 0, 0, fmt.Errorf("signals.stop_frame: %w", err)
 	}
+	if _, err := s.firstCandle(); err != nil {
+		return rules, 0, 0, err
+	}
 	return rules, trigger, stop, nil
+}
+
+func (s Settings) firstCandle() (market.Timeframe, error) {
+	if s.Signals.FirstCandle == "" {
+		return market.M5, nil
+	}
+	f, err := market.ParseTimeframe(s.Signals.FirstCandle)
+	if err != nil || f < market.M1 {
+		return 0, fmt.Errorf("signals.first_candle %q: use 1m, 5m, 15m, 30m or 60m", s.Signals.FirstCandle)
+	}
+	return f, nil
 }
 
 // SymbolOn is the contract to trade on a day.
@@ -498,9 +535,10 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 	limits, _ := s.limits()
 	sched, _ := s.schedule()
 	rules, trigger, stop, _ := s.rules()
+	first, _ := s.firstCandle()
 	cfg := application.Config{
 		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
-		TriggerFrame: trigger, StopFrame: stop, MinConfidence: s.Advisor.MinConfidence,
+		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, MinConfidence: s.Advisor.MinConfidence,
 		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
 		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
 		Cooldown:        minutes(s.CooldownMinutes), HistoryBars: 300,
@@ -593,6 +631,12 @@ func (s *Settings) With(key, value string) error {
 		next.Signals.TriggerFrame = value
 	case "stop_frame":
 		next.Signals.StopFrame = value
+	case "first_candle":
+		next.Signals.FirstCandle = value
+	case "target_mode":
+		next.Risk.TargetMode = value
+	case "stop_mode":
+		next.Risk.StopMode = value
 	case "cooldown_minutes":
 		next.CooldownMinutes, err = whole()
 	default:

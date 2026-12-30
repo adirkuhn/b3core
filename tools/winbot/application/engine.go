@@ -35,6 +35,9 @@ type Config struct {
 	// TriggerFrame is the frame whose close checks for an entry, and StopFrame
 	// the frame whose ATR places the stop.
 	TriggerFrame, StopFrame market.Timeframe
+	// FirstCandle is the frame of the first candle of the session whose
+	// high and low are levels of the day; 5 minutes when 0.
+	FirstCandle market.Timeframe
 	// MinConfidence is the least confidence of the advisor, from 0 to 100.
 	MinConfidence  int
 	AdvisorTimeout time.Duration
@@ -543,7 +546,24 @@ func (e *Engine) input() signal.Input {
 	for f, s := range e.series {
 		in.Bars[f] = s.View()
 	}
+	in.Levels = e.levels()
 	return in
+}
+
+// levels are the high and low of the session before, from the 5-minute
+// bars, and of the first candle of today, once it closed and when the
+// minute bars of the session start at its open.
+func (e *Engine) levels() signal.Levels {
+	var lv signal.Levels
+	lv.PrevHigh, lv.PrevLow, _ = signal.PreviousDay(e.series[market.M5].View(), e.cfg.Schedule.Day, e.dayKey)
+	frame := e.cfg.FirstCandle
+	if frame <= 0 {
+		frame = market.M5
+	}
+	if s := e.sessionM1; len(s) > 0 && s[0].Start.Before(e.cfg.Schedule.Start(s[0].Start).Add(frame.Duration())) {
+		lv.FirstHigh, lv.FirstLow, _ = signal.FirstCandle(s, frame)
+	}
+	return lv
 }
 
 // tryEntry runs the checks of an entry, the cheapest first, and records the
@@ -580,15 +600,16 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		d.Outcome, d.Reason = OutcomeSkipped, why
 		return
 	}
-	entry := e.last.Ask
+	entry := e.last.BuyPrice()
 	if a.Direction == signal.Short {
-		entry = e.last.Bid
+		entry = e.last.SellPrice()
 	}
 	if entry <= 0 {
 		entry = e.last.Last
 	}
 	atr := indicator.ATR(in.Bars[e.cfg.StopFrame], atrBars)
-	plan, err := risk.Propose(e.cfg.Limits, e.day, a.Direction, entry, atr)
+	lv := risk.Levels{Prices: in.Levels.All(), StopLong: in.Levels.FirstLow, StopShort: in.Levels.FirstHigh}
+	plan, err := risk.ProposeAt(e.cfg.Limits, e.day, a.Direction, entry, atr, lv)
 	if err != nil {
 		d.Outcome, d.Reason = OutcomeRefused, err.Error()
 		return

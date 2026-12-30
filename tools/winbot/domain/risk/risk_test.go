@@ -290,3 +290,41 @@ func TestTheTargetAndThePartialInPoints(t *testing.T) {
 		t.Error("a target under a tick was taken")
 	}
 }
+
+// The target at the next level of the day in the way of the trade, and the
+// stop a tick behind the first candle.
+func TestTheTargetAtTheNextLevelAndTheStopBehindTheFirstCandle(t *testing.T) {
+	l := limits()
+	l.RewardRisk, l.TargetAtLevel = 2, true
+	day := risk.Day{}
+	// A stop of 60 needs a target of 130 for 2R with the costs.
+	lv := risk.Levels{Prices: []market.Points{700, 1200, 1500}}
+	p, err := risk.ProposeAt(l, day, signal.Long, 1000, 40, lv)
+	if err != nil || p.Stop != 940 || p.Target != 1200 || p.Reward != (200*20-50)*risk.Money(p.Contracts) {
+		t.Errorf("long to the next level = %+v, %v", p, err)
+	}
+	if p, err := risk.ProposeAt(l, day, signal.Short, 1000, 40, lv); err != nil || p.Target != 700 {
+		t.Errorf("short to the next level = %+v, %v", p, err)
+	}
+	if _, err := risk.ProposeAt(l, day, signal.Long, 1000, 40, risk.Levels{Prices: []market.Points{1100, 1500}}); !errors.Is(err, risk.ErrTargetTooClose) {
+		t.Errorf("a level too close = %v", err)
+	}
+	if p, err := risk.ProposeAt(l, day, signal.Long, 1000, 40, risk.Levels{Prices: []market.Points{900}}); err != nil || p.Target != 1130 {
+		t.Errorf("no level in the way = %+v, %v", p, err)
+	}
+
+	l.TargetAtLevel, l.StopAtLevel = false, true
+	p, err = risk.ProposeAt(l, day, signal.Long, 1000, 40, risk.Levels{StopLong: 930, StopShort: 1080})
+	if err != nil || p.Stop != 925 {
+		t.Errorf("long behind the first low = %+v, %v", p, err)
+	}
+	if p, _ := risk.ProposeAt(l, day, signal.Short, 1000, 40, risk.Levels{StopLong: 930, StopShort: 1080}); p.Stop != 1085 {
+		t.Errorf("short behind the first high = %+v", p)
+	}
+	if p, _ := risk.ProposeAt(l, day, signal.Long, 1000, 40, risk.Levels{StopLong: 1010}); p.Stop != 940 {
+		t.Errorf("a first low over the entry = %+v", p)
+	}
+	if p, _ := risk.ProposeAt(l, day, signal.Long, 1000, 40, risk.Levels{StopLong: 500}); p.Stop != 1000-l.MaxStop {
+		t.Errorf("a first low too far = %+v", p)
+	}
+}

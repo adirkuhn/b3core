@@ -71,6 +71,8 @@ func DefaultRules() Rules {
 type Input struct {
 	Bars    map[market.Timeframe][]market.Bar
 	Session []market.Bar
+	// Levels are the prices of the day the signs of the levels read.
+	Levels Levels
 }
 
 // minBars is the history a frame needs for every sign.
@@ -130,7 +132,7 @@ func Assess(in Input, rules Rules) Assessment {
 		if !ok {
 			continue
 		}
-		reading := read(frame, in.Bars[frame], in.Session, vwap, checks)
+		reading := read(frame, in.Bars[frame], in.Session, in.Levels, vwap, checks)
 		a.Ready = a.Ready && reading.Ready
 		for _, v := range reading.Votes {
 			total++
@@ -157,7 +159,7 @@ func Assess(in Input, rules Rules) Assessment {
 	return a
 }
 
-func read(frame market.Timeframe, bars, session []market.Bar, vwap float64, checks []Check) FrameReading {
+func read(frame market.Timeframe, bars, session []market.Bar, lv Levels, vwap float64, checks []Check) FrameReading {
 	r := FrameReading{Frame: frame, Ready: len(bars) >= minBars}
 	if !r.Ready {
 		return r
@@ -202,6 +204,10 @@ func read(frame market.Timeframe, bars, session []market.Bar, vwap float64, chec
 			v.Direction, v.Detail = vwapTouch(bars, vwap)
 		case RSIBreak:
 			v.Direction, v.Detail = rsiBreak(bars)
+		case LevelBreak:
+			v.Direction, v.Detail = levelBreak(bars, lv)
+		case LevelReject:
+			v.Direction, v.Detail = levelReject(bars, lv)
 		}
 		r.Votes = append(r.Votes, v)
 	}

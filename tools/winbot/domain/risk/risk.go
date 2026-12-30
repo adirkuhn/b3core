@@ -44,6 +44,19 @@ type Limits struct {
 	// TargetPoints and PartialPoints, when above 0, place the target and the
 	// partial at those points from the entry instead of by their reward.
 	TargetPoints, PartialPoints market.Points
+	// TargetAtLevel aims at the next level of the day in the way of the
+	// trade, refusing it when that level is short of RewardRisk; with no
+	// level in the way the target is by RewardRisk. StopAtLevel places the
+	// stop a tick behind the first candle, between MinStop and MaxStop.
+	TargetAtLevel, StopAtLevel bool
+}
+
+// Levels are the prices of the day a plan may aim at, and the stops behind
+// the first candle: under its low for a long, over its high for a short.
+// Zero is unknown.
+type Levels struct {
+	Prices              []market.Points
+	StopLong, StopShort market.Points
 }
 
 // Validate refuses limits that would not hold the risk.
@@ -119,6 +132,7 @@ var (
 	ErrConsecutiveLosses = errors.New("too many losses in a row")
 	ErrTooSmall          = errors.New("the risk allowed does not pay for one contract")
 	ErrNoVolatility      = errors.New("no ATR to place the stop")
+	ErrTargetTooClose    = errors.New("the next level is short of the reward")
 )
 
 // Plan is a trade ready to be sent: its stop and target are part of it.
@@ -160,6 +174,11 @@ func (p Plan) TargetPoints() market.Points { return abs(p.Target - p.Entry) }
 
 // Propose sizes a trade at an entry price, with its stop from the ATR.
 func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr float64) (Plan, error) {
+	return ProposeAt(l, d, side, entry, atr, Levels{})
+}
+
+// ProposeAt sizes a trade with the levels of the day, as the limits use them.
+func ProposeAt(l Limits, d Day, side signal.Direction, entry market.Points, atr float64, lv Levels) (Plan, error) {
 	switch {
 	case side == signal.None:
 		return Plan{}, errors.New("no direction to trade")
@@ -175,6 +194,9 @@ func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr fl
 		return Plan{}, ErrNoVolatility
 	}
 	stop := market.RoundUp(market.Points(math.Ceil(atr * l.ATRMultiplier)))
+	if behind := lv.stopBehind(side, entry); l.StopAtLevel && behind > 0 {
+		stop = behind
+	}
 	stop = min(max(stop, l.MinStop), l.MaxStop)
 	costs := 2 * l.CostPerContractSide
 	lossEach := Money(stop)*PointValue + costs
@@ -183,6 +205,12 @@ func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr fl
 	target := market.RoundUp(market.Points(need))
 	if l.TargetPoints > 0 {
 		target = market.RoundUp(l.TargetPoints)
+	}
+	if next := lv.next(side, entry); l.TargetAtLevel && next > 0 {
+		if next < target {
+			return Plan{}, ErrTargetTooClose
+		}
+		target = next
 	}
 
 	allowed := min(l.RiskPerTrade, l.MaxDailyLoss+d.Realized)
@@ -214,6 +242,30 @@ func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr fl
 		p.Reward = (Money(partial)*PointValue-costs)*Money(l.PartialContracts) + gainEach*Money(contracts-l.PartialContracts)
 	}
 	return p, nil
+}
+
+// stopBehind is the points from the entry to a tick behind the first
+// candle, or 0 when it is not behind the entry.
+func (lv Levels) stopBehind(side signal.Direction, entry market.Points) market.Points {
+	switch {
+	case side == signal.Long && lv.StopLong > 0 && lv.StopLong < entry:
+		return entry - lv.StopLong + market.TickSize
+	case side == signal.Short && lv.StopShort > entry:
+		return lv.StopShort - entry + market.TickSize
+	}
+	return 0
+}
+
+// next is the points from the entry to the nearest level in the way of the
+// trade, or 0 when there is none.
+func (lv Levels) next(side signal.Direction, entry market.Points) market.Points {
+	var best market.Points
+	for _, p := range lv.Prices {
+		if d := (p - entry) * market.Points(side); d > 0 && (best == 0 || d < best) {
+			best = d
+		}
+	}
+	return best
 }
 
 // DailyLossHit tells whether the closed trades and the open one together
