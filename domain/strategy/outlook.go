@@ -63,6 +63,26 @@ type Outlook struct {
 	Reason  chart.Reason
 	Now     bool
 	Trigger *Trigger
+	// Evidence is what the reading rests on, nil in suggestions made before it.
+	Evidence *Evidence
+}
+
+// Evidence is what the chart showed when it was read: the conditions of an
+// entry, the other checks, and what to follow next.
+type Evidence struct {
+	// Close is that of the last session, which the checks and the indicators
+	// describe. Price is what the conditions were read at: the close, or the
+	// price of the day of a live idea.
+	Close, Price float64
+	Regime       chart.Regime
+	Score        float64
+	Support      float64
+	Resistance   float64
+	Conditions   []chart.Condition
+	Checks       []chart.Check
+	Indicators   chart.Indicators
+	// Watch is nil without a direction.
+	Watch *chart.Watch
 }
 
 // AimOf reads the result at expiry one and two moves away from the spot to
@@ -163,6 +183,21 @@ func OutlookOf(p Position, spot, move float64, d chart.Decision, w *chart.Watch)
 			o.Trigger = &Trigger{Kind: kind, Price: *stop}
 		}
 	}
+	return o
+}
+
+// OutlookAt is the outlook of a position at a price of the day, after a
+// session that ended at close. The day may take an entry back, never allow one.
+func OutlookAt(p Position, a chart.Analysis, w *chart.Watch, close, price, move float64) Outlook {
+	o := OutlookOf(p, price, move, a.Decision, w)
+	if d := a.DecisionAt(price); o.Now && d != a.Decision {
+		if w != nil {
+			w = w.For(d)
+		}
+		o = OutlookOf(p, price, move, d, w)
+	}
+	o.Evidence = &Evidence{Close: close, Price: price, Regime: a.Regime, Score: a.Score, Support: a.Support, Resistance: a.Resistance,
+		Conditions: a.Conditions(price), Checks: a.Checks, Indicators: a.Indicators, Watch: w}
 	return o
 }
 

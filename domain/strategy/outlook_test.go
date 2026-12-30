@@ -91,3 +91,41 @@ func TestTheOutlookSaysWhetherTheChartAgreesAndWhenToEnter(t *testing.T) {
 		t.Errorf("a range against a rise waits for the rise to stall: %+v %+v", got, got.Trigger)
 	}
 }
+
+func TestThePriceOfTheDayTakesBackAnOutlookThatEntersNow(t *testing.T) {
+	const move = 2.0
+	rise := strategy.Position{option(strategy.Buy, strategy.Call, 38, 2.6), option(strategy.Sell, strategy.Call, 42, 0.6)}
+	a := chart.Analysis{Regime: chart.Uptrend, Score: 0.8, Support: 37, Resistance: 43, Thresholds: chart.DefaultThresholds,
+		Checks:     []chart.Check{{Name: "strong_trend", Supports: true}, {Name: "beyond_sma200"}},
+		Indicators: chart.Indicators{SMA20: new(39.5), RSI: new(58.0), ATR: new(0.8)}}
+	a.Decision = chart.Decide(a, 40, chart.DefaultThresholds)
+	watch := &chart.Watch{Confirm: 40.6, Target: 43, Stop: new(37.0)}
+
+	got := strategy.OutlookAt(rise, a, watch, 40, 40.2, move)
+	if !got.Now || got.Evidence == nil || got.Evidence.Close != 40 || got.Evidence.Price != 40.2 || got.Evidence.Watch.Confirm != 40.6 ||
+		len(got.Evidence.Conditions) != 3 || !got.Evidence.Conditions[1].Met || len(got.Evidence.Checks) != 2 || got.Evidence.Regime != chart.Uptrend {
+		t.Errorf("above the average: %+v %+v", got, got.Evidence)
+	}
+	got = strategy.OutlookAt(rise, a, watch, 40, 39, move)
+	if got.Now || got.Fit != strategy.FitFor || got.Reason != chart.BelowAverage || got.Trigger == nil ||
+		*got.Trigger != (strategy.Trigger{Kind: strategy.ConfirmAbove, Price: 39.5}) || got.Evidence.Conditions[1].Met {
+		t.Errorf("below the average: %+v %+v", got, got.Trigger)
+	}
+	// A wait at the close needs a close to end, whatever the day does.
+	a.Decision = chart.Decide(a, 39, chart.DefaultThresholds)
+	if got = strategy.OutlookAt(rise, a, watch, 39, 41, move); got.Now {
+		t.Errorf("a wait ended during the day: %+v", got)
+	}
+}
+
+func TestThePriceOfTheDayDoesNotReleaseAnIdeaThatWantsARange(t *testing.T) {
+	stay := strategy.Position{option(strategy.Sell, strategy.Put, 38, 0.6), option(strategy.Buy, strategy.Put, 36, 0.2),
+		option(strategy.Sell, strategy.Call, 42, 0.6), option(strategy.Buy, strategy.Call, 44, 0.2)}
+	a := chart.Analysis{Regime: chart.Uptrend, Support: 37, Resistance: 43, Thresholds: chart.DefaultThresholds,
+		Indicators: chart.Indicators{SMA20: new(39.5), RSI: new(58.0), ATR: new(0.8)}}
+	a.Decision = chart.Decide(a, 40, chart.DefaultThresholds)
+	watch := &chart.Watch{Confirm: 40.6, Target: 43}
+	if got := strategy.OutlookAt(stay, a, watch, 40, 39, 2); got.Now || got.Trigger == nil || got.Trigger.Kind != strategy.BackBelow {
+		t.Errorf("a range idea entered against a trend: %+v", got)
+	}
+}

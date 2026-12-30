@@ -285,6 +285,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategies/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a position would be worth if unwound on a day before its expiry, at each price of the share. Saves nothing
+         * @description Each option keeps the volatility that its price implies at the entry, so an exit on the day of the prices, at the
+         *     same price of the share, gains nothing. An estimate of the pricing model: the book on the day may differ.
+         */
+        post: operations["simulateExit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assets/{ticker}/strategies/history": {
         parameters: {
             query?: never;
@@ -3839,6 +3860,200 @@ export interface components {
             /** @description The chart enters in the direction of the idea */
             now: boolean;
             trigger?: components["schemas"]["Trigger"];
+            /** @description What the reading rests on. Absent in suggestions made before it */
+            evidence?: components["schemas"]["Evidence"];
+        };
+        /**
+         * @description What the chart showed when the outlook was read. The checks and the indicators describe the last session. The conditions are read at the price, which is the price of the day for a live idea. The day may take an entry back, never allow one: that needs a close
+         * @example {
+         *       "close": 40.2,
+         *       "price": 40.5,
+         *       "regime": "uptrend",
+         *       "score": 0.8,
+         *       "support": 38.1,
+         *       "resistance": 43,
+         *       "conditions": [
+         *         {
+         *           "name": "price_above_average",
+         *           "met": true,
+         *           "value": 40.5,
+         *           "limit": 39.4
+         *         }
+         *       ],
+         *       "checks": [
+         *         {
+         *           "name": "beyond_sma20",
+         *           "supports": true
+         *         }
+         *       ],
+         *       "indicators": {
+         *         "sma20": 39.4,
+         *         "rsi": 58
+         *       }
+         *     }
+         */
+        Evidence: {
+            /** @description The close of the last session */
+            close: number;
+            /** @description What the conditions were read at */
+            price: number;
+            regime: components["schemas"]["Regime"];
+            /** @description The share of checks that support the regime */
+            score: number;
+            support: number;
+            resistance: number;
+            /** @description The rules of an entry in the regime. The chart enters when all are met */
+            conditions: components["schemas"]["EntryCondition"][];
+            checks: components["schemas"]["RegimeCheck"][];
+            indicators: components["schemas"]["Indicators"];
+            /** @description Absent without a direction */
+            watch?: components["schemas"]["Watch"];
+        };
+        /**
+         * @description One rule of an entry, and the value that stands against its limit
+         * @example {
+         *       "name": "rsi_not_overbought",
+         *       "met": true,
+         *       "value": 58,
+         *       "limit": 70
+         *     }
+         */
+        EntryCondition: {
+            /**
+             * @description trend counts the checks that agree against all of them. near_ compares the distance to the edge of 20 sessions with a usual day (ATR), room the way to the other edge with twice the risk, and edge_held how far 50 sessions went beyond the edge with a usual day
+             * @enum {string}
+             */
+            name: "trend" | "price_above_average" | "price_below_average" | "rsi_not_overbought" | "rsi_not_oversold" | "near_support" | "near_resistance" | "room" | "edge_held";
+            met: boolean;
+            value: number;
+            limit: number;
+        };
+        /**
+         * @example {
+         *       "side": "sell",
+         *       "instrument": "call",
+         *       "strike": 168,
+         *       "price": 1.78,
+         *       "quantity": 1
+         *     }
+         */
+        ExitLeg: {
+            /** @enum {string} */
+            side: "buy" | "sell";
+            /** @enum {string} */
+            instrument: "stock" | "call" | "put";
+            /** @description Required for an option */
+            strike?: number;
+            /** @description What one share or option was priced at on the date */
+            price: number;
+            quantity: number;
+            /**
+             * Format: date
+             * @description Only on an option that expires after the expiry of the position
+             */
+            expiry?: string;
+        };
+        /**
+         * @example {
+         *       "structure": "bull_call_spread",
+         *       "spot": 164.5,
+         *       "date": "2026-12-30",
+         *       "day": "2027-01-08",
+         *       "expiry": "2027-01-15",
+         *       "legs": [
+         *         {
+         *           "side": "buy",
+         *           "instrument": "call",
+         *           "strike": 174,
+         *           "price": 0.38,
+         *           "quantity": 1
+         *         },
+         *         {
+         *           "side": "sell",
+         *           "instrument": "call",
+         *           "strike": 176,
+         *           "price": 0.22,
+         *           "quantity": 1
+         *         }
+         *       ]
+         *     }
+         */
+        ExitRequest: {
+            /** @description Decides the fees */
+            structure: components["schemas"]["Structure"];
+            /** @description The price of the share when the legs were priced */
+            spot: number;
+            /**
+             * Format: date
+             * @description The day the legs were priced
+             */
+            date: string;
+            /**
+             * Format: date
+             * @description The day of the exit, from date to expiry
+             */
+            day: string;
+            /**
+             * Format: date
+             * @description At most five years after date, as of every leg
+             */
+            expiry: string;
+            /** @description At least one option */
+            legs: components["schemas"]["ExitLeg"][];
+        };
+        /**
+         * @description For information only. It is not investment advice
+         * @example {
+         *       "days": [
+         *         "2026-12-30",
+         *         "2027-01-04"
+         *       ],
+         *       "points": [
+         *         {
+         *           "price": 176,
+         *           "legs": [
+         *             3.52,
+         *             2.33
+         *           ],
+         *           "profit": 1.03,
+         *           "profit_at_expiry": 1.84,
+         *           "fees": 0.0086
+         *         }
+         *       ],
+         *       "unpriced": []
+         *     }
+         */
+        ExitSimulation: {
+            /** @description The date and the sessions after it until the expiry, on which the exit may be simulated */
+            days: string[];
+            /** @description By price. Empty when a leg is unpriced */
+            points: components["schemas"]["ExitPoint"][];
+            /** @description The legs, counted from 0, whose price implies no volatility, as one below its intrinsic value */
+            unpriced: number[];
+        };
+        /**
+         * @example {
+         *       "price": 176,
+         *       "legs": [
+         *         3.52,
+         *         2.33
+         *       ],
+         *       "profit": 1.03,
+         *       "profit_at_expiry": 1.84,
+         *       "fees": 0.0086
+         *     }
+         */
+        ExitPoint: {
+            /** @description Of the share */
+            price: number;
+            /** @description What one share or option of each leg is worth */
+            legs: number[];
+            /** @description Per unit, before the fees */
+            profit: number;
+            /** @description The profit at the same price on the expiry instead */
+            profit_at_expiry: number;
+            /** @description The fees of B3 per unit, of the entry and of trading back or, on the expiry, of the exercise. Brokerage apart */
+            fees: number;
         };
         /** @description The most likely close to wait for. confirm_ confirms the decision of the chart, with what the same reading did before on the asset (the past, not a forecast); turn_ is the stop of a decision against the idea; back_ stalls a move against a sideways idea. */
         Trigger: {
@@ -5561,6 +5776,34 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    simulateExit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitRequest"];
+            };
+        };
+        responses: {
+            /** @description The exit at round prices around the share and the strikes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitSimulation"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

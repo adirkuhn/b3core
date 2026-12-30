@@ -134,6 +134,7 @@ func run(ctx context.Context, addr string, proxies []string, log *slog.Logger) e
 		StrategyCatalog:   strategy.NewListStrategies(transactor, postgres.StrategyConfigRepository{}, postgres.CustomStrategyRepository{}),
 		PreviewStrategy:   strategy.NewPreviewCustomStrategy(transactor, analyse, postgres.MarketRepository{}, rules, now, screener),
 		SuggestStrategies: strategy.NewSuggest(transactor, analyse, postgres.MarketRepository{}, postgres.SuggestionRepository{}, rules, recorder, now, screener),
+		SimulateExit:      strategy.NewSimulateExit(transactor, postgres.MarketRepository{}, rules),
 		EvaluateStrategy:  strategy.NewEvaluate(transactor, analyse, postgres.MarketRepository{}, rules, now),
 		RateTrades:        strategy.NewRateTrades(transactor, analyse, postgres.MarketRepository{}, rules, now),
 		FarPuts:           strategy.NewFarPuts(transactor, analyse, postgres.MarketRepository{}, rules, now),

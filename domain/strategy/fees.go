@@ -28,8 +28,17 @@ func (f Fees) For(structure Structure) Charges {
 
 // Entry is what opening the position costs per unit.
 func (c Charges) Entry(p Position) float64 {
+	return c.trading(p, func(i int) float64 { return p[i].Price })
+}
+
+// Closing is what trading every leg back at these values costs per unit.
+func (c Charges) Closing(p Position, values []float64) float64 {
+	return c.trading(p, func(i int) float64 { return values[i] })
+}
+
+func (c Charges) trading(p Position, price func(leg int) float64) float64 {
 	var total float64
-	for _, l := range p {
+	for i, l := range p {
 		rate := c.fees.Option
 		switch {
 		case l.Instrument == Stock:
@@ -37,7 +46,7 @@ func (c Charges) Entry(p Position) float64 {
 		case c.box:
 			rate = c.fees.Box
 		}
-		total += rate * l.Price * float64(l.Quantity)
+		total += rate * price(i) * float64(l.Quantity)
 	}
 	return total
 }

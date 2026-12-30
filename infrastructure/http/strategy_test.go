@@ -33,6 +33,8 @@ type fakeDesk struct {
 	user       identity.Identity
 	suggest    appstrategy.SuggestInput
 	evaluate   appstrategy.EvaluateInput
+	exit       appstrategy.SimulateExitInput
+	unpriced   bool
 	save       appstrategy.SaveInput
 	open       appjournal.OpenTradeInput
 	close      appjournal.CloseTradeInput
@@ -61,7 +63,11 @@ func sampleSuggestion() strategy.Suggestion {
 			Returns: &strategy.Returns{Capital: 3.5, Max: 0.4, PerYear: new(2.1), CDIPeriod: 0.011, CDIShare: 36}},
 		History: &strategy.History{Wins: 5, Cases: 20, Scope: strategy.AnySeason},
 		Outlook: &strategy.Outlook{Aim: strategy.AimMove, Fit: strategy.FitAgainst, Reason: chart.Unconfirmed,
-			Trigger: &strategy.Trigger{Kind: strategy.ConfirmAbove, Price: 41.21, Wins: 14, Cases: 29}}}
+			Trigger: &strategy.Trigger{Kind: strategy.ConfirmAbove, Price: 41.21, Wins: 14, Cases: 29},
+			Evidence: &strategy.Evidence{Close: 40, Price: 40.5, Regime: chart.Uptrend, Score: 0.5, Support: 38, Resistance: 43,
+				Conditions: []chart.Condition{{Name: chart.AboveTheAverage, Met: true, Value: 40.5, Limit: 39}},
+				Checks:     []chart.Check{{Name: "beyond_sma20", Supports: true}}, Indicators: chart.Indicators{SMA20: new(39.0)},
+				Watch: &chart.Watch{Confirm: 41.21, Target: 43, RSI: 58}}}}
 }
 
 func sampleTrade(closed bool) journal.Trade {
@@ -105,6 +111,17 @@ func (f fakeEvaluate) Execute(_ context.Context, in appstrategy.EvaluateInput) (
 	e.Probability = new(0.4)
 	e.Returns = &strategy.Returns{Capital: 20, Max: 0.1, CDIPeriod: 0.01, CDIShare: 10}
 	return e, f.err
+}
+
+type fakeExit struct{ *fakeDesk }
+
+func (f fakeExit) Execute(_ context.Context, in appstrategy.SimulateExitInput) (appstrategy.ExitSimulation, error) {
+	f.exit = in
+	if f.unpriced {
+		return appstrategy.ExitSimulation{Days: []time.Time{friday}, Unpriced: []int{0}}, f.err
+	}
+	return appstrategy.ExitSimulation{Days: []time.Time{friday, january},
+		Points: []strategy.ExitPoint{{Price: 40, Values: []float64{2.12345678, 40}, Profit: -0.12345678, AtExpiry: -2, Fees: 0.005}}}, f.err
 }
 
 type fakeHistory struct{ *fakeDesk }
@@ -294,7 +311,9 @@ const (
 		`{"ticker":"ABCDM280","side":"buy","quantity":100,"price":0.45}]}`
 	adjustment = `{"quantity":100,"day":"2026-12-18","notes":"y","legs":[{"quantity":200,"price":1.3},{"quantity":200,"price":0.4}]}`
 	legExit    = `{"price":0.1,"day":"2026-12-18","reason":"stop"}`
-	plan       = `{"stop_loss":500,"take_profit":300,"manage_at":29.5}`
+	exitBody   = `{"structure":"long_straddle","spot":40,"date":"2026-12-18","day":"2026-12-18","expiry":"2027-01-15","legs":[` +
+		`{"side":"buy","instrument":"call","strike":40,"price":2,"quantity":1,"expiry":"2027-03-19"},{"side":"sell","instrument":"stock","price":40,"quantity":1}]}`
+	plan = `{"stop_loss":500,"take_profit":300,"manage_at":29.5}`
 )
 
 func TestStrategyResponsesMatchTheContract(t *testing.T) {
@@ -329,6 +348,18 @@ func TestStrategyResponsesMatchTheContract(t *testing.T) {
 		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"buy","ticker":"abc","quantity":1}]}`, nil, 400, "VALIDATION_FAILED"},
 		{"POST", "/assets/ABCD4/strategies/evaluate", `{"legs":[{"side":"buy","ticker":"ABCDA400","quantity":1,"price":1}]}`, nil, 400, "MALFORMED_BODY"},
 		{"POST", "/assets/abcd4/strategies/evaluate", order, nil, 400, "INVALID_PARAMETER"},
+		{"POST", "/strategies/simulate", exitBody, nil, 200, ""},
+		{"POST", "/strategies/simulate", exitBody, strategy.ErrInvalidExit, 400, "INVALID_EXIT"},
+		{"POST", "/strategies/simulate", exitBody, strategy.ErrInvalidLegs, 400, "INVALID_LEGS"},
+		{"POST", "/strategies/simulate", exitBody, market.ErrNoRate, 400, "NO_RATE"},
+		{"POST", "/strategies/simulate", strings.Replace(exitBody, `"spot":40`, `"spot":0`, 1), nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/strategies/simulate", strings.Replace(exitBody, `2026-12-18`, `18/12/2026`, 1), nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/strategies/simulate", strings.Replace(exitBody, `"buy"`, `"hold"`, 1), nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/strategies/simulate", strings.Replace(exitBody, `"call"`, `"future"`, 1), nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/strategies/simulate", strings.Replace(exitBody, `"quantity":1`, `"quantity":0`, 1), nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/strategies/simulate", strings.Replace(exitBody, `long_straddle`, `DROP TABLE`, 1), nil, 400, "VALIDATION_FAILED"},
+		{"POST", "/strategies/simulate", strings.Replace(exitBody, `"spot"`, `"tenant_id":"x","spot"`, 1), nil, 400, "MALFORMED_BODY"},
+		{"POST", "/strategies/simulate", `{"structure":"collar","spot":40,"date":"2026-12-18","day":"2026-12-18","expiry":"2027-01-15","legs":[]}`, nil, 400, "VALIDATION_FAILED"},
 		{"POST", "/assets/ABCD4/strategies/history", order, nil, 200, ""},
 		{"POST", "/assets/ABCD4/strategies/history", order, strategy.ErrMixedExpiries, 400, "MIXED_EXPIRIES"},
 		{"POST", "/assets/ABCD4/strategies/history", order, market.ErrAssetNotFound, 404, "NOT_FOUND"},
@@ -445,6 +476,20 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 	if e := f.desk.evaluate; e.User != user || e.Ticker != "ABCD4" || !slices.Equal(e.Orders, want) {
 		t.Errorf("evaluate = %+v", e)
 	}
+	simulated := do("POST", "/strategies/simulate", exitBody)
+	wantExit := appstrategy.SimulateExitInput{User: user, Structure: strategy.LongStraddle, Spot: 40, From: friday, Day: friday, Expiry: january,
+		Legs: strategy.Position{{Side: strategy.Buy, Instrument: strategy.Call, Strike: 40, Price: 2, Quantity: 1, Later: &strategy.Later{Expiry: calendar.Date(2027, 3, 19)}},
+			{Side: strategy.Sell, Instrument: strategy.Stock, Price: 40, Quantity: 1}}}
+	if !reflect.DeepEqual(f.desk.exit, wantExit) {
+		t.Errorf("exit = %+v", f.desk.exit)
+	}
+	if want := `{"days":["2026-12-18","2027-01-15"],"points":[{"price":40,"legs":[2.123457,40],"profit":-0.123457,"profit_at_expiry":-2,"fees":0.005}],"unpriced":[]}`; simulated != want {
+		t.Errorf("simulation = %s", simulated)
+	}
+	f.desk.unpriced = true
+	if body := do("POST", "/strategies/simulate", exitBody); body != `{"days":["2026-12-18"],"points":[],"unpriced":[0]}` {
+		t.Errorf("a leg without a volatility = %s", body)
+	}
 	do("POST", "/assets/ABCD4/strategies", order)
 	if s := f.desk.save; s.User != user || s.Ticker != "ABCD4" || !slices.Equal(s.Orders, want) || s.Origin.ActorURI != identity.URI(user.UserID) {
 		t.Errorf("save = %+v", s)
@@ -529,7 +574,9 @@ func TestStrategyInputsComeFromSessionAndBody(t *testing.T) {
 		t.Errorf("two expiries: %s", body)
 	}
 	if body := do("GET", "/suggestions/"+entityID, ""); !strings.Contains(body,
-		`"outlook":{"aim":"move","fit":"against","reason":"unconfirmed","now":false,"trigger":{"kind":"confirm_above","price":41.21,"wins":14,"cases":29}}`) {
+		`"outlook":{"aim":"move","fit":"against","reason":"unconfirmed","now":false,"trigger":{"kind":"confirm_above","price":41.21,"wins":14,"cases":29},"evidence":{"close":40,"price":40.5,"regime":"uptrend","score":0.5,"support":38,"resistance":43,`+
+			`"conditions":[{"name":"price_above_average","met":true,"value":40.5,"limit":39}],"checks":[{"name":"beyond_sma20","supports":true}],`+
+			`"indicators":{"sma20":39},"watch":{"confirm":41.21,"target":43,"projected":false,"pace":0,"turns":[],"rsi":58}}}`) {
 		t.Errorf("outlook: %s", body)
 	}
 	if body := do("GET", "/suggestions/"+entityID, ""); strings.Contains(body, "max_profit") || !strings.Contains(body, `"rate":0.25`) {
