@@ -373,3 +373,14 @@ func TestTheLevelsOfTheDayAimTheTargetAndPlaceTheStop(t *testing.T) {
 		}
 	}
 }
+
+// A try runs its own settings: a saved strategy it does not name, which
+// would not hold over them, does not stop it.
+func TestATryIsNotStoppedByAStrategyItDoesNotRun(t *testing.T) {
+	s := config.Default()
+	s.Strategies = map[string]string{"trail": "trail_r=2"}
+	got, err := config.Try(s, "reward_risk=2")
+	if err != nil || got.Risk.RewardRisk != 2 {
+		t.Errorf("try = %v, %v", got.Risk.RewardRisk, err)
+	}
+}

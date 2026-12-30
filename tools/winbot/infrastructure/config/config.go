@@ -94,6 +94,9 @@ func Try(s Settings, changes string) (Settings, error) {
 	if err != nil {
 		return s, err
 	}
+	// The try runs these settings alone: the other strategies saved are not
+	// its own.
+	s.Strategy, s.Strategies = "", nil
 	return Apply(s, strings.Join(rest, " "))
 }
 
