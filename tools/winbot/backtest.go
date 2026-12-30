@@ -108,7 +108,7 @@ func backtest(path, from, to string, tries []string, saved bool, terminal io.Wri
 	for _, v := range variants {
 		width = max(width, len(v))
 	}
-	fmt.Fprintf(stdout, "%-*s %6s %6s %14s %6s %14s %5s %12s %12s %12s\n", width, "settings", "trades", "win%", "net", "pf", "max drawdown", "days+", "per day", "worst day", "best day")
+	fmt.Fprintf(stdout, "%-*s %6s %6s %14s %6s %14s %5s %12s %12s %12s %12s %9s\n", width, "settings", "trades", "win%", "net", "pf", "max drawdown", "days+", "per day", "worst day", "best day", "trades/month", "contracts")
 	perDay := map[string][]trade.Trade{}
 	monthly := make([]map[string]risk.Money, len(settings))
 	all := make([][]trade.Trade, len(settings))
@@ -141,10 +141,11 @@ func backtest(path, from, to string, tries []string, saved bool, terminal io.Wri
 	for i := range settings {
 		st := trade.Summarize(all[i])
 		mean, worst, best := daily(nets[i])
+		perMonth, contracts := float64(st.Trades)/float64(len(monthly[i])), meanContracts(all[i])
 		rows[i] = recording.BacktestRow{Try: variants[i], Changes: changesOf(s, variants[i]), Trades: st.Trades, DaysUp: up[i],
 			WinRate: st.WinRate, ProfitFactor: st.ProfitFactor, Net: st.Net, MaxDrawdown: st.MaxDrawdown,
-			PerDay: mean, WorstDay: worst, BestDay: best}
-		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d %12s %12s %12s\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up[i], mean, worst, best)
+			PerDay: mean, WorstDay: worst, BestDay: best, TradesPerMonth: perMonth, Contracts: contracts}
+		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d %12s %12s %12s %12.1f %9.2f\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up[i], mean, worst, best, perMonth, contracts)
 	}
 	months(stdout, variants, width, days, monthly)
 	a := trade.Analyze(current, config.Brasilia)
@@ -237,6 +238,18 @@ func changesOf(s config.Settings, try string) string {
 		out = append(out, pair)
 	}
 	return strings.Join(strings.Fields(strings.Join(out, " ")), " ")
+}
+
+// meanContracts is the mean contracts the trades opened with, 0 with none.
+func meanContracts(trades []trade.Trade) float64 {
+	if len(trades) == 0 {
+		return 0
+	}
+	sum := 0
+	for _, t := range trades {
+		sum += t.Plan.Contracts
+	}
+	return float64(sum) / float64(len(trades))
 }
 
 // daily is the mean net of the days, the days without trades too, and the

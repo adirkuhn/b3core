@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
@@ -20,6 +21,9 @@ type BacktestRow struct {
 	WinRate, ProfitFactor     float64
 	Net, MaxDrawdown          risk.Money
 	PerDay, WorstDay, BestDay risk.Money
+	// TradesPerMonth is the trades over the months the days fall in, and
+	// Contracts the mean contracts a trade opened with.
+	TradesPerMonth, Contracts float64
 }
 
 // BacktestRun is a backtest to keep: its report, the settings file it ran
@@ -35,7 +39,11 @@ type BacktestRun struct {
 
 // summaryHeader names the columns of the summary of every run kept.
 var summaryHeader = []string{"run", "from", "to", "days", "try", "changes", "trades", "win%", "net", "pf",
-	"max drawdown", "days+", "per day", "worst day", "best day"}
+	"max drawdown", "days+", "per day", "worst day", "best day", "trades/month", "contracts"}
+
+// summaryHeaderBefore is the header of a summary kept before trades a month
+// and contracts, which a new run brings up to date.
+var summaryHeaderBefore = strings.Join(summaryHeader[:len(summaryHeader)-2], ";")
 
 // KeepBacktest writes the report and the settings of a run in a folder, and
 // adds its rows to the summary there, a spreadsheet apart by semicolons with
@@ -53,6 +61,9 @@ func KeepBacktest(dir string, r BacktestRun) (string, error) {
 		return "", err
 	}
 	summary := filepath.Join(dir, "summary.csv")
+	if err := upgradeSummary(summary); err != nil {
+		return "", err
+	}
 	_, err := os.Stat(summary)
 	fresh := errors.Is(err, fs.ErrNotExist)
 	f, err := os.OpenFile(summary, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -68,13 +79,35 @@ func KeepBacktest(dir string, r BacktestRun) (string, error) {
 	for _, row := range r.Rows {
 		_ = w.Write([]string{stamp, r.From, r.To, strconv.Itoa(r.Days), row.Try, row.Changes,
 			strconv.Itoa(row.Trades), decimal(row.WinRate, 1), reais(row.Net), decimal(row.ProfitFactor, 2),
-			reais(row.MaxDrawdown), strconv.Itoa(row.DaysUp), reais(row.PerDay), reais(row.WorstDay), reais(row.BestDay)})
+			reais(row.MaxDrawdown), strconv.Itoa(row.DaysUp), reais(row.PerDay), reais(row.WorstDay), reais(row.BestDay),
+			decimal(row.TradesPerMonth, 1), decimal(row.Contracts, 2)})
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
 		return "", err
 	}
 	return report, f.Close()
+}
+
+// upgradeSummary gives a summary kept before the columns of trades a month
+// and contracts their names, its old rows left without them.
+func upgradeSummary(path string) error {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	first, rest, _ := strings.Cut(string(raw), "\n")
+	if strings.TrimRight(first, "\r") != summaryHeaderBefore {
+		return nil
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strings.Join(summaryHeader, ";")+"\n"+rest), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // create writes a new file, never one already there.

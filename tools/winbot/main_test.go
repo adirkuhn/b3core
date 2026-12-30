@@ -172,7 +172,7 @@ func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{"Backtest of 1 day from 2026-12-29 to 2026-12-29", "without the advisor",
-		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By month (net, then the sum from the first month)", "per day", "worst day", "best day", "2026-12", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
+		"\ncurrent ", "\nreward_risk=1,5 ", "\nreward_risk=2 max_stop_points=450 ", "By month (net, then the sum from the first month)", "per day", "worst day", "best day", "trades/month", "contracts", "2026-12", "By hour", "By side", "By exit", "Why not:", "2026-12-29"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
@@ -216,7 +216,7 @@ func TestTheBacktestSumsTheDaysAndComparesTries(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(summary)), "\n")
-	if len(lines) != 1+3+1 || !strings.HasPrefix(lines[0], "run;from;to;days;try;changes;trades;win%;net;pf;max drawdown;days+;per day;worst day;best day") {
+	if len(lines) != 1+3+1 || lines[0] != "run;from;to;days;try;changes;trades;win%;net;pf;max drawdown;days+;per day;worst day;best day;trades/month;contracts" {
 		t.Errorf("summary =\n%s", summary)
 	}
 	if !strings.Contains(lines[3], ";reward_risk=2 max_stop_points=450;reward_risk=2 max_stop_points=450;") {
