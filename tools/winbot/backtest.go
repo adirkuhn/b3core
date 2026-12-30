@@ -7,11 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/adirkuhn/b3core/tools/winbot/application"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
@@ -103,34 +104,35 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 		width = max(width, len(v))
 	}
 	fmt.Fprintf(stdout, "%-*s %6s %6s %14s %6s %14s %5s\n", width, "settings", "trades", "win%", "net", "pf", "max drawdown", "days+")
-	var current []trade.Trade
-	var decisions []application.Decision
 	perDay := map[string][]trade.Trade{}
 	monthly := make([]map[string]risk.Money, len(settings))
-	for i, v := range settings {
-		var all []trade.Trade
-		up := 0
+	all := make([][]trade.Trade, len(settings))
+	up := make([]int, len(settings))
+	for i := range monthly {
 		monthly[i] = map[string]risk.Money{}
-		for _, d := range days {
-			r, err := replayDay(v, d, nil)
-			if err != nil {
-				return fmt.Errorf("%s: %w", d, err)
-			}
-			all = append(all, r.trades...)
-			monthly[i][d[:7]] += trade.Summarize(r.trades).Net
-			if trade.Summarize(r.trades).Net > 0 {
-				up++
-			}
-			if i == 0 {
-				perDay[d] = r.trades
-				decisions = append(decisions, r.decisions...)
+	}
+	var why tally
+	for _, d := range days {
+		// Each day is read once, and every try plays it at once, one a core.
+		results, err := replayAll(settings, root, d)
+		if err != nil {
+			return err
+		}
+		for i, r := range results {
+			all[i] = append(all[i], r.trades...)
+			net := trade.Summarize(r.trades).Net
+			monthly[i][d[:7]] += net
+			if net > 0 {
+				up[i]++
 			}
 		}
-		if i == 0 {
-			current = all
-		}
-		st := trade.Summarize(all)
-		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up)
+		perDay[d] = results[0].trades
+		why.add(results[0].decisions)
+	}
+	current := all[0]
+	for i := range settings {
+		st := trade.Summarize(all[i])
+		fmt.Fprintf(stdout, "%-*s %6d %6.1f %14s %6.2f %14s %5d\n", width, variants[i], st.Trades, st.WinRate, st.Net, st.ProfitFactor, st.MaxDrawdown, up[i])
 	}
 	months(stdout, variants, width, days, monthly)
 	a := trade.Analyze(current, config.Brasilia)
@@ -142,7 +144,7 @@ func backtest(path, from, to string, tries []string, saved bool, stdout io.Write
 		fmt.Fprintf(stdout, "Losers a full stop in profit first: %d. Losers went %.2f stops in favour, winners %.2f against, %.0f minutes a trade.\n",
 			a.LosersUpOneR, a.LoserFavorableR, a.WinnerAdverseR, a.AverageMinutes)
 	}
-	fmt.Fprint(stdout, whyNot(decisions))
+	fmt.Fprint(stdout, why.String())
 	fmt.Fprintln(stdout, "By day:")
 	for _, d := range days {
 		st := trade.Summarize(perDay[d])
@@ -187,6 +189,33 @@ func groups(w io.Writer, title string, gs []trade.Group) {
 		parts = append(parts, "no trades")
 	}
 	fmt.Fprintf(w, "%s: %s\n", title, strings.Join(parts, "; "))
+}
+
+// replayAll plays a day read once with each of the settings, as many at
+// once as there are cores.
+func replayAll(settings []config.Settings, root, day string) ([]dayResult, error) {
+	feed, err := recording.OpenReplay(root, day)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", day, err)
+	}
+	results := make([]dayResult, len(settings))
+	errs := make([]error, len(settings))
+	slots := make(chan struct{}, runtime.NumCPU())
+	var wg sync.WaitGroup
+	for i, s := range settings {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			results[i], errs[i] = replayFeed(s, day, feed.Again(), nil)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("%s: %w", day, err)
+	}
+	return results, nil
 }
 
 // pastDays are the sessions of the last weeks before today, the oldest first,

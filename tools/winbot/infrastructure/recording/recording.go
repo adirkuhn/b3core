@@ -154,10 +154,10 @@ func p(n market.Points) string { return strconv.FormatInt(int64(n), 10) }
 // Replay plays a recorded day back, one second of ticks at a time. Its clock
 // is the time of the last tick played.
 type Replay struct {
-	dir   string
-	ticks []market.Tick
-	next  int
-	now   time.Time
+	ticks   []market.Tick
+	history map[market.Timeframe][]market.Bar
+	next    int
+	now     time.Time
 }
 
 // OpenReplay reads the recorded day YYYY-MM-DD in a folder.
@@ -171,51 +171,83 @@ func OpenReplay(root, day string) (*Replay, error) {
 		return nil, fmt.Errorf("no recording of %s: %w", day, err)
 	}
 	defer f.Close()
-	rows, err := csv.NewReader(f).ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("ticks of %s: %w", day, err)
-	}
-	r := &Replay{dir: dir}
+	r := &Replay{history: map[market.Timeframe][]market.Bar{}}
 	var newest int64
 	again := false
-	for i, row := range rows {
-		n, err := ints(row, 5)
-		if err != nil {
-			return nil, fmt.Errorf("ticks line %d: %w", i+1, err)
-		}
+	err = rows(f, 5, func(line int, n []int64) error {
 		// A recording of before kept the backlog of each restart again: from
 		// a tick back in time, those up to the newest played are skipped.
 		again = n[0] < newest || again && n[0] == newest
 		if again {
-			continue
+			return nil
 		}
 		newest = n[0]
 		r.ticks = append(r.ticks, market.Tick{At: time.UnixMilli(n[0]).UTC(), Last: market.Points(n[1]), Bid: market.Points(n[2]), Ask: market.Points(n[3]), Volume: n[4]})
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ticks of %s: %w", day, err)
 	}
 	if len(r.ticks) > 0 {
 		r.now = r.ticks[0].At
 	}
-	return r, nil
-}
-
-func ints(row []string, n int) ([]int64, error) {
-	if len(row) != n {
-		return nil, fmt.Errorf("want %d fields, got %d", n, len(row))
-	}
-	out := make([]int64, n)
-	for i, s := range row {
-		v, err := strconv.ParseInt(s, 10, 64)
+	for _, frame := range historyFrames {
+		bars, err := readHistory(dir, frame, r.ticks)
 		if err != nil {
 			return nil, err
 		}
-		out[i] = v
+		r.history[frame] = bars
 	}
-	return out, nil
+	return r, nil
 }
 
-// History reads the recorded bars of a frame, none when it was not recorded.
-func (r *Replay) History(_ context.Context, _ string, frame market.Timeframe, count int) ([]market.Bar, error) {
-	f, err := os.Open(filepath.Join(r.dir, "history-"+frame.String()+".csv"))
+// Again is the same day played again from its start, without reading it
+// again: the ticks are shared, and never changed by the reader.
+func (r *Replay) Again() *Replay {
+	out := &Replay{ticks: r.ticks, history: r.history}
+	if len(r.ticks) > 0 {
+		out.now = r.ticks[0].At
+	}
+	return out
+}
+
+// rows reads lines of n whole numbers apart by commas.
+func rows(f io.Reader, n int, each func(line int, values []int64) error) error {
+	scan := bufio.NewScanner(f)
+	scan.Buffer(make([]byte, 64*1024), 1<<20)
+	values := make([]int64, n)
+	for line := 1; scan.Scan(); line++ {
+		text := scan.Text()
+		for i := range n {
+			field := text
+			if k := strings.IndexByte(text, ','); k >= 0 {
+				field, text = text[:k], text[k+1:]
+			} else if i < n-1 {
+				return fmt.Errorf("line %d: want %d fields", line, n)
+			} else {
+				text = ""
+			}
+			v, err := strconv.ParseInt(field, 10, 64)
+			if err != nil {
+				return fmt.Errorf("line %d: %w", line, err)
+			}
+			values[i] = v
+		}
+		if text != "" {
+			return fmt.Errorf("line %d: want %d fields", line, n)
+		}
+		if err := each(line, values); err != nil {
+			return err
+		}
+	}
+	return scan.Err()
+}
+
+// readHistory reads the recorded bars of a frame, none when it was not
+// recorded. A recording of before kept the history of its last start: only
+// the bars closed by the first tick are history.
+func readHistory(dir string, frame market.Timeframe, ticks []market.Tick) ([]market.Bar, error) {
+	f, err := os.Open(filepath.Join(dir, "history-"+frame.String()+".csv"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -223,25 +255,24 @@ func (r *Replay) History(_ context.Context, _ string, frame market.Timeframe, co
 		return nil, err
 	}
 	defer f.Close()
-	rows, err := csv.NewReader(f).ReadAll()
-	if err != nil {
-		return nil, err
-	}
 	var bars []market.Bar
-	for i, row := range rows {
-		n, err := ints(row, 6)
-		if err != nil {
-			return nil, fmt.Errorf("history %s line %d: %w", frame, i+1, err)
-		}
+	err = rows(f, 6, func(_ int, n []int64) error {
 		b := market.Bar{Start: time.Unix(n[0], 0).UTC(), Frame: frame, Open: market.Points(n[1]), High: market.Points(n[2]), Low: market.Points(n[3]), Close: market.Points(n[4]), Volume: n[5]}
-		// A recording of before kept the history of its last start: only the
-		// bars closed by the first tick are history.
-		if len(r.ticks) > 0 && b.End().After(r.ticks[0].At) {
-			continue
+		if len(ticks) == 0 || !b.End().After(ticks[0].At) {
+			bars = append(bars, b)
 		}
-		bars = append(bars, b)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("history %s: %w", frame, err)
 	}
-	return bars[max(0, len(bars)-count):], nil
+	return bars, nil
+}
+
+// History is a copy of the recorded bars of a frame.
+func (r *Replay) History(_ context.Context, _ string, frame market.Timeframe, count int) ([]market.Bar, error) {
+	bars := r.history[frame]
+	return append([]market.Bar(nil), bars[max(0, len(bars)-count):]...), nil
 }
 
 // Ticks plays the ticks of the next second, then io.EOF at the end.
@@ -254,7 +285,7 @@ func (r *Replay) Ticks(context.Context, string) ([]market.Tick, error) {
 	for r.next < len(r.ticks) && r.ticks[r.next].At.Truncate(time.Second).Equal(second) {
 		r.next++
 	}
-	batch := r.ticks[start:r.next]
+	batch := r.ticks[start:r.next:r.next]
 	r.now = batch[len(batch)-1].At
 	return batch, nil
 }

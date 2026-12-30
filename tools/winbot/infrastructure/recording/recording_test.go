@@ -192,3 +192,35 @@ func TestTheReplayHistoryEndsBeforeTheFirstTick(t *testing.T) {
 		t.Errorf("history = %+v, want the three bars closed before the first tick", bars)
 	}
 }
+
+func TestAReplayPlaysAgainFromTheStartWithoutReadingTheDayAgain(t *testing.T) {
+	dir := t.TempDir()
+	day := filepath.Join(dir, "2026-12-29")
+	_ = os.MkdirAll(day, 0o700)
+	_ = os.WriteFile(filepath.Join(day, "ticks.csv"), []byte(fmt.Sprintf("%d,1,1,1,1\n%d,2,2,2,2\n", t0.UnixMilli(), t0.Add(2*time.Second).UnixMilli())), 0o600)
+	_ = os.WriteFile(filepath.Join(day, "history-5m.csv"), []byte(fmt.Sprintf("%d,1,1,1,9,1\n", t0.Add(-5*time.Minute).Unix())), 0o600)
+	first, err := recording.OpenReplay(dir, "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for {
+		if _, err := first.Ticks(ctx, "WING27"); err != nil {
+			break
+		}
+	}
+	bars, _ := first.History(ctx, "WING27", market.M5, 10)
+	bars[0].Close = 0 // a reader that changes what it got
+	_ = os.RemoveAll(day)
+
+	again := first.Again()
+	if !again.Now().Equal(t0) {
+		t.Errorf("again starts at %v", again.Now())
+	}
+	if ticks, err := again.Ticks(ctx, "WING27"); err != nil || len(ticks) != 1 || ticks[0].Volume != 1 {
+		t.Errorf("first ticks again = %+v, %v", ticks, err)
+	}
+	if bars, _ := again.History(ctx, "WING27", market.M5, 10); len(bars) != 1 || bars[0].Close != 9 {
+		t.Errorf("history again = %+v", bars)
+	}
+}

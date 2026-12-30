@@ -350,11 +350,16 @@ type dayResult struct {
 
 // replayDay runs the engine on a recorded day, in the memory journal.
 func replayDay(s config.Settings, day string, adv application.Advisor) (dayResult, error) {
-	s.Mode = config.Replay
 	feed, err := recording.OpenReplay(filepath.Join(s.DataDir, "recordings"), day)
 	if err != nil {
 		return dayResult{}, err
 	}
+	return replayFeed(s, day, feed, adv)
+}
+
+// replayFeed runs the engine on a day played by a replay.
+func replayFeed(s config.Settings, day string, feed *recording.Replay, adv application.Advisor) (dayResult, error) {
+	s.Mode = config.Replay
 	t, _ := time.ParseInLocation(time.DateOnly, day, config.Brasilia)
 	cfg, err := s.Engine(t.Add(12 * time.Hour))
 	if err != nil {
@@ -384,20 +389,33 @@ func kind(text string) string {
 	return text
 }
 
-// whyNot counts why the checks of a replay did not enter, and the signs that
+// tally counts why the checks of a replay did not enter, and the signs that
 // stood against most often.
-func whyNot(ds []application.Decision) string {
-	reasons, against := map[string]int{}, map[string]int{}
+type tally struct{ reasons, against map[string]int }
+
+func (t *tally) add(ds []application.Decision) {
+	if t.reasons == nil {
+		t.reasons, t.against = map[string]int{}, map[string]int{}
+	}
 	for _, d := range ds {
 		if d.Outcome == application.OutcomeOpened {
 			continue
 		}
-		reasons[kind(d.Reason)]++
+		t.reasons[kind(d.Reason)]++
 		for _, a := range d.Against {
-			against[strings.SplitN(a, ":", 2)[0]]++
+			t.against[strings.SplitN(a, ":", 2)[0]]++
 		}
 	}
-	return "Why not: " + top(reasons) + "\nAgainst most: " + top(against) + "\n"
+}
+
+func (t *tally) String() string {
+	return "Why not: " + top(t.reasons) + "\nAgainst most: " + top(t.against) + "\n"
+}
+
+func whyNot(ds []application.Decision) string {
+	var t tally
+	t.add(ds)
+	return t.String()
 }
 
 // top lists the counts, the largest first, at most six.
