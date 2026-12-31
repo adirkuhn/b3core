@@ -131,7 +131,9 @@ that many bars of the trigger frame.
 `risk.trail_frame` (the stop frame when empty) behind the last that many
 bars closed since the entry: `risk.trail_offset_points` (5 by default) under
 their lowest low for a long, over their highest high for a short. It never
-moves back. `risk.target_mode: none` places no target, so the trade exits
+moves back. `risk.stop_mode: range_mid` places the stop a tick behind the
+middle of the first candle (`signals.first_candle`), for a long and a short.
+`risk.target_mode: none` places no target, so the trade exits
 at its stop, as it moves, or at the end of the session.
 
 `risk.target_points` and `risk.partial_points`, above 0, place the target

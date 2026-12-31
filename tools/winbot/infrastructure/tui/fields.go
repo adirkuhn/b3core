@@ -251,7 +251,7 @@ var fields = func() []field {
 		whole64("Risk", "stop: maximum points", "risk.max_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
 		number("Risk", "partial at R (0 = off)", "risk.partial_r", func(s *config.Settings) *float64 { return &s.Risk.PartialR }),
 		choice("Risk", "target", "risk.target_mode", []string{"r", "level", "room", "ladder", "none"}, func(s *config.Settings) *string { return &s.Risk.TargetMode }),
-		choice("Risk", "stop", "risk.stop_mode", []string{"atr", "first_candle", "bar", "prev_bar"}, func(s *config.Settings) *string { return &s.Risk.StopMode }),
+		choice("Risk", "stop", "risk.stop_mode", []string{"atr", "first_candle", "bar", "prev_bar", "range_mid"}, func(s *config.Settings) *string { return &s.Risk.StopMode }),
 		whole("Risk", "stop: points past the level or bar", "risk.stop_offset_points", true, func(s *config.Settings) *int { return &s.Risk.StopOffsetPoints }),
 		whole64("Risk", "target in points (0 = by reward)", "risk.target_points", true, func(s *config.Settings) *int64 { return &s.Risk.TargetPoints }),
 		whole64("Risk", "partial in points (0 = by R)", "risk.partial_points", true, func(s *config.Settings) *int64 { return &s.Risk.PartialPoints }),

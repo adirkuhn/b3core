@@ -623,3 +623,30 @@ func TestTheStopTrailsBehindTheBarsClosedSinceTheEntry(t *testing.T) {
 		t.Error("the trailed stop was not sent to the broker")
 	}
 }
+
+func TestTheStopAtTheMiddleOfTheFirstCandle(t *testing.T) {
+	cfg := config(t)
+	cfg.Limits.StopAtLevel, cfg.Limits.MaxStop = true, 5000
+	cfg.Limits.RiskPerTrade, cfg.Limits.MaxDailyLoss = risk.Reais(2000), risk.Reais(6000)
+	cfg.StopMid = true
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	if len(r.broker.opened) != 1 {
+		t.Fatalf("no trade, last decision %+v", r.journal.last())
+	}
+	plan := r.broker.opened[0]
+	var high, low market.Points
+	for _, b := range r.feed.history[market.M1] {
+		open := cfg.Schedule.Start(b.Start)
+		if !b.Start.Before(open) && b.Start.Before(open.Add(5*time.Minute)) {
+			if low == 0 || b.Low < low {
+				low = b.Low
+			}
+			high = max(high, b.High)
+		}
+	}
+	mid := (signal.Levels{FirstHigh: high, FirstLow: low}).FirstMid()
+	if plan.Stop != mid-market.TickSize {
+		t.Errorf("stop = %d, want a tick under the middle %d of the first candle %d-%d", plan.Stop, mid, low, high)
+	}
+}

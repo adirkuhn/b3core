@@ -81,6 +81,15 @@ type Levels struct {
 	PrevClose market.Points
 }
 
+// FirstMid is the middle of the first candle, down to the tick, or 0 when
+// the candle is not known.
+func (l Levels) FirstMid() market.Points {
+	if l.FirstHigh <= 0 || l.FirstLow <= 0 {
+		return 0
+	}
+	return market.RoundDown((l.FirstHigh + l.FirstLow) / 2)
+}
+
 // All is the levels known.
 func (l Levels) All() []market.Points {
 	var out []market.Points

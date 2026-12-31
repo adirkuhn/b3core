@@ -501,3 +501,14 @@ func TestTheTrailByBarsAndTheTradeWithoutATarget(t *testing.T) {
 		}
 	}
 }
+
+func TestTheStopAtTheMiddleOfTheOpeningRange(t *testing.T) {
+	s, err := config.Apply(config.Default(), "stop_mode=range_mid first_candle=30m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.Engine(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	if err != nil || !cfg.StopMid || !cfg.Limits.StopAtLevel || cfg.StopBar != 0 {
+		t.Errorf("range_mid = mid %v level %v bar %d, %v", cfg.StopMid, cfg.Limits.StopAtLevel, cfg.StopBar, err)
+	}
+}

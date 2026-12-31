@@ -503,10 +503,10 @@ func (s Settings) limits() (risk.Limits, error) {
 	}
 	switch s.Risk.StopMode {
 	case "", "atr":
-	case "first_candle", "bar", "prev_bar":
+	case "first_candle", "bar", "prev_bar", "range_mid":
 		l.StopAtLevel = true
 	default:
-		return l, fmt.Errorf("risk.stop_mode %q: use atr, first_candle, bar or prev_bar", s.Risk.StopMode)
+		return l, fmt.Errorf("risk.stop_mode %q: use atr, first_candle, bar, prev_bar or range_mid", s.Risk.StopMode)
 	}
 	return l, l.Validate()
 }
@@ -622,6 +622,7 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 	cfg := application.Config{
 		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
 		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, StopBar: map[string]int{"bar": 1, "prev_bar": 2}[s.Risk.StopMode],
+		StopMid:         s.Risk.StopMode == "range_mid",
 		MinConfidence:   s.Advisor.MinConfidence,
 		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
 		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,

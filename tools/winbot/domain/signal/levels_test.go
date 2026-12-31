@@ -216,3 +216,15 @@ func TestAnUpBarAfterATouchOfASupportBuysAndADownBarAfterAResistanceSells(t *tes
 		}
 	}
 }
+
+func TestTheMiddleOfTheFirstCandle(t *testing.T) {
+	if got := (signal.Levels{FirstHigh: 1600, FirstLow: 1000}).FirstMid(); got != 1300 {
+		t.Errorf("FirstMid() = %d, want 1300", got)
+	}
+	if got := (signal.Levels{FirstHigh: 1605, FirstLow: 1000}).FirstMid(); got != 1300 {
+		t.Errorf("FirstMid() = %d, want 1302.5 down to the tick 1300", got)
+	}
+	if got := (signal.Levels{FirstHigh: 1600}).FirstMid(); got != 0 {
+		t.Errorf("FirstMid() without a low = %d, want 0", got)
+	}
+}

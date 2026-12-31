@@ -47,6 +47,9 @@ type Config struct {
 	// for a short, in place of the first candle: 1 is the last bar, 2 the
 	// bar before it.
 	StopBar int
+	// StopMid places the stop of a plan that stops at a level a tick behind
+	// the middle of the first candle, for a long and a short alike.
+	StopMid bool
 	// EntryOnBreak waits, once the signs agree, for the price to pass the
 	// last bar of TriggerFrame, over its high for a long and under its low
 	// for a short, for a bar of TriggerFrame; and enters there, or not at
@@ -673,6 +676,9 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	if bars := in.Bars[e.cfg.StopFrame]; e.cfg.StopBar > 0 && len(bars) >= e.cfg.StopBar {
 		bar := bars[len(bars)-e.cfg.StopBar]
 		lv.StopLong, lv.StopShort = bar.Low, bar.High
+	}
+	if mid := in.Levels.FirstMid(); e.cfg.StopMid && mid > 0 {
+		lv.StopLong, lv.StopShort = mid, mid
 	}
 	plan, err := risk.ProposeAt(e.cfg.Limits, e.day, a.Direction, entry, atr, lv)
 	if err != nil {
