@@ -67,6 +67,11 @@ type Config struct {
 	TrailBars   int
 	TrailFrame  market.Timeframe
 	TrailOffset market.Points
+	// RegimeMinRange, above 0, trades only on a day whose last RegimeDays
+	// sessions moved on average at least this percent of their close, from
+	// the hourly bars; with fewer sessions known it does not trade.
+	RegimeDays     int
+	RegimeMinRange float64
 	// MinConfidence is the least confidence of the advisor, from 0 to 100.
 	MinConfidence  int
 	AdvisorTimeout time.Duration
@@ -162,8 +167,10 @@ type Engine struct {
 	reader *signal.Reader
 	// The high and low of the session before the day of prevKey, found
 	// once a day.
-	prevKey   string
-	prevClose market.Points
+	prevKey string
+	// regimeKey is the day the regime was read, and regimeWhy its answer.
+	regimeKey, regimeWhy string
+	prevClose            market.Points
 	// waiting is the entry waiting for the break of the bar of its signs.
 	waiting           *breakEntry
 	prevHigh, prevLow market.Points
@@ -626,6 +633,27 @@ func (e *Engine) levels() signal.Levels {
 	return lv
 }
 
+// regime tells why the market of the day is too calm to trade, or nothing
+// when it moves enough or the regime is off. It is read once a day.
+func (e *Engine) regime() string {
+	if e.cfg.RegimeMinRange <= 0 {
+		return ""
+	}
+	if e.regimeKey != e.dayKey {
+		e.regimeKey = e.dayKey
+		pct, ok := signal.RegimeRange(e.series[market.H1].View(), e.cfg.Schedule.Day, e.dayKey, e.cfg.RegimeDays)
+		switch {
+		case !ok:
+			e.regimeWhy = fmt.Sprintf("regime: fewer than %d sessions known", e.cfg.RegimeDays)
+		case pct < e.cfg.RegimeMinRange:
+			e.regimeWhy = fmt.Sprintf("regime: mean range %.2f%% under %.2f%%", pct, e.cfg.RegimeMinRange)
+		default:
+			e.regimeWhy = ""
+		}
+	}
+	return e.regimeWhy
+}
+
 // tryEntry runs the checks of an entry, the cheapest first, and records the
 // decision.
 func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
@@ -638,6 +666,10 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 	}
 	if e.day.Halted {
 		d.Outcome, d.Reason = OutcomeSkipped, "halted: "+e.haltReason
+		return
+	}
+	if why := e.regime(); why != "" {
+		d.Outcome, d.Reason = OutcomeSkipped, why
 		return
 	}
 	if !e.lastExit.IsZero() && now.Sub(e.lastExit) < e.cfg.Cooldown {

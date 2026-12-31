@@ -161,6 +161,11 @@ type RiskSettings struct {
 	TrailBars         int    `yaml:"trail_bars"`
 	TrailFrame        string `yaml:"trail_frame"`
 	TrailOffsetPoints int    `yaml:"trail_offset_points"`
+	// RegimeMinRangePct, above 0, trades only on a day whose last
+	// RegimeDays sessions moved on average at least this percent of their
+	// close.
+	RegimeDays        int     `yaml:"regime_days"`
+	RegimeMinRangePct float64 `yaml:"regime_min_range_pct"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -256,7 +261,7 @@ func Default() Settings {
 		Risk: RiskSettings{
 			RiskPerTrade: "100", MaxDailyLoss: "300", MaxContracts: 5, MaxTrades: 6, MaxConsecutiveLosses: 3,
 			RewardRisk: 3, CostPerContractSide: "0,25", ATRMultiplier: 1.5, MinStopPoints: 50, MaxStopPoints: 300,
-			PartialContracts: 1, TrailOffsetPoints: 5,
+			PartialContracts: 1, TrailOffsetPoints: 5, RegimeDays: 10,
 		},
 		Session: SessionSettings{
 			Open: "09:00", Close: "18:25", NoEntryFirstMinutes: 15, NoEntryLastMinutes: 30, FlattenBeforeCloseMinutes: 10,
@@ -393,6 +398,9 @@ func (s Settings) Validate() error {
 	}
 	if s.Risk.TrailBars < 0 || s.Risk.TrailBars > 100 || s.Risk.TrailOffsetPoints < 0 || s.Risk.TrailOffsetPoints > 1000 {
 		return errors.New("risk.trail_bars must be from 0 to 100 and risk.trail_offset_points from 0 to 1000")
+	}
+	if s.Risk.RegimeDays < 1 || s.Risk.RegimeDays > 30 || s.Risk.RegimeMinRangePct < 0 || s.Risk.RegimeMinRangePct > 10 {
+		return errors.New("risk.regime_days must be from 1 to 30 and risk.regime_min_range_pct from 0 to 10")
 	}
 	if _, err := s.trailFrame(); err != nil {
 		return err
@@ -634,7 +642,8 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		Just:         signal.JustRule{Percent: s.Signals.JustPercent, Bars: s.Signals.JustBars, Confirm: s.Signals.JustMode == "confirm"},
 		Velez: signal.VelezRule{Position: map[string]int{"1": 1, "3": 3}[s.Signals.VelezPosition],
 			Tight: s.Signals.VelezTight, Wide: s.Signals.VelezWide, Bars: s.Signals.VelezBars},
-		MaxHold:   time.Duration(s.Risk.MaxBars) * time.Duration(trigger),
+		MaxHold:    time.Duration(s.Risk.MaxBars) * time.Duration(trigger),
+		RegimeDays: s.Risk.RegimeDays, RegimeMinRange: s.Risk.RegimeMinRangePct,
 		TrailBars: s.Risk.TrailBars, TrailFrame: trail, TrailOffset: market.Points(s.Risk.TrailOffsetPoints),
 		Side:      map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
 		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
@@ -737,6 +746,10 @@ func (s *Settings) With(key, value string) error {
 		next.Signals.VelezBars, err = whole()
 	case "max_bars":
 		next.Risk.MaxBars, err = whole()
+	case "regime_days":
+		next.Risk.RegimeDays, err = whole()
+	case "regime_min_range_pct":
+		next.Risk.RegimeMinRangePct, err = number()
 	case "trail_bars":
 		next.Risk.TrailBars, err = whole()
 	case "trail_frame":

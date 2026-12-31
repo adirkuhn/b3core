@@ -512,3 +512,23 @@ func TestTheStopAtTheMiddleOfTheOpeningRange(t *testing.T) {
 		t.Errorf("range_mid = mid %v level %v bar %d, %v", cfg.StopMid, cfg.Limits.StopAtLevel, cfg.StopBar, err)
 	}
 }
+
+func TestTheRegimeOfTheLastSessions(t *testing.T) {
+	at := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	cfg, err := config.Default().Engine(at)
+	if err != nil || cfg.RegimeMinRange != 0 || cfg.RegimeDays != 10 {
+		t.Fatalf("default = %d %v, %v", cfg.RegimeDays, cfg.RegimeMinRange, err)
+	}
+	s, err := config.Apply(config.Default(), "regime_days=5 regime_min_range_pct=1,45")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = s.Engine(at); err != nil || cfg.RegimeDays != 5 || cfg.RegimeMinRange != 1.45 {
+		t.Errorf("regime = %d %v, %v", cfg.RegimeDays, cfg.RegimeMinRange, err)
+	}
+	for _, bad := range []string{"regime_days=0", "regime_days=31", "regime_min_range_pct=-1", "regime_min_range_pct=11"} {
+		if _, err := config.Apply(config.Default(), bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}

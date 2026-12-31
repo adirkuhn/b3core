@@ -650,3 +650,28 @@ func TestTheStopAtTheMiddleOfTheFirstCandle(t *testing.T) {
 		t.Errorf("stop = %d, want a tick under the middle %d of the first candle %d-%d", plan.Stop, mid, low, high)
 	}
 }
+
+func TestTheRegimeKeepsTheBotOutOfACalmMarket(t *testing.T) {
+	cfg := config(t)
+	cfg.RegimeDays, cfg.RegimeMinRange = 3, 50
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	if len(r.broker.opened) != 0 {
+		t.Fatalf("opened %d trades in a calm regime", len(r.broker.opened))
+	}
+	if d := r.journal.last(); d.Outcome != application.OutcomeSkipped || !strings.HasPrefix(d.Reason, "regime:") {
+		t.Errorf("decision = %+v, want skipped by the regime", d)
+	}
+	cfg.RegimeMinRange = 0.01
+	r = newRig(t, cfg, 1)
+	r.run(t)
+	if len(r.broker.opened) != 1 {
+		t.Errorf("opened %d trades in a moving regime, last decision %+v", len(r.broker.opened), r.journal.last())
+	}
+	cfg.RegimeDays = 300
+	r = newRig(t, cfg, 1)
+	r.run(t)
+	if len(r.broker.opened) != 0 {
+		t.Error("traded without the sessions the regime needs")
+	}
+}

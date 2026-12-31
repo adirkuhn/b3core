@@ -260,6 +260,8 @@ var fields = func() []field {
 		whole("Risk", "close after trigger bars (0 = off)", "risk.max_bars", false, func(s *config.Settings) *int { return &s.Risk.MaxBars }),
 		whole("Risk", "trail behind bars (0 = off)", "risk.trail_bars", false, func(s *config.Settings) *int { return &s.Risk.TrailBars }),
 		choice("Risk", "trail frame", "risk.trail_frame", append([]string{""}, frameNames...), func(s *config.Settings) *string { return &s.Risk.TrailFrame }),
+		number("Risk", "regime min range % (0 = off)", "risk.regime_min_range_pct", func(s *config.Settings) *float64 { return &s.Risk.RegimeMinRangePct }),
+		whole("Risk", "regime sessions", "risk.regime_days", false, func(s *config.Settings) *int { return &s.Risk.RegimeDays }),
 		whole("Risk", "trail offset points", "risk.trail_offset_points", false, func(s *config.Settings) *int { return &s.Risk.TrailOffsetPoints }),
 		whole("Risk", "partial: contracts closed", "risk.partial_contracts", true, func(s *config.Settings) *int { return &s.Risk.PartialContracts }),
 

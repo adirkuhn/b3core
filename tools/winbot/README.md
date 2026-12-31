@@ -133,6 +133,10 @@ bars closed since the entry: `risk.trail_offset_points` (5 by default) under
 their lowest low for a long, over their highest high for a short. It never
 moves back. `risk.stop_mode: range_mid` places the stop a tick behind the
 middle of the first candle (`signals.first_candle`), for a long and a short.
+`risk.regime_min_range_pct`, above 0, trades only on a day whose last
+`risk.regime_days` sessions (10 by default) moved on average at least that
+percent of their close, high to low, from the hourly bars: the bot stays out
+of a calm market, and out when it knows fewer sessions.
 `risk.target_mode: none` places no target, so the trade exits
 at its stop, as it moves, or at the end of the session.
 
@@ -256,7 +260,7 @@ winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
 `edge_atr`, `edge_bars`, `entry`, `just_percent`, `just_bars`, `just_mode`,
 `velez_position`, `velez_tight`, `velez_wide`, `velez_bars`, `stop_offset_points`,
-`trail_bars`, `trail_frame`, `trail_offset_points`,
+`trail_bars`, `trail_frame`, `trail_offset_points`, `regime_days`, `regime_min_range_pct`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
 `cooldown_minutes`, `no_entry_first_minutes`, `no_entry_last_minutes`,
 `blackouts=11:00-12:00+15:00-16:00` or `blackouts=none`, and
