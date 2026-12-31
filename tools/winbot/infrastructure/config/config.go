@@ -161,6 +161,12 @@ type RiskSettings struct {
 	TrailBars         int    `yaml:"trail_bars"`
 	TrailFrame        string `yaml:"trail_frame"`
 	TrailOffsetPoints int    `yaml:"trail_offset_points"`
+	// PyramidAdds, above 0, adds a contract each time the price goes
+	// PyramidStepR times the risk in favour past the last fill, at most this
+	// many times, under the stop of the position, while all of them lose at
+	// the stop no more than the risk of a trade.
+	PyramidAdds  int     `yaml:"pyramid_adds"`
+	PyramidStepR float64 `yaml:"pyramid_step_r"`
 	// RegimeMinRangePct, above 0, trades only on a day whose last
 	// RegimeDays sessions moved on average at least this percent of their
 	// close.
@@ -266,7 +272,7 @@ func Default() Settings {
 		Risk: RiskSettings{
 			RiskPerTrade: "100", MaxDailyLoss: "300", MaxContracts: 5, MaxTrades: 6, MaxConsecutiveLosses: 3,
 			RewardRisk: 3, CostPerContractSide: "0,25", ATRMultiplier: 1.5, MinStopPoints: 50, MaxStopPoints: 300,
-			PartialContracts: 1, TrailOffsetPoints: 5, RegimeDays: 10,
+			PartialContracts: 1, TrailOffsetPoints: 5, RegimeDays: 10, PyramidStepR: 1,
 		},
 		Session: SessionSettings{
 			Open: "09:00", Close: "18:25", NoEntryFirstMinutes: 15, NoEntryLastMinutes: 30, FlattenBeforeCloseMinutes: 10,
@@ -403,6 +409,9 @@ func (s Settings) Validate() error {
 	}
 	if s.Risk.TrailBars < 0 || s.Risk.TrailBars > 100 || s.Risk.TrailOffsetPoints < 0 || s.Risk.TrailOffsetPoints > 1000 {
 		return errors.New("risk.trail_bars must be from 0 to 100 and risk.trail_offset_points from 0 to 1000")
+	}
+	if s.Risk.PyramidAdds < 0 || s.Risk.PyramidAdds > 5 || s.Risk.PyramidStepR < 0.25 || s.Risk.PyramidStepR > 5 {
+		return errors.New("risk.pyramid_adds must be from 0 to 5 and risk.pyramid_step_r from 0.25 to 5")
 	}
 	if s.Risk.RegimeDays < 1 || s.Risk.RegimeDays > 30 || s.Risk.RegimeMinRangePct < 0 || s.Risk.RegimeMinRangePct > 10 {
 		return errors.New("risk.regime_days must be from 1 to 30 and risk.regime_min_range_pct from 0 to 10")
@@ -661,6 +670,7 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		MaxHold:    time.Duration(s.Risk.MaxBars) * time.Duration(trigger),
 		RegimeDays: s.Risk.RegimeDays, RegimeMinRange: s.Risk.RegimeMinRangePct,
 		TrailBars: s.Risk.TrailBars, TrailFrame: trail, TrailOffset: market.Points(s.Risk.TrailOffsetPoints),
+		PyramidAdds: s.Risk.PyramidAdds, PyramidStepR: s.Risk.PyramidStepR,
 		Side:      map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
 		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
 	}
@@ -804,6 +814,10 @@ func (s *Settings) With(key, value string) error {
 		next.Risk.TrailFrame = value
 	case "trail_offset_points":
 		next.Risk.TrailOffsetPoints, err = whole()
+	case "pyramid_adds":
+		next.Risk.PyramidAdds, err = whole()
+	case "pyramid_step_r":
+		next.Risk.PyramidStepR, err = number()
 	case "breakeven_r":
 		next.Risk.BreakevenR, err = number()
 	case "trail_r":

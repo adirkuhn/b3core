@@ -43,3 +43,17 @@ func TestFills(t *testing.T) {
 		t.Errorf("Positions() = %d", n)
 	}
 }
+
+func TestAnAddFillsOnTheSideOfThePositionWithSlippage(t *testing.T) {
+	b := simbroker.New(5)
+	tick := market.Tick{At: at, Last: 130100, Bid: 130095, Ask: 130100}
+	long := trade.Position{ID: "sim-1", Plan: risk.Plan{Side: signal.Long, Entry: 130000, Stop: 129900, Contracts: 1}}
+	fill, err := b.Add(context.Background(), long, 1, 129900, tick)
+	if err != nil || fill.Price != 130105 || fill.ID != "sim-1" || !fill.At.Equal(at) {
+		t.Errorf("long add = %+v, %v; want the ask plus slippage", fill, err)
+	}
+	short := trade.Position{ID: "sim-2", Plan: risk.Plan{Side: signal.Short, Entry: 130200, Stop: 130300, Contracts: 1}}
+	if fill, _ := b.Add(context.Background(), short, 1, 130300, tick); fill.Price != 130090 {
+		t.Errorf("short add = %+v; want the bid less slippage", fill)
+	}
+}

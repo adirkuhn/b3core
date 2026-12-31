@@ -51,6 +51,7 @@ class Bridge:
             "open": self.open,
             "close": self.close,
             "reduce": self.reduce,
+            "add": self.add,
             "move_stop": self.move_stop,
         }.get(op)
         if handler is None:
@@ -253,6 +254,33 @@ class Bridge:
         side = "buy" if int(pos.type) == self.mt5.POSITION_TYPE_BUY else "sell"
         result = self._close(symbol, ticket, side, volume, int(req.get("deviation", 10)))
         # The partial is done: an error now must not have it sent again.
+        try:
+            self._send({"action": self.mt5.TRADE_ACTION_SLTP, "symbol": symbol, "position": ticket, "sl": sl, "tp": float(pos.tp), "magic": MAGIC})
+        except BridgeError as err:
+            return {"price": float(result.price), "stop_moved": False, "error": str(err)}
+        return {"price": float(result.price), "stop_moved": True}
+
+    def add(self, req: dict) -> dict:
+        """Add contracts to a position on its side, then move its stop. A
+        netting account holds them in the same position, under one stop; if
+        the stop cannot move, the old one stays and holds them all."""
+        self._require_live()
+        symbol = self._symbol(req)
+        ticket = int(req.get("ticket", 0))
+        volume, sl = int(req.get("volume", 0)), float(req.get("sl", 0))
+        found = self.mt5.positions_get(ticket=ticket)
+        if not found:
+            raise BridgeError(f"position {ticket} is not open")
+        pos = found[0]
+        if not 1 <= volume <= MAX_VOLUME or sl <= 0:
+            raise BridgeError("bad add")
+        kind = self.mt5.ORDER_TYPE_BUY if int(pos.type) == self.mt5.POSITION_TYPE_BUY else self.mt5.ORDER_TYPE_SELL
+        result = self._send({
+            "action": self.mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": float(volume), "type": kind,
+            "deviation": int(req.get("deviation", 10)), "magic": MAGIC, "comment": "winbot add",
+            "type_time": self.mt5.ORDER_TIME_DAY, "type_filling": self.mt5.ORDER_FILLING_RETURN,
+        })
+        # The contracts are in: an error now must not have them sent again.
         try:
             self._send({"action": self.mt5.TRADE_ACTION_SLTP, "symbol": symbol, "position": ticket, "sl": sl, "tp": float(pos.tp), "magic": MAGIC})
         except BridgeError as err:

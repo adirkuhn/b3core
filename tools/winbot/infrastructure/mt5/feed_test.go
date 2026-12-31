@@ -176,3 +176,20 @@ func TestTheBrokerMovesTheStop(t *testing.T) {
 		t.Errorf("call = %v", c)
 	}
 }
+
+func TestTheBrokerAddsContractsAndTellsAStopThatDidNotMove(t *testing.T) {
+	s := &scripted{results: map[string][]string{"add": {`{"price":130105.0,"stop_moved":true}`, `{"price":130110.0,"stop_moved":false,"error":"invalid stops"}`}}}
+	b := mt5.NewBroker(s, mt5.DefaultServerOffset, 10, 0)
+	pos := trade.Position{ID: "77", Symbol: "WING27", Plan: risk.Plan{Side: signal.Long, Entry: 130000, Contracts: 1}}
+	fill, err := b.Add(context.Background(), pos, 1, 129950, market.Tick{At: now})
+	if err != nil || fill.Price != 130105 || fill.ID != "77" || !fill.At.Equal(now) || fill.Note != "" {
+		t.Fatalf("Add() = %+v, %v", fill, err)
+	}
+	if c := s.calls[0]; c["ticket"] != int64(77) || c["volume"] != 1 || c["sl"] != market.Points(129950) || c["symbol"] != "WING27" || c["deviation"] != 10 {
+		t.Errorf("call = %v", c)
+	}
+	fill, err = b.Add(context.Background(), pos, 1, 129950, market.Tick{At: now})
+	if err != nil || fill.Price != 130110 || fill.Note == "" {
+		t.Errorf("Add() = %+v, %v, want the fill and a note of the stop", fill, err)
+	}
+}

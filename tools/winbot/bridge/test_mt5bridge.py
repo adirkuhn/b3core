@@ -215,6 +215,29 @@ class BridgeTest(unittest.TestCase):
             self.assertFalse(call(bridge, op="move_stop", symbol="WING27", **req)["ok"], req)
         self.assertFalse(call(mt5bridge.Bridge(mt5, live=False), op="move_stop", symbol="WING27", ticket=5, sl=130100)["ok"])
 
+    def test_add_buys_more_on_the_side_of_the_position_and_moves_its_stop(self):
+        mt5 = FakeMT5()
+        mt5.open_positions = [NS(ticket=5, magic=mt5bridge.MAGIC, price_open=130000, type=0, volume=1.0, tp=0.0)]
+        bridge = mt5bridge.Bridge(mt5, live=True)
+        got = call(bridge, op="add", symbol="WING27", ticket=5, volume=1, sl=129950)
+        self.assertTrue(got["ok"], got)
+        deal, sltp = mt5.sent
+        self.assertEqual((deal["action"], deal["type"], deal["volume"]), (mt5.TRADE_ACTION_DEAL, mt5.ORDER_TYPE_BUY, 1.0))
+        self.assertNotIn("position", deal)
+        self.assertEqual((sltp["action"], sltp["position"], sltp["sl"], sltp["tp"]), (mt5.TRADE_ACTION_SLTP, 5, 129950.0, 0.0))
+        self.assertEqual(got["result"], {"price": 130010.0, "stop_moved": True})
+        for req in ({"volume": 0, "sl": 129950}, {"volume": mt5bridge.MAX_VOLUME + 1, "sl": 129950}, {"volume": 1, "sl": 0}):
+            self.assertFalse(call(bridge, op="add", symbol="WING27", ticket=5, **req)["ok"], req)
+        self.assertFalse(call(mt5bridge.Bridge(mt5, live=False), op="add", symbol="WING27", ticket=5, volume=1, sl=129950)["ok"])
+        self.assertFalse(call(bridge, op="add", symbol="WING27", ticket=9, volume=1, sl=129950)["ok"])
+
+    def test_add_to_a_short_sells(self):
+        mt5 = FakeMT5()
+        mt5.open_positions = [NS(ticket=5, magic=mt5bridge.MAGIC, price_open=130000, type=1, volume=1.0, tp=0.0)]
+        got = call(mt5bridge.Bridge(mt5, live=True), op="add", symbol="WING27", ticket=5, volume=1, sl=130050)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual(mt5.sent[0]["type"], mt5.ORDER_TYPE_SELL)
+
     def test_reduce_keeps_the_old_stop_when_the_new_one_is_refused(self):
         mt5 = FakeMT5()
         mt5.refuse_sltp = True

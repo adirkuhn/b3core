@@ -3,6 +3,7 @@
 package trade
 
 import (
+	"slices"
 	"time"
 
 	"github.com/adirkuhn/b3core/tools/winbot/domain/advice"
@@ -53,10 +54,55 @@ type Position struct {
 	// Trailed is the stop behind the bars closed since the entry, 0 until
 	// there are enough of them.
 	Trailed market.Points
+	// Adds are the prices a contract was added at each, past the entry in
+	// favour, the oldest first. They share the stop of the position.
+	Adds []market.Points
 }
 
 // Contracts is how many contracts are still open.
-func (p Position) Contracts() int { return p.Plan.Contracts - p.Taken }
+func (p Position) Contracts() int { return p.Plan.Contracts - p.Taken + len(p.Adds) }
+
+// AddDue tells whether a tick went stepR times the risk of the plan in
+// favour past the last fill, the entry or the last add.
+func (p Position) AddDue(t market.Tick, stepR float64) bool {
+	price := p.exitPrice(t)
+	if price == 0 || stepR <= 0 {
+		return false
+	}
+	last := p.Plan.Entry
+	if n := len(p.Adds); n > 0 {
+		last = p.Adds[n-1]
+	}
+	return float64((price-last)*market.Points(p.Plan.Side)) >= stepR*float64(p.Plan.StopPoints())
+}
+
+// Add is the position with one more contract, filled at a price.
+func (p Position) Add(price market.Points) Position {
+	p.Adds = append(slices.Clone(p.Adds), price)
+	return p
+}
+
+// LossAtStop is the money the open contracts, and one more added at add
+// when it is not 0, would lose at the stop; 0 when the stop is in profit.
+// The partials banked are not counted.
+func (p Position) LossAtStop(add market.Points, costPerSide risk.Money) risk.Money {
+	at := p.Stop()
+	result := p.result(at, costPerSide)
+	if add != 0 {
+		result += risk.Result(p.Plan.Side, add, at, 1, costPerSide)
+	}
+	return max(0, -result)
+}
+
+// result is the net money of the open contracts closed at a price, without
+// the partials banked.
+func (p Position) result(exit market.Points, costPerSide risk.Money) risk.Money {
+	net := risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Plan.Contracts-p.Taken, costPerSide)
+	for _, a := range p.Adds {
+		net += risk.Result(p.Plan.Side, a, exit, 1, costPerSide)
+	}
+	return net
+}
 
 // Stop is where the open contracts stop: the first stop, the breakeven once
 // the partial is taken or the trade went BreakevenR in favour, or a stop
@@ -211,7 +257,7 @@ func (p Position) SimulatedExit(t market.Tick, slippage market.Points) (market.P
 
 // OpenResult is the net money of the position if it closed at the tick.
 func (p Position) OpenResult(t market.Tick, costPerSide risk.Money) risk.Money {
-	return p.Banked + risk.Result(p.Plan.Side, p.Plan.Entry, p.exitPrice(t), p.Contracts(), costPerSide)
+	return p.Banked + p.result(p.exitPrice(t), costPerSide)
 }
 
 // ExitAt is the price a market order closing the position would get.
@@ -223,7 +269,7 @@ func (p Position) Close(at time.Time, exit market.Points, reason ExitReason, cos
 		_, reason = p.stop()
 	}
 	return Trade{Position: p, ClosedAt: at, Exit: exit, ExitReason: reason,
-		Net: p.Banked + risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Contracts(), costPerSide)}
+		Net: p.Banked + p.result(exit, costPerSide)}
 }
 
 // Trade is a closed position.

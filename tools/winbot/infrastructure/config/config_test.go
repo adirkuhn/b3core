@@ -559,3 +559,23 @@ func TestTheRangeOfTheMorning(t *testing.T) {
 		}
 	}
 }
+
+func TestThePyramidAddsContractsInFavour(t *testing.T) {
+	at := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	cfg, err := config.Default().Engine(at)
+	if err != nil || cfg.PyramidAdds != 0 || cfg.PyramidStepR != 1 {
+		t.Fatalf("default = %d %v, %v", cfg.PyramidAdds, cfg.PyramidStepR, err)
+	}
+	s, err := config.Apply(config.Default(), "pyramid_adds=2 pyramid_step_r=1,5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = s.Engine(at); err != nil || cfg.PyramidAdds != 2 || cfg.PyramidStepR != 1.5 {
+		t.Errorf("pyramid = %d %v, %v", cfg.PyramidAdds, cfg.PyramidStepR, err)
+	}
+	for _, bad := range []string{"pyramid_adds=-1", "pyramid_adds=6", "pyramid_step_r=0,1", "pyramid_step_r=6"} {
+		if _, err := config.Apply(config.Default(), bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}

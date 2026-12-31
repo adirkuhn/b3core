@@ -45,6 +45,9 @@ type Broker interface {
 	// Reduce closes some contracts of the position, the partial, and moves
 	// the stop of the rest.
 	Reduce(ctx context.Context, pos trade.Position, contracts int, stop market.Points, last market.Tick) (Fill, error)
+	// Add sends a market order of more contracts on the side of the
+	// position, which share its stop.
+	Add(ctx context.Context, pos trade.Position, contracts int, stop market.Points, last market.Tick) (Fill, error)
 	// MoveStop moves the stop of the position, keeping its target.
 	MoveStop(ctx context.Context, pos trade.Position, stop market.Points) error
 	// Exited tells whether the position closed by its stop or target, as of a

@@ -74,6 +74,13 @@ type Config struct {
 	TrailBars   int
 	TrailFrame  market.Timeframe
 	TrailOffset market.Points
+	// PyramidAdds, above 0, adds a contract to the position each time the
+	// price goes PyramidStepR times the risk of the plan in favour past the
+	// last fill, at most PyramidAdds times. The contracts added share the
+	// stop, and no add is sent while all of them would lose more at the stop
+	// than the risk of a trade or the loss left of the day.
+	PyramidAdds  int
+	PyramidStepR float64
 	// RegimeMinRange, above 0, trades only on a day whose last RegimeDays
 	// sessions moved on average at least this percent of their close, from
 	// the hourly bars; with fewer sessions known it does not trade.
@@ -192,13 +199,13 @@ type Engine struct {
 	refusedAt time.Time
 	// partialTried is when the partial was last sent, to try again slowly.
 	partialTried time.Time
-	// stopTried is when a moved stop was last sent.
-	stopTried  time.Time
-	refused    signal.Direction
-	trades     []trade.Trade
-	assessment signal.Assessment
-	decisions  []Decision
-	status     string
+	// stopTried is when a moved stop was last sent, and addTried an add.
+	stopTried, addTried time.Time
+	refused             signal.Direction
+	trades              []trade.Trade
+	assessment          signal.Assessment
+	decisions           []Decision
+	status              string
 
 	requests chan request
 	state    atomic.Pointer[State]
@@ -500,7 +507,41 @@ func (e *Engine) checkExit(ctx context.Context, t market.Tick) {
 	}
 	if closed {
 		e.finish(fill, reason)
+		return
 	}
+	e.tryAdd(ctx, t)
+}
+
+// tryAdd adds a contract to the position once the price went a step of the
+// risk in favour, while the contracts with it would lose at the stop no more
+// than the risk of a trade and the loss left of the day. A failure is tried
+// again on a later tick, at most once a second.
+func (e *Engine) tryAdd(ctx context.Context, t market.Tick) {
+	if len(e.pos.Adds) >= e.cfg.PyramidAdds || !e.pos.AddDue(t, e.cfg.PyramidStepR) || t.At.Sub(e.addTried) < time.Second {
+		return
+	}
+	e.addTried = t.At
+	at := t.BuyPrice()
+	if e.pos.Plan.Side == signal.Short {
+		at = t.SellPrice()
+	}
+	limit := min(e.cfg.Limits.RiskPerTrade, e.cfg.Limits.MaxDailyLoss+e.day.Realized)
+	if e.pos.LossAtStop(at, e.cfg.Limits.CostPerContractSide) > limit {
+		return
+	}
+	fill, err := e.broker.Add(ctx, *e.pos, 1, e.pos.Stop(), t)
+	if err != nil {
+		e.status = fmt.Sprintf("add failed: %v", err)
+		e.log.Error("add", "err", err)
+		return
+	}
+	added := e.pos.Add(fill.Price)
+	e.pos = &added
+	if fill.Note != "" {
+		e.status = "add: " + fill.Note
+		e.log.Warn("add", "note", fill.Note)
+	}
+	e.log.Info("added", "price", fill.Price, "contracts", added.Contracts(), "stop", added.Stop())
 }
 
 // takePartial closes the contracts of the partial and moves the stop of the

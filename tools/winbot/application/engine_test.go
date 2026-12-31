@@ -697,3 +697,58 @@ func TestTheStopBehindARangeOfTheMorning(t *testing.T) {
 		t.Errorf("stop = %d, want a tick under the low %d of 10:00 to 10:30", plan.Stop, low)
 	}
 }
+
+// pyramid runs a rig into a trade, then the price up a point a tick for
+// minutes, and returns the state.
+func pyramid(t *testing.T, cfg application.Config) (*rig, application.State) {
+	t.Helper()
+	cfg.Limits.NoTarget = true
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	if r.engine.State().Position == nil {
+		t.Fatalf("no trade, last decision %+v", r.journal.last())
+	}
+	tk := lastTick(r)
+	more := path(tk.Last, 1, 20*60)
+	for i := range more {
+		more[i].At = tk.At.Add(time.Duration(i+1) * time.Second)
+	}
+	r.feed.batches = [][]market.Tick{more}
+	return r, r.run(t)
+}
+
+func TestTheBotAddsAContractEachStepOfTheRiskInFavour(t *testing.T) {
+	cfg := config(t)
+	cfg.Limits.MaxContracts = 1
+	cfg.Limits.RiskPerTrade, cfg.Limits.MaxDailyLoss = risk.Reais(2000), risk.Reais(6000)
+	cfg.PyramidAdds, cfg.PyramidStepR = 2, 1
+	r, st := pyramid(t, cfg)
+	if st.Position == nil {
+		t.Fatalf("closed, trades %+v", r.journal.trades)
+	}
+	if len(st.Position.Adds) != 2 || len(r.broker.added) != 2 {
+		t.Fatalf("adds %v, sent %v; want 2", st.Position.Adds, r.broker.added)
+	}
+	plan := st.Position.Plan
+	step := plan.StopPoints()
+	if (st.Position.Adds[0]-plan.Entry)*market.Points(plan.Side) < step || (st.Position.Adds[1]-st.Position.Adds[0])*market.Points(plan.Side) < step {
+		t.Errorf("adds %v from %d, want a step of %d points each", st.Position.Adds, plan.Entry, step)
+	}
+	if st.Position.Contracts() != 3 {
+		t.Errorf("contracts = %d, want 3", st.Position.Contracts())
+	}
+}
+
+func TestTheBotAddsNoContractRiskingMoreThanATrade(t *testing.T) {
+	cfg := config(t)
+	cfg.Limits.MaxContracts = 1
+	cfg.PyramidAdds, cfg.PyramidStepR = 2, 1
+	// R$100 a trade pays for one contract, not for three stops of it.
+	r, st := pyramid(t, cfg)
+	if st.Position == nil {
+		t.Fatalf("closed, trades %+v", r.journal.trades)
+	}
+	if len(st.Position.Adds) != 0 || len(r.broker.added) != 0 {
+		t.Errorf("adds %v risking more than the trade allows", st.Position.Adds)
+	}
+}

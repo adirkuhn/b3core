@@ -103,6 +103,17 @@ type fakeBroker struct {
 	// reduced are the contracts and new stops of the partials.
 	reduced [][2]market.Points
 	moved   []market.Points
+	// added are the stops sent with each contract added.
+	added []market.Points
+}
+
+func (b *fakeBroker) Add(_ context.Context, pos trade.Position, _ int, stop market.Points, last market.Tick) (application.Fill, error) {
+	b.added = append(b.added, stop)
+	price := last.BuyPrice()
+	if pos.Plan.Side < 0 {
+		price = last.SellPrice()
+	}
+	return application.Fill{ID: pos.ID, Price: price, At: last.At}, nil
 }
 
 func (b *fakeBroker) MoveStop(_ context.Context, _ trade.Position, stop market.Points) error {

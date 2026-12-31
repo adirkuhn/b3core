@@ -263,6 +263,8 @@ var fields = func() []field {
 		number("Risk", "regime min range % (0 = off)", "risk.regime_min_range_pct", func(s *config.Settings) *float64 { return &s.Risk.RegimeMinRangePct }),
 		whole("Risk", "regime sessions", "risk.regime_days", false, func(s *config.Settings) *int { return &s.Risk.RegimeDays }),
 		whole("Risk", "trail offset points", "risk.trail_offset_points", false, func(s *config.Settings) *int { return &s.Risk.TrailOffsetPoints }),
+		whole("Risk", "pyramid adds (0 = off)", "risk.pyramid_adds", true, func(s *config.Settings) *int { return &s.Risk.PyramidAdds }),
+		number("Risk", "pyramid step in R", "risk.pyramid_step_r", func(s *config.Settings) *float64 { return &s.Risk.PyramidStepR }),
 		whole("Risk", "partial: contracts closed", "risk.partial_contracts", true, func(s *config.Settings) *int { return &s.Risk.PartialContracts }),
 
 		text("Session", "open (HH:MM)", "session.open", func(s *config.Settings) *string { return &s.Session.Open }),

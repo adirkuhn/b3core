@@ -57,6 +57,11 @@ func (b *Broker) Reduce(_ context.Context, pos trade.Position, _ int, _ market.P
 	return application.Fill{ID: pos.ID, Price: exit, At: last.At}, nil
 }
 
+// Add buys more of a long at the ask or sells more of a short at the bid.
+func (b *Broker) Add(_ context.Context, pos trade.Position, _ int, _ market.Points, last market.Tick) (application.Fill, error) {
+	return application.Fill{ID: pos.ID, Price: price(pos.Plan.Side, last) + market.Points(pos.Plan.Side)*b.slippage, At: last.At}, nil
+}
+
 // MoveStop has nothing to send: the position follows its own stop.
 func (b *Broker) MoveStop(context.Context, trade.Position, market.Points) error { return nil }
 

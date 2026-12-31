@@ -131,7 +131,16 @@ that many bars of the trigger frame.
 `risk.trail_frame` (the stop frame when empty) behind the last that many
 bars closed since the entry: `risk.trail_offset_points` (5 by default) under
 their lowest low for a long, over their highest high for a short. It never
-moves back. `signals.orb_minutes`, above 0, is the range the sign `orb` breaks: the
+moves back.
+
+`risk.pyramid_adds`, above 0, adds a contract each time the price goes
+`risk.pyramid_step_r` (1 by default) times the risk in favour past the last
+fill, at most that many times. The contracts added share the stop of the
+position, and an add is not sent while all of them would lose at the stop
+more than `risk.risk_per_trade` or the loss left of the day. A netting
+account holds them in the same position.
+
+`signals.orb_minutes`, above 0, is the range the sign `orb` breaks: the
 high and low of those minutes from `signals.orb_start` (the open when empty),
 as `orb_minutes=30 orb_start=10:00` for 10:00 to 10:30 (name the minutes
 first in a try). `risk.stop_mode: range` places the stop a tick behind that
