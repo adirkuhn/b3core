@@ -18,7 +18,7 @@ func TestAnAddIsDueAStepOfTheRiskPastTheLastFill(t *testing.T) {
 	if !p.AddDue(q(130050, 130055), 0.5) {
 		t.Error("no add at half a step of the risk")
 	}
-	p = p.Add(130105)
+	p = p.Add(130105, t0)
 	if p.AddDue(q(130200, 130205), 1) {
 		t.Error("the next add counts from the entry, not the last fill")
 	}
@@ -32,9 +32,9 @@ func TestAnAddIsDueAStepOfTheRiskPastTheLastFill(t *testing.T) {
 }
 
 func TestTheContractsAddedCloseWithThePosition(t *testing.T) {
-	p := long().Add(130105)
-	if p.Contracts() != 3 {
-		t.Fatalf("contracts = %d, want 3", p.Contracts())
+	p := long().Add(130105, t0)
+	if p.Contracts() != 3 || p.MostContracts() != 3 || p.Adds[0] != (trade.Added{Price: 130105, At: t0}) {
+		t.Fatalf("contracts = %d, most %d, adds %+v; want 3", p.Contracts(), p.MostContracts(), p.Adds)
 	}
 	// 2 contracts 300 points up and 1 contract 195 up, at R$0,20 a point.
 	want := risk.Money(2*300*20 + 195*20)
@@ -58,7 +58,7 @@ func TestTheLossAtTheStopCountsTheContractsAddedAndTheOneToAdd(t *testing.T) {
 		t.Errorf("loss with an add = %s, want %s", got, want)
 	}
 	p.Trailed = 130000 // the stop trailed to the entry
-	p = p.Add(130105)
+	p = p.Add(130105, t0)
 	if got, want := p.LossAtStop(130210, 0), risk.Money(105*20+210*20); got != want {
 		t.Errorf("loss once the stop trailed = %s, want %s", got, want)
 	}

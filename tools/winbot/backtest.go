@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +85,11 @@ func backtest(path, from, to string, tries []string, saved bool, terminal io.Wri
 	if err != nil {
 		return err
 	}
+	engine, err := s.Engine(time.Now())
+	if err != nil {
+		return err
+	}
+	cost := engine.Limits.CostPerContractSide
 	// Each try is a run of the bot, or a book of runs; a strategy is run once
 	// for every book and try that names it.
 	variants := []string{"current"}
@@ -103,11 +109,11 @@ func backtest(path, from, to string, tries []string, saved bool, terminal io.Wri
 		return len(settings) - 1, nil
 	}
 	for _, try := range tries {
-		names, limit, isBook, err := bookOf(s, try)
+		names, limit, most, isBook, err := bookOf(s, try)
 		if err != nil {
 			return fmt.Errorf("try %q: %w", try, err)
 		}
-		p := play{limit: limit}
+		p := play{limit: limit, most: most, cost: cost}
 		if !isBook {
 			names = []string{""}
 		}
@@ -257,10 +263,12 @@ func groups(w io.Writer, title string, gs []trade.Group) {
 }
 
 // play is a try of a backtest: the trades of one run, or of a book of runs
-// traded together under one daily loss, limit, above 0.
+// traded together under one daily loss, limit, above 0, and at most most
+// contracts open, at cost a contract a side.
 type play struct {
-	runs  []int
-	limit risk.Money
+	runs        []int
+	limit, cost risk.Money
+	most        int
 }
 
 // trades are the trades of the play on a day, from the results of each run.
@@ -272,45 +280,53 @@ func (p play) trades(results []dayResult, dayOf func(time.Time) string) []trade.
 	for i, r := range p.runs {
 		slots[i] = results[r].trades
 	}
-	return trade.Book(slots, p.limit, dayOf)
+	return trade.Book(slots, p.limit, p.most, p.cost, dayOf)
 }
 
 // bookOf reads a try of strategies traded together, as
-// book=a+b+c book_daily_loss=1200: two or more saved strategies, a slot
-// each, and the loss of a day that stops them all. A try without book= is
-// not a book.
-func bookOf(s config.Settings, try string) (names []string, limit risk.Money, isBook bool, err error) {
+// book=a+b+c book_daily_loss=1200 book_max_contracts=4: two or more saved
+// strategies, a slot each, the loss of a day that stops them all, and the
+// most contracts open across them, none when 0. A try without book= is not
+// a book.
+func bookOf(s config.Settings, try string) (names []string, limit risk.Money, most int, isBook bool, err error) {
 	var other []string
+	mentioned := false
 	for _, pair := range strings.Fields(try) {
 		switch key, value, _ := strings.Cut(pair, "="); key {
 		case "book":
 			isBook, names = true, strings.Split(value, "+")
 		case "book_daily_loss":
+			mentioned = true
 			if limit, err = risk.ParseMoney(value); err != nil {
-				return nil, 0, true, fmt.Errorf("book_daily_loss: %w", err)
+				return nil, 0, 0, true, fmt.Errorf("book_daily_loss: %w", err)
+			}
+		case "book_max_contracts":
+			mentioned = true
+			if most, err = strconv.Atoi(value); err != nil || most < 0 || most > 100 {
+				return nil, 0, 0, true, errors.New("book_max_contracts must be a whole number from 0 to 100")
 			}
 		default:
 			other = append(other, pair)
 		}
 	}
 	switch {
-	case !isBook && limit == 0:
-		return nil, 0, false, nil
+	case !isBook && !mentioned:
+		return nil, 0, 0, false, nil
 	case !isBook:
-		return nil, 0, true, errors.New("book_daily_loss needs a book: book=a+b")
+		return nil, 0, 0, true, errors.New("book_daily_loss and book_max_contracts need a book: book=a+b")
 	case len(other) > 0:
-		return nil, 0, true, fmt.Errorf("a book takes only book and book_daily_loss: change %s in its strategies", strings.Join(other, " "))
+		return nil, 0, 0, true, fmt.Errorf("a book takes only book, book_daily_loss and book_max_contracts: change %s in its strategies", strings.Join(other, " "))
 	case len(names) < 2:
-		return nil, 0, true, errors.New("a book trades two strategies or more: book=a+b")
+		return nil, 0, 0, true, errors.New("a book trades two strategies or more: book=a+b")
 	case limit <= 0:
-		return nil, 0, true, errors.New("a book needs book_daily_loss, the loss of a day that stops every slot")
+		return nil, 0, 0, true, errors.New("a book needs book_daily_loss, the loss of a day that stops every slot")
 	}
 	for _, n := range names {
 		if _, ok := s.Strategies[n]; !ok {
-			return nil, 0, true, fmt.Errorf("no strategy %q saved", n)
+			return nil, 0, 0, true, fmt.Errorf("no strategy %q saved", n)
 		}
 	}
-	return names, limit, true, nil
+	return names, limit, most, true, nil
 }
 
 // changesOf is what a try changes over the settings file, with the strategy
@@ -339,14 +355,15 @@ func changesOf(s config.Settings, try string) string {
 	return strings.Join(strings.Fields(strings.Join(out, " ")), " ")
 }
 
-// meanContracts is the mean contracts the trades opened with, 0 with none.
+// meanContracts is the mean of the most contracts each trade held, those it
+// opened with and those added, 0 with none.
 func meanContracts(trades []trade.Trade) float64 {
 	if len(trades) == 0 {
 		return 0
 	}
 	sum := 0
 	for _, t := range trades {
-		sum += t.Plan.Contracts
+		sum += t.MostContracts()
 	}
 	return float64(sum) / float64(len(trades))
 }

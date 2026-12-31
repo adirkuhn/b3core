@@ -304,7 +304,10 @@ tries one.
 a slot each with its own settings and limits, under one loss of the day: once
 the trades of the day closed so far lost it, no slot opens another, and a
 trade risking more than the day has left is skipped. A trade open then runs to
-its own exit. The book is a backtest only for now: the bot trades one
+its own exit. `book_max_contracts=4` holds at most that many contracts open
+across the slots: a trade that would hold more is skipped, and an add that
+would is not sent, nor the later adds of that trade. The column `contracts`
+is the mean of the most contracts a trade held, the adds counted. The book is a backtest only for now: the bot trades one
 strategy, since a netting account holds one position of the symbol.
 
 ## Live mode

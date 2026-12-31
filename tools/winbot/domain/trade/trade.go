@@ -54,10 +54,20 @@ type Position struct {
 	// Trailed is the stop behind the bars closed since the entry, 0 until
 	// there are enough of them.
 	Trailed market.Points
-	// Adds are the prices a contract was added at each, past the entry in
-	// favour, the oldest first. They share the stop of the position.
-	Adds []market.Points
+	// Adds are the contracts added one each past the entry in favour, the
+	// oldest first. They share the stop of the position.
+	Adds []Added
 }
+
+// Added is a contract added to a position: its price and when it filled.
+type Added struct {
+	Price market.Points
+	At    time.Time
+}
+
+// MostContracts is the most contracts the position held: those of the plan
+// and those added.
+func (p Position) MostContracts() int { return p.Plan.Contracts + len(p.Adds) }
 
 // Contracts is how many contracts are still open.
 func (p Position) Contracts() int { return p.Plan.Contracts - p.Taken + len(p.Adds) }
@@ -71,14 +81,14 @@ func (p Position) AddDue(t market.Tick, stepR float64) bool {
 	}
 	last := p.Plan.Entry
 	if n := len(p.Adds); n > 0 {
-		last = p.Adds[n-1]
+		last = p.Adds[n-1].Price
 	}
 	return float64((price-last)*market.Points(p.Plan.Side)) >= stepR*float64(p.Plan.StopPoints())
 }
 
-// Add is the position with one more contract, filled at a price.
-func (p Position) Add(price market.Points) Position {
-	p.Adds = append(slices.Clone(p.Adds), price)
+// Add is the position with one more contract, filled at a price and time.
+func (p Position) Add(price market.Points, at time.Time) Position {
+	p.Adds = append(slices.Clone(p.Adds), Added{Price: price, At: at})
 	return p
 }
 
@@ -99,7 +109,7 @@ func (p Position) LossAtStop(add market.Points, costPerSide risk.Money) risk.Mon
 func (p Position) result(exit market.Points, costPerSide risk.Money) risk.Money {
 	net := risk.Result(p.Plan.Side, p.Plan.Entry, exit, p.Plan.Contracts-p.Taken, costPerSide)
 	for _, a := range p.Adds {
-		net += risk.Result(p.Plan.Side, a, exit, 1, costPerSide)
+		net += risk.Result(p.Plan.Side, a.Price, exit, 1, costPerSide)
 	}
 	return net
 }

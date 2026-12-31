@@ -13,6 +13,7 @@ import (
 	"github.com/adirkuhn/b3core/tools/winbot/application"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/market"
 	"github.com/adirkuhn/b3core/tools/winbot/domain/risk"
+	"github.com/adirkuhn/b3core/tools/winbot/domain/trade"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/config"
 	"github.com/adirkuhn/b3core/tools/winbot/infrastructure/recording"
 )
@@ -297,13 +298,14 @@ func TestTheBacktestTradesStrategiesTogetherUnderOneDailyLoss(t *testing.T) {
 	record(t, s.DataDir)
 	var out bytes.Buffer
 	err := run([]string{"backtest", "-config", path, "-from", "2026-12-29", "-to", "2026-12-29",
-		"-try", "strategy=near", "-try", "strategy=far", "-try", "book=near+far book_daily_loss=100000"}, nil, &out)
+		"-try", "strategy=near", "-try", "strategy=far", "-try", "book=near+far book_daily_loss=100000",
+		"-try", "book=near+far book_daily_loss=100000 book_max_contracts=1"}, nil, &out)
 	if err != nil {
 		t.Fatalf("backtest: %v\n%s", err, out.String())
 	}
 	trades := map[string]int{}
 	for _, line := range strings.Split(out.String(), "\n") {
-		for _, name := range []string{"strategy=near ", "strategy=far ", "book=near+far book_daily_loss=100000 "} {
+		for _, name := range []string{"strategy=near ", "strategy=far ", "book=near+far book_daily_loss=100000 ", "book=near+far book_daily_loss=100000 book_max_contracts=1 "} {
 			if rest, ok := strings.CutPrefix(line, name); ok {
 				var n int
 				if _, seen := trades[name]; !seen {
@@ -314,13 +316,26 @@ func TestTheBacktestTradesStrategiesTogetherUnderOneDailyLoss(t *testing.T) {
 		}
 	}
 	near, far, book := trades["strategy=near "], trades["strategy=far "], trades["book=near+far book_daily_loss=100000 "]
+	one := trades["book=near+far book_daily_loss=100000 book_max_contracts=1 "]
 	if near == 0 || book != near+far {
 		t.Errorf("book %d trades, want near %d + far %d:\n%s", book, near, far, out.String())
 	}
-	for _, bad := range []string{"book=near+nowhere", "book=near", "book=near+far book_daily_loss=nothing", "book=near+far reward_risk=2"} {
+	if one == 0 || one >= book {
+		t.Errorf("a book of one contract at a time made %d trades of %d:\n%s", one, book, out.String())
+	}
+	for _, bad := range []string{"book=near+nowhere", "book=near", "book=near+far book_daily_loss=nothing", "book=near+far reward_risk=2",
+		"book=near+far book_daily_loss=1000 book_max_contracts=-1", "book_max_contracts=2"} {
 		if err := run([]string{"backtest", "-config", path, "-from", "2026-12-29", "-to", "2026-12-29", "-try", bad}, nil, &out); err == nil {
 			t.Errorf("the book %q was taken", bad)
 		}
+	}
+}
+
+func TestTheContractsOfATradeCountTheContractsAdded(t *testing.T) {
+	one := trade.Trade{Position: trade.Position{Plan: risk.Plan{Contracts: 1}}}
+	two := trade.Trade{Position: trade.Position{Plan: risk.Plan{Contracts: 1}}.Add(130100, time.Time{}).Add(130200, time.Time{})}
+	if got := meanContracts([]trade.Trade{one, two}); got != 2 {
+		t.Errorf("mean contracts = %v, want 2: one, and one with two added", got)
 	}
 }
 

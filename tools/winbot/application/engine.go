@@ -535,7 +535,11 @@ func (e *Engine) tryAdd(ctx context.Context, t market.Tick) {
 		e.log.Error("add", "err", err)
 		return
 	}
-	added := e.pos.Add(fill.Price)
+	filled := fill.At
+	if filled.IsZero() {
+		filled = t.At
+	}
+	added := e.pos.Add(fill.Price, filled)
 	e.pos = &added
 	if fill.Note != "" {
 		e.status = "add: " + fill.Note

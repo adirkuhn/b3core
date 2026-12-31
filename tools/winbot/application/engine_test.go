@@ -731,7 +731,7 @@ func TestTheBotAddsAContractEachStepOfTheRiskInFavour(t *testing.T) {
 	}
 	plan := st.Position.Plan
 	step := plan.StopPoints()
-	if (st.Position.Adds[0]-plan.Entry)*market.Points(plan.Side) < step || (st.Position.Adds[1]-st.Position.Adds[0])*market.Points(plan.Side) < step {
+	if (st.Position.Adds[0].Price-plan.Entry)*market.Points(plan.Side) < step || (st.Position.Adds[1].Price-st.Position.Adds[0].Price)*market.Points(plan.Side) < step || st.Position.Adds[0].At.IsZero() {
 		t.Errorf("adds %v from %d, want a step of %d points each", st.Position.Adds, plan.Entry, step)
 	}
 	if st.Position.Contracts() != 3 {
