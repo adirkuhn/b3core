@@ -234,7 +234,7 @@ func vote(c Check, frame market.Timeframe, bars []market.Bar, closes []float64, 
 	case Larry91:
 		v.Direction, v.Detail = larry91(bars)
 	case OpeningRange:
-		v.Direction, v.Detail = openingRange(bars, session)
+		v.Direction, v.Detail = openingRange(bars, session, lv)
 	case Bollinger:
 		v.Direction, v.Detail = bollinger(bars)
 	case Donchian:

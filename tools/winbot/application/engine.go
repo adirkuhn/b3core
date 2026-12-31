@@ -50,6 +50,13 @@ type Config struct {
 	// StopMid places the stop of a plan that stops at a level a tick behind
 	// the middle of the first candle, for a long and a short alike.
 	StopMid bool
+	// RangeMinutes, above 0, is the range the sign orb breaks: the high and
+	// low of the minutes from RangeFrom after the open. StopRange places the
+	// stop of a plan that stops at a level a tick behind it, and StopMid
+	// behind its middle.
+	RangeFrom    time.Duration
+	RangeMinutes int
+	StopRange    bool
 	// EntryOnBreak waits, once the signs agree, for the price to pass the
 	// last bar of TriggerFrame, over its high for a long and under its low
 	// for a short, for a bar of TriggerFrame; and enters there, or not at
@@ -630,6 +637,11 @@ func (e *Engine) levels() signal.Levels {
 	if s := e.sessionM1; len(s) > 0 && s[0].Start.Before(e.cfg.Schedule.Start(s[0].Start).Add(frame.Duration())) {
 		lv.FirstHigh, lv.FirstLow, _ = signal.FirstCandle(s, frame)
 	}
+	if e.cfg.RangeMinutes > 0 {
+		from := e.cfg.Schedule.Start(e.clock.Now()).Add(e.cfg.RangeFrom)
+		lv.RangeOwn = true
+		lv.RangeHigh, lv.RangeLow, _ = signal.RangeOf(e.sessionM1, from, from.Add(time.Duration(e.cfg.RangeMinutes)*time.Minute))
+	}
 	return lv
 }
 
@@ -709,7 +721,14 @@ func (e *Engine) tryEntry(ctx context.Context, now time.Time) {
 		bar := bars[len(bars)-e.cfg.StopBar]
 		lv.StopLong, lv.StopShort = bar.Low, bar.High
 	}
-	if mid := in.Levels.FirstMid(); e.cfg.StopMid && mid > 0 {
+	if e.cfg.StopRange && in.Levels.RangeLow > 0 {
+		lv.StopLong, lv.StopShort = in.Levels.RangeLow, in.Levels.RangeHigh
+	}
+	mid := in.Levels.FirstMid()
+	if in.Levels.RangeOwn {
+		mid = in.Levels.RangeMid()
+	}
+	if e.cfg.StopMid && mid > 0 {
 		lv.StopLong, lv.StopShort = mid, mid
 	}
 	plan, err := risk.ProposeAt(e.cfg.Limits, e.day, a.Direction, entry, atr, lv)

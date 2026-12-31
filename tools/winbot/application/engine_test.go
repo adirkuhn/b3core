@@ -675,3 +675,25 @@ func TestTheRegimeKeepsTheBotOutOfACalmMarket(t *testing.T) {
 		t.Error("traded without the sessions the regime needs")
 	}
 }
+
+func TestTheStopBehindARangeOfTheMorning(t *testing.T) {
+	cfg := config(t)
+	cfg.Limits.StopAtLevel, cfg.Limits.MaxStop = true, 5000
+	cfg.Limits.RiskPerTrade, cfg.Limits.MaxDailyLoss = risk.Reais(2000), risk.Reais(6000)
+	cfg.RangeFrom, cfg.RangeMinutes, cfg.StopRange = time.Hour, 30, true
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	if len(r.broker.opened) != 1 {
+		t.Fatalf("no trade, last decision %+v", r.journal.last())
+	}
+	var low market.Points
+	for _, b := range r.feed.history[market.M1] {
+		from := cfg.Schedule.Start(b.Start).Add(time.Hour)
+		if !b.Start.Before(from) && b.Start.Before(from.Add(30*time.Minute)) && (low == 0 || b.Low < low) {
+			low = b.Low
+		}
+	}
+	if plan := r.broker.opened[0]; low == 0 || plan.Stop != low-market.TickSize {
+		t.Errorf("stop = %d, want a tick under the low %d of 10:00 to 10:30", plan.Stop, low)
+	}
+}

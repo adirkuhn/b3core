@@ -79,6 +79,38 @@ type Levels struct {
 	// PrevClose is the last close of the session before, which is no level
 	// to aim at.
 	PrevClose market.Points
+	// RangeHigh and RangeLow are the range the sign orb breaks, when
+	// RangeOwn: 0 until it closed. Without RangeOwn the sign reads the first
+	// openingMinutes of the session.
+	RangeOwn            bool
+	RangeHigh, RangeLow market.Points
+}
+
+// RangeMid is the middle of the range, down to the tick, or 0 when it is
+// not known.
+func (l Levels) RangeMid() market.Points {
+	if l.RangeHigh <= 0 || l.RangeLow <= 0 {
+		return 0
+	}
+	return market.RoundDown((l.RangeHigh + l.RangeLow) / 2)
+}
+
+// RangeOf is the high and low of the bars that start from from and before
+// to, known once a bar from to on closed.
+func RangeOf(session []market.Bar, from, to time.Time) (high, low market.Points, ok bool) {
+	for _, b := range session {
+		if b.Start.Before(from) {
+			continue
+		}
+		if !b.Start.Before(to) {
+			return high, low, low > 0
+		}
+		if low == 0 || b.Low < low {
+			low = b.Low
+		}
+		high = max(high, b.High)
+	}
+	return 0, 0, false
 }
 
 // FirstMid is the middle of the first candle, down to the tick, or 0 when

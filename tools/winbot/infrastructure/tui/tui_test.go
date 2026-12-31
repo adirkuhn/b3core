@@ -190,7 +190,7 @@ func (k *keys) Store(provider, key string) error {
 func moveTo(t *testing.T, m tea.Model, prefix string) tea.Model {
 	t.Helper()
 	m = press(m, "3")
-	for range 80 {
+	for range 150 {
 		if strings.Contains(m.View(), "▶ "+prefix) {
 			return m
 		}

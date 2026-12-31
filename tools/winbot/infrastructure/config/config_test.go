@@ -532,3 +532,30 @@ func TestTheRegimeOfTheLastSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestTheRangeOfTheMorning(t *testing.T) {
+	at := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	cfg, err := config.Default().Engine(at)
+	if err != nil || cfg.RangeMinutes != 0 {
+		t.Fatalf("default = %d, %v", cfg.RangeMinutes, err)
+	}
+	s, err := config.Apply(config.Default(), "orb_minutes=30 orb_start=10:00 stop_mode=range")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = s.Engine(at)
+	if err != nil || cfg.RangeFrom != time.Hour || cfg.RangeMinutes != 30 || !cfg.StopRange || !cfg.Limits.StopAtLevel {
+		t.Errorf("range = %v %d %v %v, %v", cfg.RangeFrom, cfg.RangeMinutes, cfg.StopRange, cfg.Limits.StopAtLevel, err)
+	}
+	if s, err = config.Apply(config.Default(), "orb_minutes=15"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = s.Engine(at); err != nil || cfg.RangeFrom != 0 || cfg.RangeMinutes != 15 {
+		t.Errorf("from the open = %v %d, %v", cfg.RangeFrom, cfg.RangeMinutes, err)
+	}
+	for _, bad := range []string{"orb_minutes=30 orb_start=08:00", "orb_start=10:00", "orb_minutes=7", "orb_minutes=185", "orb_start=10h"} {
+		if _, err := config.Apply(config.Default(), bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}

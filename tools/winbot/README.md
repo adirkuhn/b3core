@@ -131,8 +131,12 @@ that many bars of the trigger frame.
 `risk.trail_frame` (the stop frame when empty) behind the last that many
 bars closed since the entry: `risk.trail_offset_points` (5 by default) under
 their lowest low for a long, over their highest high for a short. It never
-moves back. `risk.stop_mode: range_mid` places the stop a tick behind the
-middle of the first candle (`signals.first_candle`), for a long and a short.
+moves back. `signals.orb_minutes`, above 0, is the range the sign `orb` breaks: the
+high and low of those minutes from `signals.orb_start` (the open when empty),
+as `orb_minutes=30 orb_start=10:00` for 10:00 to 10:30 (name the minutes
+first in a try). `risk.stop_mode: range` places the stop a tick behind that
+range. `risk.stop_mode: range_mid` places it a tick behind the middle of the
+range, or of the first candle (`signals.first_candle`) without one.
 `risk.regime_min_range_pct`, above 0, trades only on a day whose last
 `risk.regime_days` sessions (10 by default) moved on average at least that
 percent of their close, high to low, from the hourly bars: the bot stays out
@@ -260,7 +264,7 @@ winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
 `edge_atr`, `edge_bars`, `entry`, `just_percent`, `just_bars`, `just_mode`,
 `velez_position`, `velez_tight`, `velez_wide`, `velez_bars`, `stop_offset_points`,
-`trail_bars`, `trail_frame`, `trail_offset_points`, `regime_days`, `regime_min_range_pct`,
+`trail_bars`, `trail_frame`, `trail_offset_points`, `orb_minutes`, `orb_start`, `regime_days`, `regime_min_range_pct`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
 `cooldown_minutes`, `no_entry_first_minutes`, `no_entry_last_minutes`,
 `blackouts=11:00-12:00+15:00-16:00` or `blackouts=none`, and

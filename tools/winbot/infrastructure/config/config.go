@@ -219,6 +219,11 @@ type SignalSettings struct {
 	VelezTight    float64 `yaml:"velez_tight"`
 	VelezWide     float64 `yaml:"velez_wide"`
 	VelezBars     int     `yaml:"velez_bars"`
+	// OrbMinutes, above 0, is the range the sign orb breaks and stop_mode
+	// range stops behind: the high and low of those minutes from OrbStart,
+	// the open of the session when empty.
+	OrbStart   string `yaml:"orb_start"`
+	OrbMinutes int    `yaml:"orb_minutes"`
 }
 
 // AdvisorSettings choose the AI model.
@@ -402,6 +407,9 @@ func (s Settings) Validate() error {
 	if s.Risk.RegimeDays < 1 || s.Risk.RegimeDays > 30 || s.Risk.RegimeMinRangePct < 0 || s.Risk.RegimeMinRangePct > 10 {
 		return errors.New("risk.regime_days must be from 1 to 30 and risk.regime_min_range_pct from 0 to 10")
 	}
+	if _, err := s.rangeFrom(); err != nil {
+		return err
+	}
 	if _, err := s.trailFrame(); err != nil {
 		return err
 	}
@@ -513,8 +521,13 @@ func (s Settings) limits() (risk.Limits, error) {
 	case "", "atr":
 	case "first_candle", "bar", "prev_bar", "range_mid":
 		l.StopAtLevel = true
+	case "range":
+		if s.Signals.OrbMinutes == 0 {
+			return l, errors.New("risk.stop_mode range needs signals.orb_minutes")
+		}
+		l.StopAtLevel = true
 	default:
-		return l, fmt.Errorf("risk.stop_mode %q: use atr, first_candle, bar, prev_bar or range_mid", s.Risk.StopMode)
+		return l, fmt.Errorf("risk.stop_mode %q: use atr, first_candle, bar, prev_bar, range or range_mid", s.Risk.StopMode)
 	}
 	return l, l.Validate()
 }
@@ -627,10 +640,13 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 	rules, trigger, stop, _ := s.rules()
 	first, _ := s.firstCandle()
 	trail, _ := s.trailFrame()
+	rangeFrom, _ := s.rangeFrom()
 	cfg := application.Config{
 		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
 		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, StopBar: map[string]int{"bar": 1, "prev_bar": 2}[s.Risk.StopMode],
-		StopMid:         s.Risk.StopMode == "range_mid",
+		StopMid:   s.Risk.StopMode == "range_mid",
+		StopRange: s.Risk.StopMode == "range",
+		RangeFrom: rangeFrom, RangeMinutes: s.Signals.OrbMinutes,
 		MinConfidence:   s.Advisor.MinConfidence,
 		AdvisorTimeout:  time.Duration(s.Advisor.TimeoutSeconds) * time.Second,
 		AdvisorOptional: s.Advisor.Provider == "none" && s.Mode != Live,
@@ -652,6 +668,34 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		cfg.PollEvery = 0
 	}
 	return cfg, nil
+}
+
+// rangeFrom is how long after the open the range of orb_minutes starts.
+func (s Settings) rangeFrom() (time.Duration, error) {
+	n := s.Signals.OrbMinutes
+	if n != 0 && (n < 5 || n > 180 || n%5 != 0) {
+		return 0, errors.New("signals.orb_minutes must be 0 or from 5 to 180, in fives")
+	}
+	if s.Signals.OrbStart == "" {
+		return 0, nil
+	}
+	if n == 0 {
+		return 0, errors.New("signals.orb_start needs signals.orb_minutes")
+	}
+	start, err := time.Parse("15:04", s.Signals.OrbStart)
+	if err != nil {
+		return 0, fmt.Errorf("signals.orb_start %q: use HH:MM", s.Signals.OrbStart)
+	}
+	open, err1 := time.Parse("15:04", s.Session.Open)
+	close, err2 := time.Parse("15:04", s.Session.Close)
+	if err1 != nil || err2 != nil {
+		return 0, errors.New("signals.orb_start: the session hours are invalid")
+	}
+	from := start.Sub(open)
+	if from < 0 || start.Add(time.Duration(n)*time.Minute).After(close) {
+		return 0, fmt.Errorf("signals.orb_start %s: the range must fall inside the session", s.Signals.OrbStart)
+	}
+	return from, nil
 }
 
 // trailFrame is the frame whose bars move the stop of trail_bars: the stop
@@ -750,6 +794,10 @@ func (s *Settings) With(key, value string) error {
 		next.Risk.RegimeDays, err = whole()
 	case "regime_min_range_pct":
 		next.Risk.RegimeMinRangePct, err = number()
+	case "orb_start":
+		next.Signals.OrbStart = value
+	case "orb_minutes":
+		next.Signals.OrbMinutes, err = whole()
 	case "trail_bars":
 		next.Risk.TrailBars, err = whole()
 	case "trail_frame":

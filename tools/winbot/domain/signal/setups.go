@@ -89,7 +89,14 @@ func larry91(bars []market.Bar) (Direction, string) {
 	return both(up, down), detail
 }
 
-func openingRange(bars, session []market.Bar) (Direction, string) {
+func openingRange(bars, session []market.Bar, lv Levels) (Direction, string) {
+	if lv.RangeOwn {
+		if lv.RangeHigh <= 0 || lv.RangeLow <= 0 {
+			return None, "the opening range is not closed"
+		}
+		close := bars[len(bars)-1].Close
+		return both(close > lv.RangeHigh, close < lv.RangeLow), fmt.Sprintf("range %d-%d, close %d", lv.RangeLow, lv.RangeHigh, close)
+	}
 	if len(session) == 0 {
 		return None, "no session"
 	}
