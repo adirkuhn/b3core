@@ -76,14 +76,31 @@ const (
 // new distribution, from which the session counts as a split or grouping.
 const CorporateActionGap = exGap
 
-// Analyse classifies the chart. It returns false when the history is too short.
+// Analyse classifies the chart and finds what it draws. It returns false when
+// the history is too short.
 func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
+	a, ok := Classify(bars, t)
+	if !ok {
+		return Analysis{}, false
+	}
+	a.Readings = Read(bars, a.Indicators, t)
+	a.Pivots = Pivots(bars, PivotBars)
+	a.Patterns = Patterns(bars, a.Pivots)
+	if line, ok := TrendLine(bars, a.Pivots, a.Regime); ok {
+		a.Trend = &line
+	}
+	a.Setups = Setups(bars)
+	return a, true
+}
+
+// Classify reads the regime and the decision alone, for who reads many
+// sessions. It returns false when the history is too short.
+func Classify(bars []Bar, t Thresholds) (Analysis, bool) {
 	if len(bars) < minBars {
 		return Analysis{}, false
 	}
 	last := bars[len(bars)-1]
 	a := Analysis{Thresholds: t, Indicators: Indicate(bars), Candle: CandleAt(bars, len(bars)-1)}
-	a.Readings = Read(bars, a.Indicators, t)
 	a.Support, a.Resistance = extremes(bars[len(bars)-levelBars:])
 	a.Ranges = Ranges(bars)
 	for _, candidate := range []struct {
@@ -106,13 +123,7 @@ func Analyse(bars []Bar, t Thresholds) (Analysis, bool) {
 		a.Score = float64(agreeing) / float64(len(candidate.checks))
 		break
 	}
-	a.Pivots = Pivots(bars, PivotBars)
-	a.Patterns = Patterns(bars, a.Pivots)
-	if line, ok := TrendLine(bars, a.Pivots, a.Regime); ok {
-		a.Trend = &line
-	}
 	a.Decision = Decide(a, last.Close, t)
-	a.Setups = Setups(bars)
 	return a, true
 }
 

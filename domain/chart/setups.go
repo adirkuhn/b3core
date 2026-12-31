@@ -66,6 +66,13 @@ const (
 
 // Setups returns the latest setups, oldest first.
 func Setups(bars []Bar) []Setup {
+	all := EverySetup(bars)
+	return all[max(0, len(all)-MaxSetups):]
+}
+
+// EverySetup returns all setups over the bars, oldest first. What a later
+// session does changes only the status of a setup.
+func EverySetup(bars []Bar) []Setup {
 	var out []Setup
 	for i := bollingerPeriod + period; i < len(bars); i++ {
 		if d, ok := reentry(bars, i); ok {
@@ -77,9 +84,6 @@ func Setups(bars []Bar) []Setup {
 	out = append(out, divergences(bars, values)...)
 	out = append(out, FalseBreakouts(bars)...)
 	slices.SortStableFunc(out, func(a, b Setup) int { return a.Date.Compare(b.Date) })
-	if len(out) > MaxSetups {
-		out = out[len(out)-MaxSetups:]
-	}
 	return out
 }
 

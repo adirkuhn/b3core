@@ -1329,6 +1329,66 @@
 				}
 			}
 		},
+		"/api/v1/swing-ideas": {
+			"get": {
+				"tags": [
+					"market"
+				],
+				"operationId": "listSwingIdeas",
+				"summary": "List ideas of swing trades in the shares you watch and in the most traded stocks",
+				"description": "After each session, the swing_ideas job reads every share for a setup and makes a plan: a stop order beyond the session, a stop beyond the last swing and a target at the next level, at least 1.5 times the risk away. The entry is valid for 3 sessions and the trade for 20. The odds play the same plan over about two years of the liquid stocks, each session with only what was known then, after costs of 0.1% but not brokerage, taxes or the rent of shares sold short. Plans that lost money on average are left out. Every share of your watchlist is listed, with the reason when it has no idea; of the signals.top_shares most traded stocks, 50 by default, only those with an idea. In each group the highest rate comes first. With a filter, only shares with a matching idea are listed. The odds are the past, not a forecast. It is no investment advice.",
+				"security": [
+					{
+						"apiKey": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "direction",
+						"in": "query",
+						"description": "bullish buys, bearish sells short",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"bullish",
+								"bearish"
+							]
+						}
+					},
+					{
+						"name": "setup",
+						"in": "query",
+						"schema": {
+							"$ref": "#/components/schemas/SwingSetup"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The ideas of the last scan",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SwingIdeaList"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"401": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"403": {
+						"$ref": "#/components/responses/Problem"
+					},
+					"default": {
+						"$ref": "#/components/responses/Problem"
+					}
+				}
+			}
+		},
 		"/api/v1/watchlist": {
 			"get": {
 				"tags": [
@@ -8592,6 +8652,302 @@
 					"liquidity": 1250000000,
 					"distance": -0.0338,
 					"watched": true
+				}
+			},
+			"SwingSetup": {
+				"type": "string",
+				"enum": [
+					"trend",
+					"range_edge",
+					"reversal",
+					"bollinger_reentry",
+					"rsi_early_breakout",
+					"rsi_divergence",
+					"false_breakout"
+				],
+				"description": "What the chart did that calls for the plan"
+			},
+			"SwingIdeaList": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"watched",
+					"most_traded"
+				],
+				"properties": {
+					"session": {
+						"type": "string",
+						"format": "date",
+						"description": "The scanned session. Absent before the first scan"
+					},
+					"watched": {
+						"type": "array",
+						"maxItems": 50,
+						"description": "Every share of your watchlist",
+						"items": {
+							"$ref": "#/components/schemas/SwingItem"
+						}
+					},
+					"most_traded": {
+						"type": "array",
+						"maxItems": 500,
+						"description": "The other most traded stocks that have an idea",
+						"items": {
+							"$ref": "#/components/schemas/SwingItem"
+						}
+					}
+				}
+			},
+			"SwingItem": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "A share with its surest idea, or with why it has none",
+				"required": [
+					"ticker"
+				],
+				"properties": {
+					"ticker": {
+						"$ref": "#/components/schemas/Ticker"
+					},
+					"name": {
+						"type": "string",
+						"maxLength": 300
+					},
+					"close": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"description": "The close of the session"
+					},
+					"liquidity": {
+						"type": "number",
+						"minimum": 0,
+						"description": "Average traded value of the last 21 sessions",
+						"in reais": null
+					},
+					"idea": {
+						"$ref": "#/components/schemas/SwingIdea"
+					},
+					"missing": {
+						"$ref": "#/components/schemas/SwingMissing"
+					}
+				},
+				"oneOf": [
+					{
+						"required": [
+							"idea"
+						]
+					},
+					{
+						"required": [
+							"missing"
+						]
+					}
+				]
+			},
+			"SwingIdea": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"setup",
+					"direction",
+					"date",
+					"valid_until",
+					"entry",
+					"stop",
+					"target",
+					"projected",
+					"gain",
+					"loss",
+					"reward_risk",
+					"odds",
+					"signs"
+				],
+				"properties": {
+					"setup": {
+						"$ref": "#/components/schemas/SwingSetup"
+					},
+					"direction": {
+						"type": "string",
+						"enum": [
+							"bullish",
+							"bearish"
+						],
+						"description": "bullish buys",
+						"bearish sells short": null
+					},
+					"date": {
+						"type": "string",
+						"format": "date",
+						"description": "The session of the setup"
+					},
+					"valid_until": {
+						"type": "string",
+						"format": "date",
+						"description": "The last session the entry is good for"
+					},
+					"entry": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"description": "Enter when the price passes it"
+					},
+					"stop": {
+						"type": "number",
+						"exclusiveMinimum": 0
+					},
+					"target": {
+						"type": "number",
+						"exclusiveMinimum": 0
+					},
+					"projected": {
+						"type": "boolean",
+						"description": "No level is ahead, so the target is twice the risk"
+					},
+					"gain": {
+						"type": "number",
+						"minimum": 0,
+						"description": "What the target earns as a share of the entry",
+						"before costs": null
+					},
+					"loss": {
+						"type": "number",
+						"minimum": 0,
+						"description": "What the stop loses as a share of the entry",
+						"before costs": null
+					},
+					"reward_risk": {
+						"type": "number",
+						"minimum": 0,
+						"description": "How many times the risk the target earns"
+					},
+					"odds": {
+						"$ref": "#/components/schemas/SwingOdds"
+					},
+					"signs": {
+						"type": "array",
+						"maxItems": 5,
+						"items": {
+							"$ref": "#/components/schemas/SwingSign"
+						}
+					}
+				}
+			},
+			"SwingOdds": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "How plans like the idea did in about two years. It is the past, not a forecast",
+				"required": [
+					"cases",
+					"own_cases",
+					"own_wins"
+				],
+				"properties": {
+					"rate": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "Share that reached the target before the stop and in time. Absent with fewer than 30 cases"
+					},
+					"average": {
+						"type": "number",
+						"description": "Average result in risks",
+						"after costs. Absent with fewer than 30 cases": null
+					},
+					"cases": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Trades of the liquid stocks with the same setup",
+						"direction and range of reward": null
+					},
+					"own_cases": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Those of the share itself"
+					},
+					"own_wins": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"to_target": {
+						"type": "integer",
+						"minimum": 1,
+						"description": "Average sessions until the target"
+					}
+				}
+			},
+			"SwingSign": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "A value of the last session against its limit",
+				"required": [
+					"name",
+					"agrees",
+					"value",
+					"limit"
+				],
+				"properties": {
+					"name": {
+						"type": "string",
+						"enum": [
+							"sma20",
+							"sma200",
+							"rsi",
+							"volume",
+							"adx"
+						]
+					},
+					"agrees": {
+						"type": "boolean",
+						"description": "It strengthens the idea"
+					},
+					"value": {
+						"type": "number"
+					},
+					"limit": {
+						"type": "number"
+					}
+				}
+			},
+			"SwingMissing": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "Why a share has no idea",
+				"required": [
+					"cause"
+				],
+				"properties": {
+					"cause": {
+						"type": "string",
+						"enum": [
+							"no_setup",
+							"losing",
+							"little_reward",
+							"far_stop",
+							"short_history",
+							"not_read"
+						],
+						"description": "no_setup: the chart says to wait. losing: plans like the one of the share lost money on average. little_reward: the next level is too close for the risk. far_stop: the last swing is too far. short_history: too few sessions. not_read: it did not trade in the session."
+					},
+					"setup": {
+						"$ref": "#/components/schemas/SwingSetup"
+					},
+					"direction": {
+						"type": "string",
+						"enum": [
+							"bullish",
+							"bearish"
+						]
+					},
+					"average": {
+						"type": "number",
+						"description": "Average result of the plans that lost, in risks"
+					},
+					"reason": {
+						"$ref": "#/components/schemas/DecisionReason"
+					},
+					"trigger": {
+						"type": "number",
+						"description": "The price whose close would allow an entry"
+					}
 				}
 			},
 			"Watchlist": {

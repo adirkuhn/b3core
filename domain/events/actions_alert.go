@@ -32,6 +32,14 @@ type SignalPreviewPayload struct {
 	QuotedAt       string    `json:"quoted_at" doc:"When Profit quoted it, in RFC 3339"`
 }
 
+// SwingScannedPayload counts what the scan of the swing trades found.
+type SwingScannedPayload struct {
+	Session string `json:"session" doc:"The scanned session, as YYYY-MM-DD"`
+	Shares  int    `json:"shares" doc:"Number of shares read"`
+	Ideas   int    `json:"ideas" doc:"Number of ideas made"`
+	Cases   int    `json:"cases" doc:"Number of past trades that the odds count"`
+}
+
 // NotificationPayload identifies a notification.
 type NotificationPayload struct {
 	NotificationID uuid.UUID `json:"notification_id" doc:"The notification"`
@@ -59,6 +67,10 @@ var (
 	signalConfirmed = define(Definition{
 		Type: TypeSignalConfirmed, SchemaVersion: 1,
 		Description: "The close of a session went beyond the level of a pending setup.", Payload: SignalPayload{},
+	})
+	swingScanned = define(Definition{
+		Type: "chart.swing.scanned", SchemaVersion: 1,
+		Description: "The ideas of swing trades of a session replaced those of the session before.", Payload: SwingScannedPayload{},
 	})
 	notificationCreated = define(Definition{
 		Type: TypeNotificationCreated, SchemaVersion: 1,
@@ -103,6 +115,11 @@ func NewSignalDetected(tenantID uuid.UUID, uri string, payload SignalPayload, or
 // NewSignalConfirmed reports the confirmation of a setup in the scanned session.
 func NewSignalConfirmed(tenantID uuid.UUID, uri string, payload SignalPayload, origin Origin, at time.Time) (Event, error) {
 	return newEvent(signalConfirmed, tenantID, uri, origin, at, payload)
+}
+
+// NewSwingScanned reports new ideas of swing trades.
+func NewSwingScanned(tenantID uuid.UUID, payload SwingScannedPayload, origin Origin, at time.Time) (Event, error) {
+	return newEvent(swingScanned, tenantID, urn.Prefix+"swing_scan:"+payload.Session, origin, at, payload)
 }
 
 // NewSignalPreviewed reports a setup of the session before its close.

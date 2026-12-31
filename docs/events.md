@@ -132,6 +132,20 @@ The session, read at the price of now from the Profit of a user, made a setup of
 | `price` | number | The last price of the share read |
 | `quoted_at` | string | When Profit quoted it, in RFC 3339 |
 
+## `chart.swing.scanned`
+
+The ideas of swing trades of a session replaced those of the session before.
+
+- Subject: `b3lab.events.chart.swing.scanned`
+- Schema version: 1
+
+| Payload field | Type | Description |
+|---|---|---|
+| `session` | string | The scanned session, as YYYY-MM-DD |
+| `shares` | integer | Number of shares read |
+| `ideas` | integer | Number of ideas made |
+| `cases` | integer | Number of past trades that the odds count |
+
 ## `identity.api_key.created`
 
 A user created an API key.

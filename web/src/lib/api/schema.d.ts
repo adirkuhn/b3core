@@ -533,6 +533,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/swing-ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List ideas of swing trades in the shares you watch and in the most traded stocks
+         * @description After each session, the swing_ideas job reads every share for a setup and makes a plan: a stop order beyond the session, a stop beyond the last swing and a target at the next level, at least 1.5 times the risk away. The entry is valid for 3 sessions and the trade for 20. The odds play the same plan over about two years of the liquid stocks, each session with only what was known then, after costs of 0.1% but not brokerage, taxes or the rent of shares sold short. Plans that lost money on average are left out. Every share of your watchlist is listed, with the reason when it has no idea; of the signals.top_shares most traded stocks, 50 by default, only those with an idea. In each group the highest rate comes first. With a filter, only shares with a matching idea are listed. The odds are the past, not a forecast. It is no investment advice.
+         */
+        get: operations["listSwingIdeas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/watchlist": {
         parameters: {
             query?: never;
@@ -3547,6 +3567,104 @@ export interface components {
             next_cursor?: string;
         };
         /**
+         * @description What the chart did that calls for the plan
+         * @enum {string}
+         */
+        SwingSetup: "trend" | "range_edge" | "reversal" | "bollinger_reentry" | "rsi_early_breakout" | "rsi_divergence" | "false_breakout";
+        SwingIdeaList: {
+            /**
+             * Format: date
+             * @description The scanned session. Absent before the first scan
+             */
+            session?: string;
+            /** @description Every share of your watchlist */
+            watched: components["schemas"]["SwingItem"][];
+            /** @description The other most traded stocks that have an idea */
+            most_traded: components["schemas"]["SwingItem"][];
+        };
+        /** @description A share with its surest idea, or with why it has none */
+        SwingItem: {
+            ticker: components["schemas"]["Ticker"];
+            name?: string;
+            /** @description The close of the session */
+            close?: number;
+            /** @description Average traded value of the last 21 sessions */
+            liquidity?: number;
+            idea?: components["schemas"]["SwingIdea"];
+            missing?: components["schemas"]["SwingMissing"];
+        } & (unknown | unknown);
+        SwingIdea: {
+            setup: components["schemas"]["SwingSetup"];
+            /**
+             * @description bullish buys
+             * @enum {string}
+             */
+            direction: "bullish" | "bearish";
+            /**
+             * Format: date
+             * @description The session of the setup
+             */
+            date: string;
+            /**
+             * Format: date
+             * @description The last session the entry is good for
+             */
+            valid_until: string;
+            /** @description Enter when the price passes it */
+            entry: number;
+            stop: number;
+            target: number;
+            /** @description No level is ahead, so the target is twice the risk */
+            projected: boolean;
+            /** @description What the target earns as a share of the entry */
+            gain: number;
+            /** @description What the stop loses as a share of the entry */
+            loss: number;
+            /** @description How many times the risk the target earns */
+            reward_risk: number;
+            odds: components["schemas"]["SwingOdds"];
+            signs: components["schemas"]["SwingSign"][];
+        };
+        /** @description How plans like the idea did in about two years. It is the past, not a forecast */
+        SwingOdds: {
+            /** @description Share that reached the target before the stop and in time. Absent with fewer than 30 cases */
+            rate?: number;
+            /** @description Average result in risks */
+            average?: number;
+            /** @description Trades of the liquid stocks with the same setup */
+            cases: number;
+            /** @description Those of the share itself */
+            own_cases: number;
+            own_wins: number;
+            /** @description Average sessions until the target */
+            to_target?: number;
+        };
+        /** @description A value of the last session against its limit */
+        SwingSign: {
+            /** @enum {string} */
+            name: "sma20" | "sma200" | "rsi" | "volume" | "adx";
+            /** @description It strengthens the idea */
+            agrees: boolean;
+            value: number;
+            limit: number;
+        };
+        /** @description Why a share has no idea */
+        SwingMissing: {
+            /**
+             * @description no_setup: the chart says to wait. losing: plans like the one of the share lost money on average. little_reward: the next level is too close for the risk. far_stop: the last swing is too far. short_history: too few sessions. not_read: it did not trade in the session.
+             * @enum {string}
+             */
+            cause: "no_setup" | "losing" | "little_reward" | "far_stop" | "short_history" | "not_read";
+            setup?: components["schemas"]["SwingSetup"];
+            /** @enum {string} */
+            direction?: "bullish" | "bearish";
+            /** @description Average result of the plans that lost, in risks */
+            average?: number;
+            reason?: components["schemas"]["DecisionReason"];
+            /** @description The price whose close would allow an entry */
+            trigger?: number;
+        };
+        /**
          * @example {
          *       "buy_below": 36,
          *       "sell_above": 41.5
@@ -6163,6 +6281,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignalPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSwingIdeas: {
+        parameters: {
+            query?: {
+                /** @description bullish buys, bearish sells short */
+                direction?: "bullish" | "bearish";
+                setup?: components["schemas"]["SwingSetup"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ideas of the last scan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SwingIdeaList"];
                 };
             };
             400: components["responses"]["Problem"];
