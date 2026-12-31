@@ -50,6 +50,9 @@ type Position struct {
 	Steps int
 	// StopSent is the stop the broker holds.
 	StopSent market.Points
+	// Trailed is the stop behind the bars closed since the entry, 0 until
+	// there are enough of them.
+	Trailed market.Points
 }
 
 // Contracts is how many contracts are still open.
@@ -81,7 +84,45 @@ func (p Position) stop() (market.Points, ExitReason) {
 	if p.Plan.TrailR > 0 && float64(p.MaxFavorable) >= p.Plan.TrailR*risked {
 		tighter(p.Plan.Entry+sign*(p.MaxFavorable-p.Plan.StopPoints()), ExitTrail)
 	}
+	if p.Trailed != 0 {
+		tighter(p.Trailed, ExitTrail)
+	}
 	return stop, why
+}
+
+// TrailBy moves the stop behind the last n bars closed since the entry,
+// offset points under their lowest low for a long and over their highest
+// high for a short. Bars that started before the entry are not read, and the
+// stop never moves back.
+func (p Position) TrailBy(bars []market.Bar, n int, offset market.Points) Position {
+	if n < 1 {
+		return p
+	}
+	var after []market.Bar
+	for _, b := range bars {
+		if !b.Start.Before(p.OpenedAt) {
+			after = append(after, b)
+		}
+	}
+	if len(after) < n {
+		return p
+	}
+	last := after[len(after)-n:]
+	level := last[0].Low - offset
+	if p.Plan.Side == signal.Short {
+		level = last[0].High + offset
+	}
+	for _, b := range last[1:] {
+		if p.Plan.Side == signal.Short {
+			level = max(level, b.High+offset)
+		} else {
+			level = min(level, b.Low-offset)
+		}
+	}
+	if p.Trailed == 0 || (level-p.Trailed)*market.Points(p.Plan.Side) > 0 {
+		p.Trailed = level
+	}
+	return p
 }
 
 // NextPartial is the price and contracts of the partial not taken yet, and
@@ -162,7 +203,7 @@ func (p Position) SimulatedExit(t market.Tick, slippage market.Points) (market.P
 	switch {
 	case (price-p.Stop())*sign <= 0:
 		return price - sign*slippage, ExitStop, true
-	case (price-p.Plan.Target)*sign >= 0:
+	case p.Plan.Target != 0 && (price-p.Plan.Target)*sign >= 0:
 		return p.Plan.Target, ExitTarget, true
 	}
 	return 0, "", false

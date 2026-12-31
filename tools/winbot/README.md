@@ -127,6 +127,13 @@ contract of the day; a fetch records them.
 `risk.max_bars`, above 0, closes a position at the market once it was held
 that many bars of the trigger frame.
 
+`risk.trail_bars`, above 0, moves the stop at each close of a bar of
+`risk.trail_frame` (the stop frame when empty) behind the last that many
+bars closed since the entry: `risk.trail_offset_points` (5 by default) under
+their lowest low for a long, over their highest high for a short. It never
+moves back. `risk.target_mode: none` places no target, so the trade exits
+at its stop, as it moves, or at the end of the session.
+
 `risk.target_points` and `risk.partial_points`, above 0, place the target
 and the partial at those points from the entry, as the order strategies of
 a chart platform do in ticks (a tick of the mini index is 5 points):
@@ -247,6 +254,7 @@ winbot.yaml (`reward_risk`, `atr_multiplier`, `min_stop_points`,
 `breakeven_r`, `trail_r`, `target_points`, `partial_points`, `side`,
 `edge_atr`, `edge_bars`, `entry`, `just_percent`, `just_bars`, `just_mode`,
 `velez_position`, `velez_tight`, `velez_wide`, `velez_bars`, `stop_offset_points`,
+`trail_bars`, `trail_frame`, `trail_offset_points`,
 `max_vwap_atr`, `rsi_limit`, `trigger_frame`, `stop_frame`,
 `cooldown_minutes`, `no_entry_first_minutes`, `no_entry_last_minutes`,
 `blackouts=11:00-12:00+15:00-16:00` or `blackouts=none`, and

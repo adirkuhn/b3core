@@ -404,3 +404,30 @@ func TestTheStopBehindALevelKeepsItsOffset(t *testing.T) {
 		t.Error("a negative offset was taken")
 	}
 }
+
+func TestAPlanWithoutATargetHasNoTargetOrReward(t *testing.T) {
+	l := limits()
+	l.NoTarget = true
+	p, err := risk.Propose(l, risk.Day{}, signal.Long, 130000, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Target != 0 || p.Reward != 0 || p.TargetPoints() != 0 {
+		t.Errorf("plan = %+v, want no target", p)
+	}
+	if s := p.Shift(10); s.Target != 0 || s.Entry != p.Entry+10 {
+		t.Errorf("shifted = %+v, want no target", s)
+	}
+}
+
+func TestATrailWithoutATargetNeedsNoReward(t *testing.T) {
+	l := limits()
+	l.NoTarget, l.TrailR, l.RewardRisk = true, 2, 1
+	if err := l.Validate(); err != nil {
+		t.Errorf("Validate() = %v, want a trail past the reward allowed without a target", err)
+	}
+	l.Ladder = true
+	if err := l.Validate(); err == nil {
+		t.Error("a ladder of targets without a target was allowed")
+	}
+}

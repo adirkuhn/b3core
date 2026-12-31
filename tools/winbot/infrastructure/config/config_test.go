@@ -473,3 +473,31 @@ func TestTheSignVelezAndTheExitAfterBars(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTrailByBarsAndTheTradeWithoutATarget(t *testing.T) {
+	at := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	cfg, err := config.Default().Engine(at)
+	if err != nil || cfg.TrailBars != 0 || cfg.Limits.NoTarget {
+		t.Fatalf("default = %d %v, %v", cfg.TrailBars, cfg.Limits.NoTarget, err)
+	}
+	s, err := config.Apply(config.Default(), "target_mode=none trail_bars=6 trail_offset_points=10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = s.Engine(at)
+	if err != nil || !cfg.Limits.NoTarget || cfg.TrailBars != 6 || cfg.TrailFrame != market.M5 || cfg.TrailOffset != 10 {
+		t.Errorf("trail = %d %v %d, no target %v, %v", cfg.TrailBars, cfg.TrailFrame, cfg.TrailOffset, cfg.Limits.NoTarget, err)
+	}
+	s, err = config.Apply(config.Default(), "trail_bars=4 trail_frame=1m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = s.Engine(at); err != nil || cfg.TrailFrame != market.M1 || cfg.TrailOffset != 5 {
+		t.Errorf("1m trail = %v %d, %v", cfg.TrailFrame, cfg.TrailOffset, err)
+	}
+	for _, bad := range []string{"trail_bars=-1", "trail_bars=101", "trail_frame=3m", "trail_offset_points=-1", "target_mode=nada"} {
+		if _, err := config.Apply(config.Default(), bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
+	}
+}

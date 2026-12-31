@@ -250,7 +250,7 @@ var fields = func() []field {
 		whole64("Risk", "stop: minimum points", "risk.min_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MinStopPoints }),
 		whole64("Risk", "stop: maximum points", "risk.max_stop_points", true, func(s *config.Settings) *int64 { return &s.Risk.MaxStopPoints }),
 		number("Risk", "partial at R (0 = off)", "risk.partial_r", func(s *config.Settings) *float64 { return &s.Risk.PartialR }),
-		choice("Risk", "target", "risk.target_mode", []string{"r", "level", "room", "ladder"}, func(s *config.Settings) *string { return &s.Risk.TargetMode }),
+		choice("Risk", "target", "risk.target_mode", []string{"r", "level", "room", "ladder", "none"}, func(s *config.Settings) *string { return &s.Risk.TargetMode }),
 		choice("Risk", "stop", "risk.stop_mode", []string{"atr", "first_candle", "bar", "prev_bar"}, func(s *config.Settings) *string { return &s.Risk.StopMode }),
 		whole("Risk", "stop: points past the level or bar", "risk.stop_offset_points", true, func(s *config.Settings) *int { return &s.Risk.StopOffsetPoints }),
 		whole64("Risk", "target in points (0 = by reward)", "risk.target_points", true, func(s *config.Settings) *int64 { return &s.Risk.TargetPoints }),
@@ -258,6 +258,9 @@ var fields = func() []field {
 		number("Risk", "stop to breakeven at R (0 = off)", "risk.breakeven_r", func(s *config.Settings) *float64 { return &s.Risk.BreakevenR }),
 		number("Risk", "trailing stop from R (0 = off)", "risk.trail_r", func(s *config.Settings) *float64 { return &s.Risk.TrailR }),
 		whole("Risk", "close after trigger bars (0 = off)", "risk.max_bars", false, func(s *config.Settings) *int { return &s.Risk.MaxBars }),
+		whole("Risk", "trail behind bars (0 = off)", "risk.trail_bars", false, func(s *config.Settings) *int { return &s.Risk.TrailBars }),
+		choice("Risk", "trail frame", "risk.trail_frame", append([]string{""}, frameNames...), func(s *config.Settings) *string { return &s.Risk.TrailFrame }),
+		whole("Risk", "trail offset points", "risk.trail_offset_points", false, func(s *config.Settings) *int { return &s.Risk.TrailOffsetPoints }),
 		whole("Risk", "partial: contracts closed", "risk.partial_contracts", true, func(s *config.Settings) *int { return &s.Risk.PartialContracts }),
 
 		text("Session", "open (HH:MM)", "session.open", func(s *config.Settings) *string { return &s.Session.Open }),

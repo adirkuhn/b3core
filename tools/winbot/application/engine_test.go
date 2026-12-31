@@ -594,3 +594,32 @@ func TestATradeHeldLongerThanItsBarsCloses(t *testing.T) {
 		t.Fatalf("position %+v trades %+v", st.Position, r.journal.trades)
 	}
 }
+
+func TestTheStopTrailsBehindTheBarsClosedSinceTheEntry(t *testing.T) {
+	cfg := config(t)
+	cfg.Limits.NoTarget = true
+	cfg.TrailBars, cfg.TrailFrame, cfg.TrailOffset = 3, market.M1, 5
+	r := newRig(t, cfg, 1)
+	r.run(t)
+	pos := r.engine.State().Position
+	if pos == nil {
+		t.Fatalf("no trade, last decision %+v", r.journal.last())
+	}
+	first := pos.Stop()
+	tk := lastTick(r)
+	more := path(tk.Last, 1, 6*60)
+	for i := range more {
+		more[i].At = tk.At.Add(time.Duration(i+1) * time.Second)
+	}
+	r.feed.batches = [][]market.Tick{more}
+	st := r.run(t)
+	if st.Position == nil {
+		t.Fatalf("closed, trades %+v", r.journal.trades)
+	}
+	if st.Position.Stop() <= first || st.Position.Plan.Target != 0 {
+		t.Errorf("stop %d (first %d) target %d, want the stop raised and no target", st.Position.Stop(), first, st.Position.Plan.Target)
+	}
+	if len(r.broker.moved) == 0 {
+		t.Error("the trailed stop was not sent to the broker")
+	}
+}

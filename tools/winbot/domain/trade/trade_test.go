@@ -221,3 +221,78 @@ func TestTheSecondPartialClosesAContractAndMovesTheStopToTheFirst(t *testing.T) 
 		t.Errorf("trade = %s %d", tr.ExitReason, tr.Net)
 	}
 }
+
+func bars(start time.Time, lows, highs []market.Points) []market.Bar {
+	out := make([]market.Bar, len(lows))
+	for i := range lows {
+		out[i] = market.Bar{Start: start.Add(time.Duration(i) * 5 * time.Minute), Frame: market.M5,
+			Open: lows[i] + 10, High: highs[i], Low: lows[i], Close: highs[i] - 10}
+	}
+	return out
+}
+
+func TestTheStopTrailsUnderTheLowestLowOfTheLastBars(t *testing.T) {
+	lows := []market.Points{129950, 129980, 130020, 130050}
+	highs := []market.Points{130100, 130150, 130200, 130250}
+	pos := long()
+	pos.Plan.Target = 0
+
+	if got := pos.TrailBy(bars(t0, lows[:2], highs[:2]), 3, 5); got.Stop() != 129900 {
+		t.Errorf("before 3 bars the stop is %d, want the first 129900", got.Stop())
+	}
+	got := pos.TrailBy(bars(t0, lows[:3], highs[:3]), 3, 5)
+	if got.Stop() != 129945 {
+		t.Fatalf("after 3 bars the stop is %d, want the lowest low 129950 less 5", got.Stop())
+	}
+	got = got.TrailBy(bars(t0, lows, highs), 3, 5)
+	if got.Stop() != 129975 {
+		t.Errorf("a fourth bar moves the stop to %d, want 129980 less 5", got.Stop())
+	}
+	lower := bars(t0, []market.Points{129950, 129980, 130020, 129960}, highs)
+	if again := got.TrailBy(lower, 3, 5); again.Stop() != 129975 {
+		t.Errorf("a lower low moved the stop back to %d, want it kept at 129975", again.Stop())
+	}
+	if tr := got.Close(t0.Add(time.Hour), 129970, trade.ExitStop, 0); tr.ExitReason != trade.ExitTrail {
+		t.Errorf("the exit at the trailed stop is %q, want %q", tr.ExitReason, trade.ExitTrail)
+	}
+}
+
+func TestTheTrailReadsOnlyTheBarsAfterTheEntry(t *testing.T) {
+	pos := long()
+	before := bars(t0.Add(-15*time.Minute), []market.Points{130000, 130010, 130020}, []market.Points{130100, 130110, 130120})
+	if got := pos.TrailBy(before, 3, 5); got.Stop() != 129900 {
+		t.Errorf("bars from before the entry moved the stop to %d", got.Stop())
+	}
+	mixed := append(before, bars(t0, []market.Points{130030, 130040}, []market.Points{130130, 130140})...)
+	if got := pos.TrailBy(mixed, 3, 5); got.Stop() != 129900 {
+		t.Errorf("two bars after the entry moved the stop to %d, want 3 first", got.Stop())
+	}
+}
+
+func TestTheStopOfAShortTrailsOverTheHighestHigh(t *testing.T) {
+	pos := short()
+	lows := []market.Points{129800, 129750, 129700}
+	highs := []market.Points{130050, 130020, 129990}
+	if got := pos.TrailBy(bars(t0, lows, highs), 3, 5); got.Stop() != 130055 {
+		t.Errorf("stop = %d, want the highest high 130050 plus 5", got.Stop())
+	}
+	if got := pos.TrailBy(bars(t0, lows, []market.Points{130150, 130120, 130110}), 3, 5); got.Stop() != 130100 {
+		t.Errorf("a trail behind the first stop moved it to %d, want 130100 kept", got.Stop())
+	}
+}
+
+func TestAPositionWithoutATargetExitsOnlyAtItsStop(t *testing.T) {
+	pos := long()
+	pos.Plan.Target = 0
+	if _, _, closed := pos.SimulatedExit(q(131000, 131005), 5); closed {
+		t.Error("a position without a target closed far in its favour")
+	}
+	if _, reason, closed := pos.SimulatedExit(q(129900, 129905), 5); !closed || reason != trade.ExitStop {
+		t.Errorf("stop: closed %v reason %q", closed, reason)
+	}
+	sh := short()
+	sh.Plan.Target = 0
+	if _, _, closed := sh.SimulatedExit(q(129000, 129005), 5); closed {
+		t.Error("a short without a target closed far in its favour")
+	}
+}

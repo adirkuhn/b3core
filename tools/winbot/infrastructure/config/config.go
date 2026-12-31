@@ -154,6 +154,13 @@ type RiskSettings struct {
 	// MaxBars, above 0, closes a position at the market once it was held
 	// this many bars of the trigger frame.
 	MaxBars int `yaml:"max_bars"`
+	// TrailBars, above 0, moves the stop at each close of a bar of
+	// TrailFrame, the stop frame when empty, behind the last TrailBars bars
+	// closed since the entry, TrailOffsetPoints past their lowest low for a
+	// long and their highest high for a short.
+	TrailBars         int    `yaml:"trail_bars"`
+	TrailFrame        string `yaml:"trail_frame"`
+	TrailOffsetPoints int    `yaml:"trail_offset_points"`
 }
 
 // SessionSettings are on the clock of Brasília.
@@ -249,7 +256,7 @@ func Default() Settings {
 		Risk: RiskSettings{
 			RiskPerTrade: "100", MaxDailyLoss: "300", MaxContracts: 5, MaxTrades: 6, MaxConsecutiveLosses: 3,
 			RewardRisk: 3, CostPerContractSide: "0,25", ATRMultiplier: 1.5, MinStopPoints: 50, MaxStopPoints: 300,
-			PartialContracts: 1,
+			PartialContracts: 1, TrailOffsetPoints: 5,
 		},
 		Session: SessionSettings{
 			Open: "09:00", Close: "18:25", NoEntryFirstMinutes: 15, NoEntryLastMinutes: 30, FlattenBeforeCloseMinutes: 10,
@@ -384,6 +391,12 @@ func (s Settings) Validate() error {
 	if s.Risk.MaxBars < 0 || s.Risk.MaxBars > 500 {
 		return errors.New("risk.max_bars must be from 0 to 500")
 	}
+	if s.Risk.TrailBars < 0 || s.Risk.TrailBars > 100 || s.Risk.TrailOffsetPoints < 0 || s.Risk.TrailOffsetPoints > 1000 {
+		return errors.New("risk.trail_bars must be from 0 to 100 and risk.trail_offset_points from 0 to 1000")
+	}
+	if _, err := s.trailFrame(); err != nil {
+		return err
+	}
 	if s.Signals.EdgeATR < 0 || s.Signals.EdgeATR > 10 || s.Signals.EdgeBars < 0 || s.Signals.EdgeBars > 200 {
 		return errors.New("signals.edge_atr must be from 0 to 10 and signals.edge_bars from 0 to 200")
 	}
@@ -483,8 +496,10 @@ func (s Settings) limits() (risk.Limits, error) {
 		l.RoomToLevel = true
 	case "ladder":
 		l.Ladder = true
+	case "none":
+		l.NoTarget = true
 	default:
-		return l, fmt.Errorf("risk.target_mode %q: use r, level, room or ladder", s.Risk.TargetMode)
+		return l, fmt.Errorf("risk.target_mode %q: use r, level, room, ladder or none", s.Risk.TargetMode)
 	}
 	switch s.Risk.StopMode {
 	case "", "atr":
@@ -603,6 +618,7 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 	sched, _ := s.schedule()
 	rules, trigger, stop, _ := s.rules()
 	first, _ := s.firstCandle()
+	trail, _ := s.trailFrame()
 	cfg := application.Config{
 		Mode: s.Mode, Symbol: s.SymbolOn(now), Limits: limits, Rules: rules, Schedule: sched,
 		TriggerFrame: trigger, StopFrame: stop, FirstCandle: first, StopBar: map[string]int{"bar": 1, "prev_bar": 2}[s.Risk.StopMode],
@@ -618,6 +634,7 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		Velez: signal.VelezRule{Position: map[string]int{"1": 1, "3": 3}[s.Signals.VelezPosition],
 			Tight: s.Signals.VelezTight, Wide: s.Signals.VelezWide, Bars: s.Signals.VelezBars},
 		MaxHold:   time.Duration(s.Risk.MaxBars) * time.Duration(trigger),
+		TrailBars: s.Risk.TrailBars, TrailFrame: trail, TrailOffset: market.Points(s.Risk.TrailOffsetPoints),
 		Side:      map[string]signal.Direction{"long": signal.Long, "short": signal.Short}[s.Signals.Side],
 		PollEvery: time.Duration(s.MT5.PollMillis) * time.Millisecond,
 	}
@@ -625,6 +642,20 @@ func (s Settings) Engine(now time.Time) (application.Config, error) {
 		cfg.PollEvery = 0
 	}
 	return cfg, nil
+}
+
+// trailFrame is the frame whose bars move the stop of trail_bars: the stop
+// frame when none is named.
+func (s Settings) trailFrame() (market.Timeframe, error) {
+	name := s.Risk.TrailFrame
+	if name == "" {
+		name = s.Signals.StopFrame
+	}
+	f, err := market.ParseTimeframe(name)
+	if err != nil {
+		return 0, fmt.Errorf("risk.trail_frame: %w", err)
+	}
+	return f, nil
 }
 
 // With changes one setting of those a backtest tries, by its name in
@@ -705,6 +736,12 @@ func (s *Settings) With(key, value string) error {
 		next.Signals.VelezBars, err = whole()
 	case "max_bars":
 		next.Risk.MaxBars, err = whole()
+	case "trail_bars":
+		next.Risk.TrailBars, err = whole()
+	case "trail_frame":
+		next.Risk.TrailFrame = value
+	case "trail_offset_points":
+		next.Risk.TrailOffsetPoints, err = whole()
 	case "breakeven_r":
 		next.Risk.BreakevenR, err = number()
 	case "trail_r":

@@ -57,6 +57,13 @@ type Config struct {
 	Velez signal.VelezRule
 	// MaxHold, above 0, closes a position held this long at the market.
 	MaxHold time.Duration
+	// TrailBars, above 0, moves the stop at each close of a bar of
+	// TrailFrame behind the last TrailBars bars closed since the entry,
+	// TrailOffset points past their lowest low for a long and their highest
+	// high for a short.
+	TrailBars   int
+	TrailFrame  market.Timeframe
+	TrailOffset market.Points
 	// MinConfidence is the least confidence of the advisor, from 0 to 100.
 	MinConfidence  int
 	AdvisorTimeout time.Duration
@@ -439,6 +446,10 @@ func (e *Engine) step(ctx context.Context, ticks []market.Tick) {
 
 func (e *Engine) addBar(b market.Bar) {
 	e.series[b.Frame].Append(b)
+	if e.pos != nil && e.cfg.TrailBars > 0 && b.Frame == e.cfg.TrailFrame {
+		trailed := e.pos.TrailBy(e.series[b.Frame].View(), e.cfg.TrailBars, e.cfg.TrailOffset)
+		e.pos = &trailed
+	}
 	if b.Frame != market.M1 {
 		return
 	}

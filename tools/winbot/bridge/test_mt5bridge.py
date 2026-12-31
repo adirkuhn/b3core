@@ -153,6 +153,19 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual((deal["type"], deal["volume"], deal["magic"]), (0, 2.0, mt5bridge.MAGIC))
         self.assertEqual((sltp["position"], sltp["sl"], sltp["tp"]), (77, 129960.0, 130160.0))
 
+    def test_open_without_a_target_places_only_the_stop(self):
+        mt5 = FakeMT5()
+        got = call(mt5bridge.Bridge(mt5, live=True), op="open", symbol="WING27", side="buy", volume=1, stop_points=50, target_points=0)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual((got["result"]["sl"], got["result"]["tp"]), (129960.0, 0.0))
+        self.assertEqual(mt5.sent[-1]["tp"], 0.0)
+
+    def test_open_refuses_a_negative_target(self):
+        mt5 = FakeMT5()
+        got = call(mt5bridge.Bridge(mt5, live=True), op="open", symbol="WING27", side="buy", volume=1, stop_points=50, target_points=-1)
+        self.assertFalse(got["ok"])
+        self.assertEqual(mt5.sent, [])
+
     def test_open_closes_when_the_stop_fails(self):
         mt5 = FakeMT5()
         mt5.refuse_sltp = True

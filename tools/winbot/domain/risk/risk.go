@@ -65,6 +65,9 @@ type Limits struct {
 	// taken one stop further. The stop of the rest moves to the entry with
 	// its costs at the first, and to the first at the second.
 	Ladder bool
+	// NoTarget places no target: the trade exits at its stop, as it moves,
+	// or at the end of the session.
+	NoTarget bool
 }
 
 // Levels are the prices of the day a plan may aim at, and the stops behind
@@ -106,7 +109,9 @@ func (l Limits) Validate() error {
 		return errors.New("the partial must come before the target")
 	case l.BreakevenR < 0 || l.TrailR < 0:
 		return errors.New("the moves of the stop cannot be negative")
-	case l.BreakevenR >= l.RewardRisk || l.TrailR >= l.RewardRisk:
+	case l.NoTarget && (l.Ladder || l.TargetPoints > 0 || l.TargetAtLevel || l.RoomToLevel):
+		return errors.New("a trade without a target takes no ladder, target in points or target at a level")
+	case !l.NoTarget && (l.BreakevenR >= l.RewardRisk || l.TrailR >= l.RewardRisk):
 		return errors.New("the stop must move before the target")
 	case l.TargetPoints < 0 || l.PartialPoints < 0 || l.TargetPoints > 0 && l.TargetPoints < market.TickSize:
 		return fmt.Errorf("the target and the partial in points are 0 or at least %d", market.TickSize)
@@ -183,7 +188,10 @@ type Plan struct {
 
 // Shift moves the prices of the plan by the points a fill was off its entry.
 func (p Plan) Shift(by market.Points) Plan {
-	p.Entry, p.Stop, p.Target = p.Entry+by, p.Stop+by, p.Target+by
+	p.Entry, p.Stop = p.Entry+by, p.Stop+by
+	if p.Target != 0 {
+		p.Target += by
+	}
 	if p.PartialContracts > 0 {
 		p.Partial = p.Partial + by
 	}
@@ -199,8 +207,14 @@ func (p Plan) Shift(by market.Points) Plan {
 // StopPoints is the distance from the entry to the stop.
 func (p Plan) StopPoints() market.Points { return abs(p.Entry - p.Stop) }
 
-// TargetPoints is the distance from the entry to the target.
-func (p Plan) TargetPoints() market.Points { return abs(p.Target - p.Entry) }
+// TargetPoints is the distance from the entry to the target, 0 when there
+// is none.
+func (p Plan) TargetPoints() market.Points {
+	if p.Target == 0 {
+		return 0
+	}
+	return abs(p.Target - p.Entry)
+}
 
 // Propose sizes a trade at an entry price, with its stop from the ATR.
 func Propose(l Limits, d Day, side signal.Direction, entry market.Points, atr float64) (Plan, error) {
@@ -263,6 +277,9 @@ func ProposeAt(l Limits, d Day, side signal.Direction, entry market.Points, atr 
 		Contracts: contracts,
 		Risk:      lossEach * Money(contracts),
 		Reward:    gainEach * Money(contracts),
+	}
+	if l.NoTarget {
+		p.Target, p.Reward = 0, 0
 	}
 	even := entry + sign*market.RoundUp(market.Points(math.Ceil(float64(costs)/float64(PointValue))))
 	if l.BreakevenR > 0 || l.TrailR > 0 {

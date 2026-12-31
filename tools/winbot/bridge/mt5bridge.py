@@ -190,7 +190,7 @@ class Bridge:
         side = req.get("side")
         volume = int(req.get("volume", 0))
         stop, target = int(req.get("stop_points", 0)), int(req.get("target_points", 0))
-        if side not in ("buy", "sell") or not 1 <= volume <= MAX_VOLUME or stop <= 0 or target <= 0:
+        if side not in ("buy", "sell") or not 1 <= volume <= MAX_VOLUME or stop <= 0 or target < 0:
             raise BridgeError("bad order")
         kind = self.mt5.ORDER_TYPE_BUY if side == "buy" else self.mt5.ORDER_TYPE_SELL
         result = self._send({
@@ -205,7 +205,8 @@ class Bridge:
             ticket = int(mine[-1].ticket)
         price = float(result.price) or float(mine[-1].price_open if mine else 0)
         sign = 1 if side == "buy" else -1
-        sl, tp = price - sign * stop, price + sign * target
+        # A target of 0 is none: the position exits at its stop, as it moves.
+        sl, tp = price - sign * stop, (price + sign * target if target else 0.0)
         # B3 runs on exchange execution: the stop and target go on the
         # position once it is open, at their distance from the price filled.
         try:
