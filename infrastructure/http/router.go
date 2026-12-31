@@ -33,6 +33,7 @@ import (
 	"github.com/adirkuhn/b3core/domain/portfolio"
 	"github.com/adirkuhn/b3core/domain/realtime"
 	"github.com/adirkuhn/b3core/domain/strategy"
+	"github.com/adirkuhn/b3core/domain/swing"
 	"github.com/adirkuhn/b3core/domain/tenancy"
 	"github.com/adirkuhn/b3core/domain/watch"
 )
@@ -251,6 +252,10 @@ type (
 	Signals interface {
 		List(ctx context.Context, user identity.Identity, f chart.SignalFilter) ([]chart.ListedSignal, int, error)
 	}
+	// SwingIdeas lists the ideas of swing trades of the last scan.
+	SwingIdeas interface {
+		List(ctx context.Context, user identity.Identity, f swing.Filter) (appmarket.SwingList, error)
+	}
 	// AlertRules reads and changes the alert rule of a user.
 	AlertRules interface {
 		Get(ctx context.Context, user identity.Identity) (alerts.Rule, error)
@@ -394,6 +399,7 @@ type API struct {
 
 	Screener           Screener
 	Signals            Signals
+	SwingIdeas         SwingIdeas
 	AlertRules         AlertRules
 	Notifications      Notifications
 	Telegram           Telegram
@@ -488,6 +494,7 @@ func NewAPIRouter(d API) (*gin.Engine, error) {
 	prices.GET("/assets/:ticker/fundamentals", d.getFundamentals)
 	prices.GET("/screener", d.screenShares)
 	prices.GET("/signals", d.listSignals)
+	prices.GET("/swing-ideas", d.listSwingIdeas)
 	prices.POST("/assets/:ticker/strategies", d.saveStrategy)
 	prices.GET("/suggestions", d.listSuggestions)
 	prices.GET("/ideas", d.listMarketIdeas)

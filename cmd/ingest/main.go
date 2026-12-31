@@ -77,6 +77,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 			recorder, now)),
 		domain.Signals: work(market.NewScanSignals(transactor, signalMarket{postgres.SignalRepository{}, postgres.MarketRepository{}},
 			postgres.SignalRepository{}, settings, recorder, now, chart.Setups)),
+		domain.SwingIdeas: work(market.NewScanSwing(transactor, swingMarket{signalMarket{postgres.SignalRepository{}, postgres.MarketRepository{}},
+			postgres.SwingRepository{}}, postgres.SwingRepository{}, settings, recorder, now)),
 		domain.Watch: work(appwatch.NewReady(transactor, postgres.JobRepository{}, recorder, now)),
 		domain.Scenarios: work(strategy.NewUpdateScenarios(transactor, postgres.MarketRepository{}, postgres.ScenarioRepository{},
 			strategy.RuleSource{Settings: settings, Strategies: postgres.StrategyConfigRepository{}, Customs: postgres.CustomStrategyRepository{}}, recorder, now, fundamentals.NewScreen(transactor, postgres.FundamentalsRepository{}, settings))),
@@ -101,6 +103,16 @@ type importer interface {
 type signalMarket struct {
 	postgres.SignalRepository
 	postgres.MarketRepository
+}
+
+// swingMarket joins the reads of the scan of the swing trades.
+type swingMarket struct {
+	signalMarket
+	swings postgres.SwingRepository
+}
+
+func (m swingMarket) Traded(ctx context.Context, date time.Time) ([]string, error) {
+	return m.swings.Traded(ctx, date)
 }
 
 func work(uc importer) jobs.Work {

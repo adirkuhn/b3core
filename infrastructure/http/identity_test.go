@@ -45,6 +45,7 @@ type fakes struct {
 	imported    appportfolio.ImportInput
 	screened    appfundamentals.ScreenInput
 	alerts      fakeAlerts
+	swing       fakeSwing
 	watch       fakeWatchlist
 	realtime    fakeRealtime
 	quotes      fakeQuotes
@@ -97,7 +98,7 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 		OpenTrade: fakeOpenTrade{&f.desk}, CloseTrade: fakeCloseTrade{&f.desk}, Trades: fakeTrades{&f.desk},
 		AdjustTrade: fakeAdjust{&f.desk}, PlanTrade: fakePlan{&f.desk}, CloseLeg: fakeCloseLeg{&f.desk}, ReopenLeg: fakeReopen{&f.desk}, Backtest: fakeBacktest{&f.desk}, BacktestHistory: fakeBacktestHistory{&f.desk},
 		Portfolio: fakePortfolio{f}, ImportPortfolio: fakeImport{f}, DeletePortfolioImport: fakeDeleteImport{f}, Screener: fakeScreener{f},
-		Signals: f.alertFakes(), AlertRules: f.alertFakes(), Notifications: fakeInbox{f.alertFakes()}, Telegram: fakeTelegram{f.alertFakes()},
+		SwingIdeas: f.swingFakes(), Signals: f.alertFakes(), AlertRules: f.alertFakes(), Notifications: fakeInbox{f.alertFakes()}, Telegram: fakeTelegram{f.alertFakes()},
 		Watchlist: f.watchFakes(), RealtimePush: &f.realtime, RealtimeTickers: followed{&f.quotes}, RealtimePushQuotes: &f.quotes, RealtimeQuotes: &f.quotes, RealtimeLiveChain: liveChain{&f.quotes}, RealtimeIdeas: liveIdeas{&f.quotes}, RealtimeFocus: focus{&f.quotes}, RealtimeBars: realtimeBars{&f.realtime},
 		StrategyCatalog: fakeCatalog{&adminFakes{}}, PreviewStrategy: fakePreview{f}})
 	if err != nil {
@@ -109,6 +110,11 @@ func (f *fakes) api(t *testing.T) *gin.Engine {
 func (f *fakes) watchFakes() *fakeWatchlist {
 	f.watch.fakes = f
 	return &f.watch
+}
+
+func (f *fakes) swingFakes() *fakeSwing {
+	f.swing.fakes = f
+	return &f.swing
 }
 
 func (f *fakes) alertFakes() *fakeAlerts {

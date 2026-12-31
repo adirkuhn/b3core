@@ -5,6 +5,7 @@
 	import MarketIdeas from '#lib/market/MarketIdeas.svelte';
 	import Tabs from '#lib/components/Tabs.svelte';
 	import OddsSort from '#lib/market/OddsSort.svelte';
+	import SwingIdeas from '#lib/swing/SwingIdeas.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -15,14 +16,23 @@
 		{ href: '/suggestions?status=ignored', label: t('ideas.ignored'), value: 'ignored' },
 		{ href: '/suggestions?view=market', label: t('ideas.market_today'), value: 'market' }
 	]);
-	const current = $derived(data.view === 'market' ? 'market' : data.status);
+	const kinds = $derived([
+		{ href: '/suggestions', label: t('ideas.options'), value: 'options' },
+		{ href: '/suggestions?view=swing', label: t('ideas.swing'), value: 'swing' }
+	]);
+	const current = $derived(
+		data.view === 'market' ? 'market' : data.view === 'mine' ? data.status : undefined
+	);
 </script>
 
 <svelte:head><title>{t('ideas.title')} | b3core</title></svelte:head>
 
 <h1>{t('ideas.title')}</h1>
-<Tabs label={t('ideas.state')} {tabs} {current} />
-{#if data.view === 'market'}
+<Tabs label={t('ideas.kind')} tabs={kinds} current={data.view === 'swing' ? 'swing' : 'options'} />
+{#if data.view !== 'swing'}<Tabs label={t('ideas.state')} {tabs} {current} />{/if}
+{#if data.view === 'swing'}
+	<SwingIdeas page={data.swing} query={data.query} />
+{:else if data.view === 'market'}
 	<MarketIdeas page={data.ideas} structure={data.structure} sort={data.sort} />
 	<Pager next={data.ideas.next_cursor} first={t('ideas.first_page')} following={t('ideas.next_page')} />
 {:else}
