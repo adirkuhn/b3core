@@ -284,6 +284,46 @@ func TestTheBacktestComparesTheStrategiesSaved(t *testing.T) {
 	}
 }
 
+func TestTheBacktestTradesStrategiesTogetherUnderOneDailyLoss(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "winbot.yaml")
+	s := config.Default()
+	s.DataDir = filepath.Join(dir, "data")
+	s.Signals.MaxVWAPATR, s.Signals.RSILimit = 0, 0
+	s.Strategies = map[string]string{"near": "reward_risk=1,5", "far": "reward_risk=2"}
+	if err := config.Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s.DataDir)
+	var out bytes.Buffer
+	err := run([]string{"backtest", "-config", path, "-from", "2026-12-29", "-to", "2026-12-29",
+		"-try", "strategy=near", "-try", "strategy=far", "-try", "book=near+far book_daily_loss=100000"}, nil, &out)
+	if err != nil {
+		t.Fatalf("backtest: %v\n%s", err, out.String())
+	}
+	trades := map[string]int{}
+	for _, line := range strings.Split(out.String(), "\n") {
+		for _, name := range []string{"strategy=near ", "strategy=far ", "book=near+far book_daily_loss=100000 "} {
+			if rest, ok := strings.CutPrefix(line, name); ok {
+				var n int
+				if _, seen := trades[name]; !seen {
+					_, _ = fmt.Sscanf(strings.TrimSpace(rest), "%d", &n)
+					trades[name] = n
+				}
+			}
+		}
+	}
+	near, far, book := trades["strategy=near "], trades["strategy=far "], trades["book=near+far book_daily_loss=100000 "]
+	if near == 0 || book != near+far {
+		t.Errorf("book %d trades, want near %d + far %d:\n%s", book, near, far, out.String())
+	}
+	for _, bad := range []string{"book=near+nowhere", "book=near", "book=near+far book_daily_loss=nothing", "book=near+far reward_risk=2"} {
+		if err := run([]string{"backtest", "-config", path, "-from", "2026-12-29", "-to", "2026-12-29", "-try", bad}, nil, &out); err == nil {
+			t.Errorf("the book %q was taken", bad)
+		}
+	}
+}
+
 func TestTheDaysOfATryAreSummedByTheirMeanTheWorstAndTheBest(t *testing.T) {
 	mean, worst, best := daily([]risk.Money{risk.Reais(100), -risk.Reais(250), 0, risk.Reais(30)})
 	if mean != -risk.Cents(3000) || worst != -risk.Reais(250) || best != risk.Reais(100) {

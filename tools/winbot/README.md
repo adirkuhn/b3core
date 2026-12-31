@@ -291,6 +291,13 @@ replay, and the file keeps the settings themselves. `winbot backtest
 -strategies` adds a row for each strategy saved, and `-try strategy=5m-only`
 tries one.
 
+`-try "book=orb+trend book_daily_loss=1200"` trades saved strategies together,
+a slot each with its own settings and limits, under one loss of the day: once
+the trades of the day closed so far lost it, no slot opens another, and a
+trade risking more than the day has left is skipped. A trade open then runs to
+its own exit. The book is a backtest only for now: the bot trades one
+strategy, since a netting account holds one position of the symbol.
+
 ## Live mode
 
 Choose `live` as the mode in Settings and press `s`. The app shows your limits
